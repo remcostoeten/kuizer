@@ -93,6 +93,7 @@ fn tagged(source: Source, id: u64) -> u64 {
         Source::Toolchain => 1 << 61,
         Source::Docker => 1 << 60,
         Source::Trash => 1 << 59,
+        Source::Big => 1 << 58,
     }
 }
 

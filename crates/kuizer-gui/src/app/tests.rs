@@ -21,6 +21,9 @@ pub(super) fn open(
         app.session.options.caches = false;
         app.session.options.toolchains = false;
         app.session.options.docker = false;
+        app.session.options.trash = false;
+        app.session.options.system = false;
+        app.session.options.big = false;
         app.config_path = recent.parent().map(|dir| dir.join("config.toml"));
         app.reveal = |_| Err("no file manager in tests".to_owned());
         app
@@ -987,7 +990,7 @@ fn isolated_deletion_cases() {
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let expected = if cfg!(unix) { 7 } else { 6 };
+    let expected = if cfg!(unix) { 8 } else { 7 };
     assert!(
         output.status.success() && stdout.contains(&format!("{expected} passed")),
         "{stdout}\n{}",

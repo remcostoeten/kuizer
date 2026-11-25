@@ -177,8 +177,9 @@ impl App {
             self.mark_all(&safe, true);
             self.message = Some(if review_left > 0 {
                 format!(
-                    "selected {} safe, P again adds {}",
+                    "selected {} safe, {} again adds {}",
                     safe.len(),
+                    self.project_key(),
                     review_items(review_left)
                 )
             } else {
@@ -187,7 +188,8 @@ impl App {
         } else if review_left > 0 && safe.is_empty() && !armed {
             self.widen_armed = Some(project);
             self.message = Some(format!(
-                "only review items here, P again selects {}",
+                "only review items here, {} again selects {}",
+                self.project_key(),
                 review_items(review_left)
             ));
         } else if review_left > 0 {
@@ -242,6 +244,13 @@ impl App {
         } else {
             self.message = Some(format!("nothing to back out of, {} quits", self.quit_key()));
         }
+    }
+
+    fn project_key(&self) -> &str {
+        self.keymap
+            .keys(Scope::Tui, Key::SelectProject)
+            .next()
+            .unwrap_or("P")
     }
 
     pub(super) fn quit_key(&self) -> &str {

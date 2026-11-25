@@ -519,6 +519,21 @@ pub(super) fn big_help() -> String {
             "~/Videos --min-size 2GB",
             "Only files of 2 GB and more in ~/Videos",
         ),
+        (
+            "kuizer big",
+            "--clean --select old-download",
+            "Move old downloads to the trash, after typing the count",
+        ),
+        (
+            "kuizer big",
+            "--clean --select all --dry-run",
+            "Show what would be moved to the trash",
+        ),
+        (
+            "kuizer big",
+            "--clean --select all --count 3",
+            "In a script: confirm by giving the exact count",
+        ),
     ])
 }
 

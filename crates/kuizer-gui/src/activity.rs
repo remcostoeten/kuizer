@@ -14,16 +14,22 @@ pub enum Step {
     Folders,
     Caches,
     Toolchains,
+    Trash,
+    System,
+    Big,
     Repos,
     Docker,
     History,
 }
 
 impl Step {
-    pub const ALL: [Step; 6] = [
+    pub const ALL: [Step; 9] = [
         Self::Folders,
         Self::Caches,
         Self::Toolchains,
+        Self::Trash,
+        Self::System,
+        Self::Big,
         Self::Repos,
         Self::Docker,
         Self::History,
@@ -34,6 +40,9 @@ impl Step {
             Self::Folders => "Scan folders",
             Self::Caches => "Measure global caches",
             Self::Toolchains => "Measure toolchains",
+            Self::Trash => "Measure the trash",
+            Self::System => "List system package caches",
+            Self::Big => "Find large files and old downloads",
             Self::Repos => "Check git repositories",
             Self::Docker => "Ask Docker and Podman",
             Self::History => "Read cleanup history",
@@ -45,6 +54,9 @@ impl Step {
             Self::Folders | Self::History => true,
             Self::Caches => options.caches,
             Self::Toolchains => options.toolchains,
+            Self::Trash => options.trash,
+            Self::System => options.system,
+            Self::Big => options.big,
             Self::Repos => options.repos,
             Self::Docker => options.docker,
         }

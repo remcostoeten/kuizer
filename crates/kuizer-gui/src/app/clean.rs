@@ -114,7 +114,7 @@ impl Kuizer {
                 Source::Cache => caches.push(candidate.clone()),
                 Source::Toolchain => toolchains.push(candidate.clone()),
                 Source::Docker => docker.push(candidate.clone()),
-                Source::Trash => {}
+                Source::Trash | Source::Big => {}
             }
         }
         let mut batches = Vec::new();
@@ -517,7 +517,8 @@ impl Kuizer {
         let total = stats.total();
         let count = total.all.count;
         let review = total.review.count;
-        let lasting = lasting(&stats);
+        let mode = self.config.delete.mode;
+        let lasting = lasting(&stats, mode);
         let trash = self.trashes(&stats);
         let note = match (trash, lasting) {
             (false, _) => "deleted for good".to_owned(),
@@ -525,7 +526,14 @@ impl Kuizer {
             (true, lasting) => format!(
                 "{} to the trash, {} deleted for good",
                 count - lasting,
-                plural(lasting, "toolchain or Docker item")
+                plural(
+                    lasting,
+                    if mode == DeleteMode::Trash {
+                        "toolchain or Docker item"
+                    } else {
+                        "item"
+                    }
+                )
             ),
         };
         let ready = self.report().is_some() && !self.busy();
@@ -665,8 +673,11 @@ impl Kuizer {
     /// Whether removing these items moves any of them to the trash. An empty selection answers
     /// for the setting alone.
     pub(super) fn trashes(&self, stats: &SelectionStats) -> bool {
-        let count = stats.total().all.count;
-        self.config.delete.mode == DeleteMode::Trash && (count == 0 || lasting(stats) < count)
+        let mode = self.config.delete.mode;
+        match stats.total().all.count {
+            0 => mode == DeleteMode::Trash,
+            count => lasting(stats, mode) < count,
+        }
     }
 
     pub(super) fn delete_label(&self, stats: &SelectionStats) -> &'static str {
@@ -678,10 +689,10 @@ impl Kuizer {
     }
 }
 
-fn lasting(stats: &SelectionStats) -> usize {
+fn lasting(stats: &SelectionStats, mode: DeleteMode) -> usize {
     Source::ALL
         .into_iter()
-        .filter(|source| source.permanent())
+        .filter(|source| !source.trashed(mode))
         .map(|source| stats.source(source).all.count)
         .sum()
 }

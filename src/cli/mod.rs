@@ -667,6 +667,19 @@ pub struct BigArgs {
         help = "List at most this many files [config: big.limit]"
     )]
     pub limit: Option<usize>,
+    #[arg(
+        long,
+        help = "Move the selected files to the trash after a preview; nothing is selected unless you pass --select"
+    )]
+    pub clean: bool,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Confirm --clean without the prompt by giving the exact number of selected files; --yes is not enough here"
+    )]
+    pub count: Option<usize>,
+    #[command(flatten)]
+    pub removal: RemovalArgs,
     #[command(subcommand)]
     pub command: Option<NestedCommand>,
 }

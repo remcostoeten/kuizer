@@ -49,8 +49,9 @@ include_hidden = false
 
 # mode = "permanent" deletes for good. mode = "trash" moves project artifacts and caches to
 # the trash, where `kuizer restore` can bring them back; toolchains, Docker objects and git
-# branches are always removed for good. With confirm = false the TUI deletes safe items
-# straight away; review items and projects with uncommitted changes still ask.
+# branches are always removed for good, and large files and old downloads always go to the
+# trash, whatever the mode. With confirm = false the TUI deletes safe items straight away;
+# review items and projects with uncommitted changes still ask.
 [delete]
 mode = "permanent"
 confirm = true
@@ -123,7 +124,10 @@ note = "Example custom catalog entry."
 managers = ["pacman", "apt", "dnf", "zypper", "flatpak", "snap", "homebrew", "journal"]
 timeout_secs = 10
 
-# Large files anywhere under the scanned folders, and old files in Downloads.
+# Large files anywhere under the scanned folders, and old files in Downloads. They are all
+# `review`: `kuizer big --clean` removes only what --select names, asks for the item count to
+# be typed (or --count N in a script) and moves it to the trash. Only the first `limit` files
+# can be selected.
 [big]
 roots = []
 min_size = "500MB"

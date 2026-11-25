@@ -23,6 +23,12 @@ pub struct ScanOptions {
     pub docker: bool,
     #[serde(default = "enabled")]
     pub repos: bool,
+    #[serde(default = "enabled")]
+    pub trash: bool,
+    #[serde(default = "enabled")]
+    pub system: bool,
+    #[serde(default = "enabled")]
+    pub big: bool,
     pub duplicates: bool,
     pub one_file_system: bool,
 }
@@ -46,6 +52,9 @@ impl ScanOptions {
             toolchains: true,
             docker: true,
             repos: true,
+            trash: true,
+            system: true,
+            big: true,
             duplicates: config.duplicates.enabled,
             one_file_system: config.scan.one_file_system,
         }

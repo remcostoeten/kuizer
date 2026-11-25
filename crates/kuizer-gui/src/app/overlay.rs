@@ -292,8 +292,14 @@ impl Kuizer {
                         .tip(
                             Tooltip::details("Filter this list")
                                 .row(key.clone(), "type to filter")
-                                .row("Enter", "keep the filter and go back to the list")
-                                .row("Esc", "clear the filter")
+                                .row(
+                                    self.key_hint(Scope::GuiFilter, Key::ApplyFilter),
+                                    "keep the filter and go back to the list",
+                                )
+                                .row(
+                                    self.key_hint(Scope::GuiFilter, Key::Back),
+                                    "clear the filter",
+                                )
                                 .build(),
                         ),
                     cx,

@@ -191,7 +191,7 @@ impl Target {
             Self::Item(Source::Cache, ..) => Tab::Caches,
             Self::Item(Source::Toolchain, ..) => Tab::Toolchains,
             Self::Item(Source::Docker, ..) => Tab::Docker,
-            Self::Item(Source::Trash, ..) => Tab::Overview,
+            Self::Item(Source::Trash | Source::Big, ..) => Tab::Overview,
             Self::Duplicate(_) => Tab::Duplicates,
             Self::Issue(_) => Tab::Issues,
             Self::Run(..) => Tab::History,
@@ -740,7 +740,8 @@ impl Kuizer {
             Source::Cache => Part::Caches,
             Source::Toolchain => Part::Toolchains,
             Source::Docker => Part::Docker,
-            Source::Trash => return false,
+            Source::Trash => Part::Trash,
+            Source::Big => Part::Big,
         };
         self.session.pending.contains(&part)
             && !(source == Source::Artifact && self.session.streamed)

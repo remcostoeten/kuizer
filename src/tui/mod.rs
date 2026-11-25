@@ -289,31 +289,14 @@ fn handle_repos(app: &mut App, key: KeyEvent, queues: &Queues, held: bool) -> bo
 
 fn handle_history(app: &mut App, key: KeyEvent, held: bool) -> bool {
     match keys::action(&app.keymap, Scope::TuiHistory, key) {
-        Some(Action::Restore) if held => return true,
-        Some(Action::Restore) => {
-            app.ask_restore();
-            return true;
-        }
-        _ => {}
+        Some(Action::Restore) if held => {}
+        Some(Action::Restore) => app.ask_restore(),
+        Some(Action::HistoryToggle) => app.toggle_history_run(),
+        Some(Action::HistoryExpand) => app.expand_history_run(),
+        Some(Action::HistoryCollapse) => app.collapse_history_run(),
+        _ => return false,
     }
-    if let Some(Action::Toggle | Action::Delete) = keys::action(&app.keymap, Scope::Tui, key) {
-        app.toggle_history_run();
-        return true;
-    }
-    if !keys::modifiers(key).modified() {
-        match key.code {
-            KeyCode::Right | KeyCode::Char('l') => {
-                app.expand_history_run();
-                return true;
-            }
-            KeyCode::Left | KeyCode::Char('h') => {
-                app.collapse_history_run();
-                return true;
-            }
-            _ => {}
-        }
-    }
-    false
+    true
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
@@ -367,12 +350,15 @@ fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
     }
     if app.overlay == Overlay::None && app.tab.source().is_none() && action.is_some_and(list_only) {
         app.message = Some(match app.tab {
-            Tab::Repos => {
-                "git: pack with git gc or remove merged branches, see ? for keys".to_owned()
-            }
-            Tab::History => {
-                "history: press Enter to inspect a session or r to restore from trash".to_owned()
-            }
+            Tab::Repos => format!(
+                "git: pack with git gc or remove merged branches, see {} for keys",
+                view::bound_key(app, Scope::Tui, Action::Help, "?")
+            ),
+            Tab::History => format!(
+                "history: press {} to inspect a session or {} to restore from trash",
+                view::bound_key(app, Scope::TuiHistory, Action::HistoryToggle, "enter"),
+                view::bound_key(app, Scope::TuiHistory, Action::Restore, "r")
+            ),
             tab => format!(
                 "{} are a report, nothing here is selected or deleted",
                 tab.label()
@@ -1468,5 +1454,34 @@ mod tests {
             app.history.rows,
             [app::HistorySpot::Run(0), app::HistorySpot::Item(0, 1)]
         );
+    }
+
+    #[test]
+    fn rebound_keys_replace_the_defaults_in_the_list_and_the_history() {
+        use crate::keymap::{Override, Overrides};
+
+        let (queues, _) = history_queues();
+        let mut app = app();
+        let (keymap, errors) = Keymap::resolve(&Overrides::from([
+            ("nav.down".to_owned(), Override::One("n".to_owned())),
+            ("history.collapse".to_owned(), Override::One("z".to_owned())),
+        ]));
+        assert!(errors.is_empty(), "{errors:?}");
+        app.keymap = keymap;
+
+        press(&mut app, &queues, KeyCode::Char('j'), KeyModifiers::NONE);
+        assert_eq!(app.cursor, 0);
+        press(&mut app, &queues, KeyCode::Char('n'), KeyModifiers::NONE);
+        assert_eq!(app.cursor, 1);
+
+        press(&mut app, &queues, KeyCode::Char('8'), KeyModifiers::NONE);
+        let (history, trash) = sample_history();
+        app.set_history(history, trash);
+        press(&mut app, &queues, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(app.history.rows.len(), 3);
+        press(&mut app, &queues, KeyCode::Char('h'), KeyModifiers::NONE);
+        assert_eq!(app.history.rows.len(), 3);
+        press(&mut app, &queues, KeyCode::Char('z'), KeyModifiers::NONE);
+        assert_eq!(app.history.rows, [app::HistorySpot::Run(0)]);
     }
 }

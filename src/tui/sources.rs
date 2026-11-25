@@ -75,6 +75,7 @@ pub fn spawn_list(source: Source, work: ListWork) -> io::Result<JoinHandle<Optio
                 Source::Docker => list_docker(&work),
                 Source::Artifact => Err("artifacts come from the scan".to_owned()),
                 Source::Trash => Err("trash is not listed in the TUI".to_owned()),
+                Source::Big => Err("large files are not listed in the TUI".to_owned()),
             };
             let (guard_roots, issues) = match listed {
                 Ok(listed) => listed,
@@ -101,6 +102,7 @@ fn source_name(source: Source) -> &'static str {
         Source::Toolchain => "toolchains",
         Source::Docker => "docker",
         Source::Trash => "trash",
+        Source::Big => "big",
     }
 }
 

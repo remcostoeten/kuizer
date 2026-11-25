@@ -7,11 +7,13 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, ConfigError};
+use crate::delete::{self, DeleteError, Guard, Mode, Target};
 use crate::detect::{Category, Kind, RuleInfo, Safety};
 use crate::platform::{self, MountTable, dir::EntryKind};
 use crate::protect::Protected;
 use crate::scan::walk::{FileEntry, Flow, Visitor, Walker};
 use crate::scan::{self, Cancel, Candidate, Issue, Usage};
+use crate::source::Source;
 use crate::units::{ByteSize, Idle};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,9 +314,45 @@ pub fn candidates(large: Vec<LargeFile>, old: Vec<LargeFile>) -> Vec<Candidate> 
         .collect()
 }
 
+/// @name remove
+/// @description Moves a selected large file or old download to the trash, or previews it in
+/// dry-run mode. Refuses an item that is not marked `review`, then checks the guard and refuses
+/// an item whose size or modification time changed since it was listed (a folder is measured
+/// again). Personal files never get deleted permanently, whatever `delete.mode` says.
+///
+/// @example
+/// big::remove(&guard, &candidate, Mode::Trash)?;
+pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), DeleteError> {
+    if candidate.rule.safety != Safety::Review {
+        return Err(DeleteError::Tool(
+            "large files and old downloads are only removed as review items".to_owned(),
+        ));
+    }
+    let target = Target::from(candidate);
+    guard.check_target(&target)?;
+    if changed_since_listed(candidate)? {
+        return Err(DeleteError::Tool(
+            "the file changed since it was listed".to_owned(),
+        ));
+    }
+    delete::delete(guard, &target, Source::Big.mode(mode))
+}
+
+fn changed_since_listed(candidate: &Candidate) -> Result<bool, DeleteError> {
+    let meta = fs::symlink_metadata(&candidate.path)?;
+    let (size, modified) = if meta.is_dir() {
+        let measured = scan::measure(&candidate.path, &Cancel::new());
+        (measured.usage.apparent, measured.newest)
+    } else {
+        (meta.len(), meta.modified().ok())
+    };
+    Ok(size != candidate.usage.apparent || modified.is_none() || modified != candidate.newest)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::File;
+    use std::io::Write;
 
     use super::*;
 
@@ -394,5 +432,63 @@ mod tests {
         assert_eq!(rows[0].rule.name, "old-download");
         assert_eq!(rows[0].rule.category, Category::Files);
         assert_eq!(rows[0].rule.safety, Safety::Review);
+    }
+
+    fn listed(path: &Path) -> Candidate {
+        let meta = fs::symlink_metadata(path).expect("metadata");
+        let item = LargeFile {
+            path: path.to_path_buf(),
+            size: meta.len(),
+            allocated: platform::allocated(&meta),
+            identity: platform::identity(&meta),
+            modified: meta.modified().ok(),
+        };
+        candidates(vec![item], Vec::new()).remove(0)
+    }
+
+    #[test]
+    fn a_file_that_changed_since_it_was_listed_is_refused() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = fs::canonicalize(tmp.path()).expect("canonicalize");
+        let kept = root.join("kept.mkv");
+        let grown = root.join("grown.mkv");
+        let touched = root.join("touched.mkv");
+        for path in [&kept, &grown, &touched] {
+            fs::write(path, b"hello").expect("write");
+        }
+        let rows = [listed(&kept), listed(&grown), listed(&touched)];
+
+        let mut file = fs::OpenOptions::new()
+            .append(true)
+            .open(&grown)
+            .expect("open append");
+        file.write_all(b"!").expect("append byte");
+        drop(file);
+        File::options()
+            .write(true)
+            .open(&touched)
+            .expect("open")
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(86_400))
+            .expect("set_modified");
+
+        let guard = Guard::new(std::slice::from_ref(&root)).with_cwd(None);
+        assert!(remove(&guard, &rows[0], Mode::DryRun).is_ok());
+        for row in &rows[1..] {
+            assert!(matches!(
+                remove(&guard, row, Mode::DryRun),
+                Err(DeleteError::Tool(_))
+            ));
+        }
+
+        let mut relabelled = rows[0].clone();
+        relabelled.rule = Arc::new(RuleInfo {
+            safety: Safety::Safe,
+            ..(*relabelled.rule).clone()
+        });
+        assert!(matches!(
+            remove(&guard, &relabelled, Mode::DryRun),
+            Err(DeleteError::Tool(_))
+        ));
+        assert!(kept.exists() && grown.exists() && touched.exists());
     }
 }

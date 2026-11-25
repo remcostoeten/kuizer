@@ -357,6 +357,59 @@ mod tests {
     }
 
     #[test]
+    fn browser_entries_reach_only_cache_folders_never_profile_data() {
+        const PROFILE_DATA: &[&str] = &[
+            "Cookies",
+            "History",
+            "Login Data",
+            "Web Data",
+            "Bookmarks",
+            "Preferences",
+            "Local State",
+            "Sessions",
+            "Extensions",
+            "Local Extension Settings",
+            "IndexedDB",
+            "Local Storage",
+            "Session Storage",
+            "Service Worker",
+            "File System",
+            "databases",
+            "blob_storage",
+            "storage",
+            "cookies.sqlite",
+            "places.sqlite",
+            "logins.json",
+            "key4.db",
+        ];
+        const OUTSIDE_PROFILES: &[&str] = &["safari-cache-macos"];
+
+        let entries = parse(include_str!("data/browsers.toml"), "browsers.toml").expect("parses");
+        assert!(!entries.is_empty());
+        for entry in &entries {
+            let components: Vec<&str> = entry.path.split('/').collect();
+            assert!(
+                components
+                    .iter()
+                    .all(|component| !PROFILE_DATA.contains(component)),
+                "{} points into profile data: {}",
+                entry.name,
+                entry.path
+            );
+            if OUTSIDE_PROFILES.contains(&entry.name.as_str()) {
+                assert_eq!(entry.safety, Safety::Review, "{}", entry.name);
+                continue;
+            }
+            let last = components.last().copied().unwrap_or_default();
+            assert!(
+                crate::protect::PROFILE_CACHES.contains(&last),
+                "{} ends in `{last}`, which the profile cache allowlist does not allow",
+                entry.name
+            );
+        }
+    }
+
+    #[test]
     fn rejects_bad_entries() {
         let cases = [
             (

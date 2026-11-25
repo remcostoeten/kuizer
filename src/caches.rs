@@ -100,12 +100,45 @@ pub fn find(
     protected: &Protected,
     catalog_config: &CatalogConfig,
 ) -> Vec<KnownCache> {
-    find_for_platform(
+    find_with(
+        locations,
+        protected,
+        catalog_config,
+        &crate::platform::running_programs,
+    )
+}
+
+fn find_with(
+    locations: &Locations,
+    protected: &Protected,
+    catalog_config: &CatalogConfig,
+    running: &dyn Fn() -> HashSet<String>,
+) -> Vec<KnownCache> {
+    let mut found = find_for_platform(
         locations,
         protected,
         catalog_config,
         catalog::current_platform(),
-    )
+    );
+    if found.iter().any(|cache| !cache.processes.is_empty()) {
+        let active = running();
+        for cache in &mut found {
+            if cache
+                .processes
+                .iter()
+                .any(|name| crate::platform::is_running(&active, name))
+            {
+                cache.safety = Safety::Review;
+                let prefix = format!("{} is running; close it first.", cache.tool);
+                cache.note = if cache.note.is_empty() {
+                    prefix
+                } else {
+                    format!("{prefix} {}", cache.note)
+                };
+            }
+        }
+    }
+    found
 }
 
 fn find_for_platform(
@@ -439,5 +472,53 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn running_owner_turns_a_safe_cache_into_review() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let home = tmp.path();
+        fs::create_dir_all(home.join(".cache/fakeapp")).expect("fakeapp");
+
+        let catalog_config = CatalogConfig {
+            disabled: Vec::new(),
+            locations: vec![Entry {
+                name: "fakeapp-cache".to_owned(),
+                app: "FakeApp".to_owned(),
+                group: Group::Apps,
+                category: Category::Cache,
+                kind: Kind::Dir,
+                base: Base::Cache,
+                path: "fakeapp".to_owned(),
+                safety: Safety::Safe,
+                platforms: Vec::new(),
+                processes: vec!["fakeapp".to_owned()],
+                note: "Rebuilt on startup.".to_owned(),
+            }],
+            unknown_caches: false,
+        };
+
+        let running = find_with(
+            &Locations::under(home),
+            &Protected::new(Some(home)),
+            &catalog_config,
+            &|| HashSet::from(["fakeapp".to_owned()]),
+        );
+        assert_eq!(running.len(), 1);
+        assert_eq!(running[0].safety, Safety::Review);
+        assert_eq!(
+            running[0].note,
+            "FakeApp is running; close it first. Rebuilt on startup."
+        );
+
+        let stopped = find_with(
+            &Locations::under(home),
+            &Protected::new(Some(home)),
+            &catalog_config,
+            &HashSet::new,
+        );
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(stopped[0].safety, Safety::Safe);
+        assert_eq!(stopped[0].note, "Rebuilt on startup.");
     }
 }

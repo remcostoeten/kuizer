@@ -437,7 +437,11 @@ impl Kuizer {
                     .child("folder"),
             )
             .child(div().flex_1())
-            .child("Click a folder to open it. Ctrl+click or Space selects an item. Backspace goes back.");
+            .child(format!(
+                "Click a folder to open it. Ctrl+click or {} selects an item. {} goes back.",
+                self.key_hint(Scope::Map, Key::MapToggle),
+                self.key_hint(Scope::Map, Key::MapOut)
+            ));
         div()
             .flex()
             .flex_col()
@@ -543,6 +547,7 @@ impl Kuizer {
                         Source::Toolchain => "toolchain",
                         Source::Docker => "docker object",
                         Source::Trash => "trash",
+                        Source::Big => "large file",
                     },
                 ),
             Kind::Rest(count) => details.row("Items", count.to_string()).note(

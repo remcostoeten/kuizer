@@ -1,1 +1,1252 @@
-# Browser and Electron caches. Filled by plan 011.
+# Browser and Electron caches.
+
+# --- Linux browsers ---
+
+[[entry]]
+name = "chrome-cache"
+app = "Google Chrome"
+group = "browsers"
+base = "cache"
+path = "google-chrome/*/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "HTTP disk cache; Chrome downloads pages again as needed."
+
+[[entry]]
+name = "chrome-code-cache"
+app = "Google Chrome"
+group = "browsers"
+base = "config"
+path = "google-chrome/*/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "Compiled JavaScript and WebAssembly bytecode; Chrome rebuilds it on visit."
+
+[[entry]]
+name = "chrome-gpu-cache"
+app = "Google Chrome"
+group = "browsers"
+base = "config"
+path = "google-chrome/*/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "Compiled graphics data; Chrome makes it again."
+
+[[entry]]
+name = "chrome-shader-cache"
+app = "Google Chrome"
+group = "browsers"
+base = "config"
+path = "google-chrome/ShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "Compiled GPU shaders; Chrome rebuilds them."
+
+[[entry]]
+name = "chrome-gr-shader-cache"
+app = "Google Chrome"
+group = "browsers"
+base = "config"
+path = "google-chrome/GrShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "Skia graphics shader cache; Chrome rebuilds it."
+
+[[entry]]
+name = "chrome-graphite-cache"
+app = "Google Chrome"
+group = "browsers"
+base = "config"
+path = "google-chrome/GraphiteDawnCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "Dawn WebGPU graphics cache; Chrome rebuilds it."
+
+[[entry]]
+name = "chromium-cache"
+app = "Chromium"
+group = "browsers"
+base = "cache"
+path = "chromium/*/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chromium"]
+note = "HTTP disk cache; Chromium downloads pages again as needed."
+
+[[entry]]
+name = "chromium-code-cache"
+app = "Chromium"
+group = "browsers"
+base = "config"
+path = "chromium/*/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chromium"]
+note = "Compiled JavaScript and WebAssembly bytecode; Chromium rebuilds it."
+
+[[entry]]
+name = "chromium-gpu-cache"
+app = "Chromium"
+group = "browsers"
+base = "config"
+path = "chromium/*/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chromium"]
+note = "Compiled graphics data; Chromium makes it again."
+
+[[entry]]
+name = "chromium-shader-cache"
+app = "Chromium"
+group = "browsers"
+base = "config"
+path = "chromium/ShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chromium"]
+note = "Compiled GPU shaders; Chromium rebuilds them."
+
+[[entry]]
+name = "chromium-gr-shader-cache"
+app = "Chromium"
+group = "browsers"
+base = "config"
+path = "chromium/GrShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chromium"]
+note = "Skia graphics shader cache; Chromium rebuilds it."
+
+[[entry]]
+name = "chromium-graphite-cache"
+app = "Chromium"
+group = "browsers"
+base = "config"
+path = "chromium/GraphiteDawnCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chromium"]
+note = "Dawn WebGPU graphics cache; Chromium rebuilds it."
+
+[[entry]]
+name = "brave-cache"
+app = "Brave"
+group = "browsers"
+base = "cache"
+path = "BraveSoftware/Brave-Browser/*/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["brave"]
+note = "HTTP disk cache; Brave downloads pages again as needed."
+
+[[entry]]
+name = "brave-code-cache"
+app = "Brave"
+group = "browsers"
+base = "config"
+path = "BraveSoftware/Brave-Browser/*/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["brave"]
+note = "Compiled JavaScript and WebAssembly bytecode; Brave rebuilds it."
+
+[[entry]]
+name = "brave-gpu-cache"
+app = "Brave"
+group = "browsers"
+base = "config"
+path = "BraveSoftware/Brave-Browser/*/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["brave"]
+note = "Compiled graphics data; Brave makes it again."
+
+[[entry]]
+name = "brave-shader-cache"
+app = "Brave"
+group = "browsers"
+base = "config"
+path = "BraveSoftware/Brave-Browser/ShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["brave"]
+note = "Compiled GPU shaders; Brave rebuilds them."
+
+[[entry]]
+name = "brave-gr-shader-cache"
+app = "Brave"
+group = "browsers"
+base = "config"
+path = "BraveSoftware/Brave-Browser/GrShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["brave"]
+note = "Skia graphics shader cache; Brave rebuilds it."
+
+[[entry]]
+name = "brave-graphite-cache"
+app = "Brave"
+group = "browsers"
+base = "config"
+path = "BraveSoftware/Brave-Browser/GraphiteDawnCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["brave"]
+note = "Dawn WebGPU graphics cache; Brave rebuilds it."
+
+[[entry]]
+name = "edge-cache"
+app = "Microsoft Edge"
+group = "browsers"
+base = "cache"
+path = "microsoft-edge/*/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["msedge"]
+note = "HTTP disk cache; Edge downloads pages again as needed."
+
+[[entry]]
+name = "edge-code-cache"
+app = "Microsoft Edge"
+group = "browsers"
+base = "config"
+path = "microsoft-edge/*/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["msedge"]
+note = "Compiled JavaScript and WebAssembly bytecode; Edge rebuilds it."
+
+[[entry]]
+name = "edge-gpu-cache"
+app = "Microsoft Edge"
+group = "browsers"
+base = "config"
+path = "microsoft-edge/*/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["msedge"]
+note = "Compiled graphics data; Edge makes it again."
+
+[[entry]]
+name = "edge-shader-cache"
+app = "Microsoft Edge"
+group = "browsers"
+base = "config"
+path = "microsoft-edge/ShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["msedge"]
+note = "Compiled GPU shaders; Edge rebuilds them."
+
+[[entry]]
+name = "edge-gr-shader-cache"
+app = "Microsoft Edge"
+group = "browsers"
+base = "config"
+path = "microsoft-edge/GrShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["msedge"]
+note = "Skia graphics shader cache; Edge rebuilds it."
+
+[[entry]]
+name = "edge-graphite-cache"
+app = "Microsoft Edge"
+group = "browsers"
+base = "config"
+path = "microsoft-edge/GraphiteDawnCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["msedge"]
+note = "Dawn WebGPU graphics cache; Edge rebuilds it."
+
+[[entry]]
+name = "vivaldi-cache"
+app = "Vivaldi"
+group = "browsers"
+base = "cache"
+path = "vivaldi/*/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["vivaldi-bin"]
+note = "HTTP disk cache; Vivaldi downloads pages again as needed."
+
+[[entry]]
+name = "vivaldi-code-cache"
+app = "Vivaldi"
+group = "browsers"
+base = "config"
+path = "vivaldi/*/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["vivaldi-bin"]
+note = "Compiled JavaScript and WebAssembly bytecode; Vivaldi rebuilds it."
+
+[[entry]]
+name = "vivaldi-gpu-cache"
+app = "Vivaldi"
+group = "browsers"
+base = "config"
+path = "vivaldi/*/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["vivaldi-bin"]
+note = "Compiled graphics data; Vivaldi makes it again."
+
+[[entry]]
+name = "vivaldi-shader-cache"
+app = "Vivaldi"
+group = "browsers"
+base = "config"
+path = "vivaldi/ShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["vivaldi-bin"]
+note = "Compiled GPU shaders; Vivaldi rebuilds them."
+
+[[entry]]
+name = "vivaldi-gr-shader-cache"
+app = "Vivaldi"
+group = "browsers"
+base = "config"
+path = "vivaldi/GrShaderCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["vivaldi-bin"]
+note = "Skia graphics shader cache; Vivaldi rebuilds it."
+
+[[entry]]
+name = "vivaldi-graphite-cache"
+app = "Vivaldi"
+group = "browsers"
+base = "config"
+path = "vivaldi/GraphiteDawnCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["vivaldi-bin"]
+note = "Dawn WebGPU graphics cache; Vivaldi rebuilds it."
+
+[[entry]]
+name = "firefox-cache"
+app = "Firefox"
+group = "browsers"
+base = "cache"
+path = "mozilla/firefox/*/cache2"
+safety = "safe"
+platforms = ["linux"]
+processes = ["firefox", "firefox-bin"]
+note = "Firefox disk cache; pages reload from the network."
+
+[[entry]]
+name = "librewolf-cache"
+app = "LibreWolf"
+group = "browsers"
+base = "cache"
+path = "librewolf/*/cache2"
+safety = "safe"
+platforms = ["linux"]
+processes = ["librewolf"]
+note = "LibreWolf disk cache; pages reload from the network."
+
+# --- Linux Electron apps ---
+
+[[entry]]
+name = "discord-cache"
+app = "Discord"
+group = "apps"
+base = "config"
+path = "discord/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["Discord"]
+note = "Discord web cache; images and assets download again."
+
+[[entry]]
+name = "discord-code-cache"
+app = "Discord"
+group = "apps"
+base = "config"
+path = "discord/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["Discord"]
+note = "Compiled JavaScript cache; Discord rebuilds it."
+
+[[entry]]
+name = "discord-gpu-cache"
+app = "Discord"
+group = "apps"
+base = "config"
+path = "discord/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["Discord"]
+note = "Compiled graphics cache; Discord rebuilds it."
+
+[[entry]]
+name = "slack-cache"
+app = "Slack"
+group = "apps"
+base = "config"
+path = "Slack/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["slack"]
+note = "Slack web cache; assets download again."
+
+[[entry]]
+name = "slack-code-cache"
+app = "Slack"
+group = "apps"
+base = "config"
+path = "Slack/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["slack"]
+note = "Compiled JavaScript cache; Slack rebuilds it."
+
+[[entry]]
+name = "slack-gpu-cache"
+app = "Slack"
+group = "apps"
+base = "config"
+path = "Slack/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["slack"]
+note = "Compiled graphics cache; Slack rebuilds it."
+
+[[entry]]
+name = "vscode-cache"
+app = "VS Code"
+group = "apps"
+base = "config"
+path = "Code/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["code"]
+note = "VS Code web cache; rebuilt on launch."
+
+[[entry]]
+name = "vscode-code-cache"
+app = "VS Code"
+group = "apps"
+base = "config"
+path = "Code/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["code"]
+note = "Compiled JavaScript cache; VS Code rebuilds it."
+
+[[entry]]
+name = "vscode-gpu-cache"
+app = "VS Code"
+group = "apps"
+base = "config"
+path = "Code/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["code"]
+note = "Compiled graphics cache; VS Code rebuilds it."
+
+[[entry]]
+name = "vscode-cached-data"
+app = "VS Code"
+group = "apps"
+base = "config"
+path = "Code/CachedData"
+safety = "safe"
+platforms = ["linux"]
+processes = ["code"]
+note = "V8 bytecode cache for VS Code versions; rebuilt on startup."
+
+[[entry]]
+name = "vscode-cached-vsix"
+app = "VS Code"
+group = "apps"
+base = "config"
+path = "Code/CachedExtensionVSIXs"
+safety = "safe"
+platforms = ["linux"]
+processes = ["code"]
+note = "Downloaded extension archives kept after installation."
+
+[[entry]]
+name = "vscodium-cache"
+app = "VSCodium"
+group = "apps"
+base = "config"
+path = "VSCodium/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["codium"]
+note = "VSCodium web cache; rebuilt on launch."
+
+[[entry]]
+name = "vscodium-code-cache"
+app = "VSCodium"
+group = "apps"
+base = "config"
+path = "VSCodium/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["codium"]
+note = "Compiled JavaScript cache; VSCodium rebuilds it."
+
+[[entry]]
+name = "vscodium-gpu-cache"
+app = "VSCodium"
+group = "apps"
+base = "config"
+path = "VSCodium/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["codium"]
+note = "Compiled graphics cache; VSCodium rebuilds it."
+
+[[entry]]
+name = "vscodium-cached-data"
+app = "VSCodium"
+group = "apps"
+base = "config"
+path = "VSCodium/CachedData"
+safety = "safe"
+platforms = ["linux"]
+processes = ["codium"]
+note = "V8 bytecode cache for VSCodium versions; rebuilt on startup."
+
+[[entry]]
+name = "vscodium-cached-vsix"
+app = "VSCodium"
+group = "apps"
+base = "config"
+path = "VSCodium/CachedExtensionVSIXs"
+safety = "safe"
+platforms = ["linux"]
+processes = ["codium"]
+note = "Downloaded extension archives kept after installation."
+
+[[entry]]
+name = "signal-cache"
+app = "Signal"
+group = "apps"
+base = "config"
+path = "Signal/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["signal-desktop"]
+note = "Signal web cache; rebuilt as needed."
+
+[[entry]]
+name = "signal-code-cache"
+app = "Signal"
+group = "apps"
+base = "config"
+path = "Signal/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["signal-desktop"]
+note = "Compiled JavaScript cache; Signal rebuilds it."
+
+[[entry]]
+name = "signal-gpu-cache"
+app = "Signal"
+group = "apps"
+base = "config"
+path = "Signal/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["signal-desktop"]
+note = "Compiled graphics cache; Signal rebuilds it."
+
+[[entry]]
+name = "obsidian-cache"
+app = "Obsidian"
+group = "apps"
+base = "config"
+path = "obsidian/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["obsidian"]
+note = "Obsidian web cache; rebuilt on launch."
+
+[[entry]]
+name = "obsidian-code-cache"
+app = "Obsidian"
+group = "apps"
+base = "config"
+path = "obsidian/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["obsidian"]
+note = "Compiled JavaScript cache; Obsidian rebuilds it."
+
+[[entry]]
+name = "obsidian-gpu-cache"
+app = "Obsidian"
+group = "apps"
+base = "config"
+path = "obsidian/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["obsidian"]
+note = "Compiled graphics cache; Obsidian rebuilds it."
+
+[[entry]]
+name = "element-cache"
+app = "Element"
+group = "apps"
+base = "config"
+path = "Element/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["element-desktop"]
+note = "Element web cache; rebuilt as needed."
+
+[[entry]]
+name = "element-code-cache"
+app = "Element"
+group = "apps"
+base = "config"
+path = "Element/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["element-desktop"]
+note = "Compiled JavaScript cache; Element rebuilds it."
+
+[[entry]]
+name = "element-gpu-cache"
+app = "Element"
+group = "apps"
+base = "config"
+path = "Element/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["element-desktop"]
+note = "Compiled graphics cache; Element rebuilds it."
+
+[[entry]]
+name = "teams-cache"
+app = "Teams for Linux"
+group = "apps"
+base = "config"
+path = "teams-for-linux/Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["teams-for-linux"]
+note = "Teams for Linux web cache; rebuilt as needed."
+
+[[entry]]
+name = "teams-code-cache"
+app = "Teams for Linux"
+group = "apps"
+base = "config"
+path = "teams-for-linux/Code Cache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["teams-for-linux"]
+note = "Compiled JavaScript cache; Teams for Linux rebuilds it."
+
+[[entry]]
+name = "teams-gpu-cache"
+app = "Teams for Linux"
+group = "apps"
+base = "config"
+path = "teams-for-linux/GPUCache"
+safety = "safe"
+platforms = ["linux"]
+processes = ["teams-for-linux"]
+note = "Compiled graphics cache; Teams for Linux rebuilds it."
+
+# --- macOS browsers ---
+
+[[entry]]
+name = "chrome-cache-macos"
+app = "Google Chrome"
+group = "browsers"
+base = "cache"
+path = "Google/Chrome/*/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Google Chrome"]
+note = "HTTP disk cache; Chrome downloads pages again as needed."
+
+[[entry]]
+name = "chrome-code-cache-macos"
+app = "Google Chrome"
+group = "browsers"
+base = "data"
+path = "Google/Chrome/*/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Google Chrome"]
+note = "Compiled JavaScript and WebAssembly bytecode; Chrome rebuilds it."
+
+[[entry]]
+name = "chrome-gpu-cache-macos"
+app = "Google Chrome"
+group = "browsers"
+base = "data"
+path = "Google/Chrome/*/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Google Chrome"]
+note = "Compiled graphics data; Chrome makes it again."
+
+[[entry]]
+name = "chrome-shader-cache-macos"
+app = "Google Chrome"
+group = "browsers"
+base = "data"
+path = "Google/Chrome/ShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Google Chrome"]
+note = "Compiled GPU shaders; Chrome rebuilds them."
+
+[[entry]]
+name = "chrome-gr-shader-cache-macos"
+app = "Google Chrome"
+group = "browsers"
+base = "data"
+path = "Google/Chrome/GrShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Google Chrome"]
+note = "Skia graphics shader cache; Chrome rebuilds it."
+
+[[entry]]
+name = "chrome-graphite-cache-macos"
+app = "Google Chrome"
+group = "browsers"
+base = "data"
+path = "Google/Chrome/GraphiteDawnCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Google Chrome"]
+note = "Dawn WebGPU graphics cache; Chrome rebuilds it."
+
+[[entry]]
+name = "chromium-cache-macos"
+app = "Chromium"
+group = "browsers"
+base = "cache"
+path = "Chromium/*/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Chromium"]
+note = "HTTP disk cache; Chromium downloads pages again as needed."
+
+[[entry]]
+name = "chromium-code-cache-macos"
+app = "Chromium"
+group = "browsers"
+base = "data"
+path = "Chromium/*/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Chromium"]
+note = "Compiled JavaScript and WebAssembly bytecode; Chromium rebuilds it."
+
+[[entry]]
+name = "chromium-gpu-cache-macos"
+app = "Chromium"
+group = "browsers"
+base = "data"
+path = "Chromium/*/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Chromium"]
+note = "Compiled graphics data; Chromium makes it again."
+
+[[entry]]
+name = "chromium-shader-cache-macos"
+app = "Chromium"
+group = "browsers"
+base = "data"
+path = "Chromium/ShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Chromium"]
+note = "Compiled GPU shaders; Chromium rebuilds them."
+
+[[entry]]
+name = "chromium-gr-shader-cache-macos"
+app = "Chromium"
+group = "browsers"
+base = "data"
+path = "Chromium/GrShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Chromium"]
+note = "Skia graphics shader cache; Chromium rebuilds it."
+
+[[entry]]
+name = "brave-cache-macos"
+app = "Brave"
+group = "browsers"
+base = "cache"
+path = "BraveSoftware/Brave-Browser/*/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Brave Browser"]
+note = "HTTP disk cache; Brave downloads pages again as needed."
+
+[[entry]]
+name = "brave-code-cache-macos"
+app = "Brave"
+group = "browsers"
+base = "data"
+path = "BraveSoftware/Brave-Browser/*/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Brave Browser"]
+note = "Compiled JavaScript and WebAssembly bytecode; Brave rebuilds it."
+
+[[entry]]
+name = "brave-gpu-cache-macos"
+app = "Brave"
+group = "browsers"
+base = "data"
+path = "BraveSoftware/Brave-Browser/*/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Brave Browser"]
+note = "Compiled graphics data; Brave makes it again."
+
+[[entry]]
+name = "brave-shader-cache-macos"
+app = "Brave"
+group = "browsers"
+base = "data"
+path = "BraveSoftware/Brave-Browser/ShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Brave Browser"]
+note = "Compiled GPU shaders; Brave rebuilds them."
+
+[[entry]]
+name = "brave-gr-shader-cache-macos"
+app = "Brave"
+group = "browsers"
+base = "data"
+path = "BraveSoftware/Brave-Browser/GrShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Brave Browser"]
+note = "Skia graphics shader cache; Brave rebuilds it."
+
+[[entry]]
+name = "edge-cache-macos"
+app = "Microsoft Edge"
+group = "browsers"
+base = "cache"
+path = "Microsoft Edge/*/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Microsoft Edge"]
+note = "HTTP disk cache; Edge downloads pages again as needed."
+
+[[entry]]
+name = "edge-code-cache-macos"
+app = "Microsoft Edge"
+group = "browsers"
+base = "data"
+path = "Microsoft Edge/*/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Microsoft Edge"]
+note = "Compiled JavaScript and WebAssembly bytecode; Edge rebuilds it."
+
+[[entry]]
+name = "edge-gpu-cache-macos"
+app = "Microsoft Edge"
+group = "browsers"
+base = "data"
+path = "Microsoft Edge/*/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Microsoft Edge"]
+note = "Compiled graphics data; Edge makes it again."
+
+[[entry]]
+name = "edge-shader-cache-macos"
+app = "Microsoft Edge"
+group = "browsers"
+base = "data"
+path = "Microsoft Edge/ShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Microsoft Edge"]
+note = "Compiled GPU shaders; Edge rebuilds them."
+
+[[entry]]
+name = "edge-gr-shader-cache-macos"
+app = "Microsoft Edge"
+group = "browsers"
+base = "data"
+path = "Microsoft Edge/GrShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Microsoft Edge"]
+note = "Skia graphics shader cache; Edge rebuilds it."
+
+[[entry]]
+name = "vivaldi-cache-macos"
+app = "Vivaldi"
+group = "browsers"
+base = "cache"
+path = "Vivaldi/*/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Vivaldi"]
+note = "HTTP disk cache; Vivaldi downloads pages again as needed."
+
+[[entry]]
+name = "vivaldi-code-cache-macos"
+app = "Vivaldi"
+group = "browsers"
+base = "data"
+path = "Vivaldi/*/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Vivaldi"]
+note = "Compiled JavaScript and WebAssembly bytecode; Vivaldi rebuilds it."
+
+[[entry]]
+name = "vivaldi-gpu-cache-macos"
+app = "Vivaldi"
+group = "browsers"
+base = "data"
+path = "Vivaldi/*/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Vivaldi"]
+note = "Compiled graphics data; Vivaldi makes it again."
+
+[[entry]]
+name = "vivaldi-shader-cache-macos"
+app = "Vivaldi"
+group = "browsers"
+base = "data"
+path = "Vivaldi/ShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Vivaldi"]
+note = "Compiled GPU shaders; Vivaldi rebuilds them."
+
+[[entry]]
+name = "vivaldi-gr-shader-cache-macos"
+app = "Vivaldi"
+group = "browsers"
+base = "data"
+path = "Vivaldi/GrShaderCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Vivaldi"]
+note = "Skia graphics shader cache; Vivaldi rebuilds it."
+
+[[entry]]
+name = "firefox-cache-macos"
+app = "Firefox"
+group = "browsers"
+base = "cache"
+path = "Firefox/Profiles/*/cache2"
+safety = "safe"
+platforms = ["macos"]
+processes = ["firefox"]
+note = "Firefox disk cache; pages reload from the network."
+
+[[entry]]
+name = "safari-cache-macos"
+app = "Safari"
+group = "browsers"
+base = "cache"
+path = "com.apple.Safari"
+safety = "review"
+platforms = ["macos"]
+processes = ["Safari"]
+note = "Needs Full Disk Access to read; Safari makes it again."
+
+# --- macOS Electron apps ---
+
+[[entry]]
+name = "discord-cache-macos"
+app = "Discord"
+group = "apps"
+base = "data"
+path = "discord/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Discord"]
+note = "Discord web cache; images and assets download again."
+
+[[entry]]
+name = "discord-code-cache-macos"
+app = "Discord"
+group = "apps"
+base = "data"
+path = "discord/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Discord"]
+note = "Compiled JavaScript cache; Discord rebuilds it."
+
+[[entry]]
+name = "discord-gpu-cache-macos"
+app = "Discord"
+group = "apps"
+base = "data"
+path = "discord/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Discord"]
+note = "Compiled graphics cache; Discord rebuilds it."
+
+[[entry]]
+name = "slack-cache-macos"
+app = "Slack"
+group = "apps"
+base = "data"
+path = "Slack/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Slack"]
+note = "Slack web cache; assets download again."
+
+[[entry]]
+name = "slack-code-cache-macos"
+app = "Slack"
+group = "apps"
+base = "data"
+path = "Slack/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Slack"]
+note = "Compiled JavaScript cache; Slack rebuilds it."
+
+[[entry]]
+name = "slack-gpu-cache-macos"
+app = "Slack"
+group = "apps"
+base = "data"
+path = "Slack/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Slack"]
+note = "Compiled graphics cache; Slack rebuilds it."
+
+[[entry]]
+name = "vscode-cache-macos"
+app = "VS Code"
+group = "apps"
+base = "data"
+path = "Code/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Electron", "Code"]
+note = "VS Code web cache; rebuilt on launch."
+
+[[entry]]
+name = "vscode-code-cache-macos"
+app = "VS Code"
+group = "apps"
+base = "data"
+path = "Code/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Electron", "Code"]
+note = "Compiled JavaScript cache; VS Code rebuilds it."
+
+[[entry]]
+name = "vscode-gpu-cache-macos"
+app = "VS Code"
+group = "apps"
+base = "data"
+path = "Code/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Electron", "Code"]
+note = "Compiled graphics cache; VS Code rebuilds it."
+
+[[entry]]
+name = "vscode-cached-data-macos"
+app = "VS Code"
+group = "apps"
+base = "data"
+path = "Code/CachedData"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Electron", "Code"]
+note = "V8 bytecode cache for VS Code versions; rebuilt on startup."
+
+[[entry]]
+name = "vscode-cached-vsix-macos"
+app = "VS Code"
+group = "apps"
+base = "data"
+path = "Code/CachedExtensionVSIXs"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Electron", "Code"]
+note = "Downloaded extension archives kept after installation."
+
+[[entry]]
+name = "vscodium-cache-macos"
+app = "VSCodium"
+group = "apps"
+base = "data"
+path = "VSCodium/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["VSCodium"]
+note = "VSCodium web cache; rebuilt on launch."
+
+[[entry]]
+name = "vscodium-code-cache-macos"
+app = "VSCodium"
+group = "apps"
+base = "data"
+path = "VSCodium/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["VSCodium"]
+note = "Compiled JavaScript cache; VSCodium rebuilds it."
+
+[[entry]]
+name = "vscodium-gpu-cache-macos"
+app = "VSCodium"
+group = "apps"
+base = "data"
+path = "VSCodium/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["VSCodium"]
+note = "Compiled graphics cache; VSCodium rebuilds it."
+
+[[entry]]
+name = "vscodium-cached-data-macos"
+app = "VSCodium"
+group = "apps"
+base = "data"
+path = "VSCodium/CachedData"
+safety = "safe"
+platforms = ["macos"]
+processes = ["VSCodium"]
+note = "V8 bytecode cache for VSCodium versions; rebuilt on startup."
+
+[[entry]]
+name = "vscodium-cached-vsix-macos"
+app = "VSCodium"
+group = "apps"
+base = "data"
+path = "VSCodium/CachedExtensionVSIXs"
+safety = "safe"
+platforms = ["macos"]
+processes = ["VSCodium"]
+note = "Downloaded extension archives kept after installation."
+
+[[entry]]
+name = "signal-cache-macos"
+app = "Signal"
+group = "apps"
+base = "data"
+path = "Signal/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Signal"]
+note = "Signal web cache; rebuilt as needed."
+
+[[entry]]
+name = "signal-code-cache-macos"
+app = "Signal"
+group = "apps"
+base = "data"
+path = "Signal/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Signal"]
+note = "Compiled JavaScript cache; Signal rebuilds it."
+
+[[entry]]
+name = "signal-gpu-cache-macos"
+app = "Signal"
+group = "apps"
+base = "data"
+path = "Signal/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Signal"]
+note = "Compiled graphics cache; Signal rebuilds it."
+
+[[entry]]
+name = "obsidian-cache-macos"
+app = "Obsidian"
+group = "apps"
+base = "data"
+path = "obsidian/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Obsidian"]
+note = "Obsidian web cache; rebuilt on launch."
+
+[[entry]]
+name = "obsidian-code-cache-macos"
+app = "Obsidian"
+group = "apps"
+base = "data"
+path = "obsidian/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Obsidian"]
+note = "Compiled JavaScript cache; Obsidian rebuilds it."
+
+[[entry]]
+name = "obsidian-gpu-cache-macos"
+app = "Obsidian"
+group = "apps"
+base = "data"
+path = "obsidian/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Obsidian"]
+note = "Compiled graphics cache; Obsidian rebuilds it."
+
+[[entry]]
+name = "element-cache-macos"
+app = "Element"
+group = "apps"
+base = "data"
+path = "Element/Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Element"]
+note = "Element web cache; rebuilt as needed."
+
+[[entry]]
+name = "element-code-cache-macos"
+app = "Element"
+group = "apps"
+base = "data"
+path = "Element/Code Cache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Element"]
+note = "Compiled JavaScript cache; Element rebuilds it."
+
+[[entry]]
+name = "element-gpu-cache-macos"
+app = "Element"
+group = "apps"
+base = "data"
+path = "Element/GPUCache"
+safety = "safe"
+platforms = ["macos"]
+processes = ["Element"]
+note = "Compiled graphics cache; Element rebuilds it."

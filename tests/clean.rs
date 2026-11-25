@@ -372,8 +372,16 @@ fn cache_lists_and_cleans_known_caches_only() {
         .iter()
         .map(|cache| cache["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 2, "{names:?}");
-    assert!(names.contains(&"npm") && names.contains(&"pip"));
+    let expected: &[&str] = if cfg!(target_os = "linux") {
+        &["npm", "pip", "brave-cache"]
+    } else {
+        &["npm", "pip"]
+    };
+    assert_eq!(names.len(), expected.len(), "{names:?}");
+    assert!(
+        expected.iter().all(|name| names.contains(name)),
+        "{names:?}"
+    );
 
     let output = kuizer(&home, &["cache", "--clean", "--select", "npm", "-y"]);
     assert!(output.status.success(), "{output:?}");

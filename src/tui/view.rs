@@ -819,17 +819,21 @@ fn history_detail(app: &App) -> Option<Vec<Line<'static>>> {
                 Span::styled(format!("  {state_text}"), Style::new().fg(state_color)),
             ]);
             let second = muted(run.command.clone());
+            let toggle = bound_key(app, Scope::TuiHistory, Action::HistoryToggle, "enter");
+            let restore = bound_key(app, Scope::TuiHistory, Action::Restore, "r");
             let third = if run.action == HistoryAction::Restore {
-                muted("Restore session. Press Enter to expand or collapse items.")
+                muted(format!(
+                    "Restore session. Press {toggle} to expand or collapse items."
+                ))
             } else if !list.trash.known {
-                muted(
-                    "Trash cannot be read on this platform; on macOS use Put Back in Finder. Enter expands.",
-                )
+                muted(format!(
+                    "Trash cannot be read on this platform; on macOS use Put Back in Finder. {toggle} expands."
+                ))
             } else {
                 match list.trash.state(&list.history, run_index) {
                     TrashState::Restorable { items, bytes } => Line::styled(
                         format!(
-                            " Press r to restore {} ({}) from trash · Enter expands or collapses",
+                            " Press {restore} to restore {} ({}) from trash · {toggle} expands or collapses",
                             counted(items, "item", "items"),
                             ByteSize(bytes)
                         ),
@@ -844,9 +848,9 @@ fn history_detail(app: &App) -> Option<Vec<Line<'static>>> {
                     TrashState::NotTrashed => {
                         muted("Deleted permanently; nothing in this session can be restored.")
                     }
-                    TrashState::Unknown => {
-                        muted("Trash status is unknown on this platform. Enter expands.")
-                    }
+                    TrashState::Unknown => muted(format!(
+                        "Trash status is unknown on this platform. {toggle} expands."
+                    )),
                 }
             };
             Some(vec![first, second, third])
@@ -874,7 +878,10 @@ fn history_detail(app: &App) -> Option<Vec<Line<'static>>> {
             ]);
             let third = match state {
                 ItemState::InTrash => Line::styled(
-                    " Still in trash. Press r to restore to its original path.",
+                    format!(
+                        " Still in trash. Press {} to restore to its original path.",
+                        bound_key(app, Scope::TuiHistory, Action::Restore, "r")
+                    ),
                     Style::new().fg(SAFE),
                 ),
                 ItemState::RestoredHere => match entry.restores.as_deref() {
@@ -981,6 +988,18 @@ fn uncommitted(changes: usize) -> String {
     format!(
         "{changes} uncommitted change{}",
         if changes == 1 { "" } else { "s" }
+    )
+}
+
+pub(super) fn bound_key(app: &App, scope: Scope, action: Action, preferred: &str) -> String {
+    let key = app
+        .keymap
+        .keys(scope, action)
+        .find(|&key| key == preferred)
+        .or_else(|| app.keymap.keys(scope, action).next());
+    key.map_or_else(
+        || action.name().to_owned(),
+        |key| format_key(key).into_owned(),
     )
 }
 
@@ -1380,12 +1399,13 @@ fn history_footer(app: &App) -> Line<'static> {
     if let Some(message) = &app.message {
         spans.push(Span::raw(format!(" {message}  ")));
     }
-    spans.push(key_chip("enter"));
-    spans.push(Span::styled(" expand  ", Style::new().fg(MUTED)));
     spans.extend(key_hints(
         app,
         Scope::TuiHistory,
-        &[(Action::Restore, "restore")],
+        &[
+            (Action::HistoryToggle, "expand"),
+            (Action::Restore, "restore"),
+        ],
     ));
     spans.extend(key_hints(
         app,
@@ -1544,7 +1564,10 @@ fn confirm(frame: &mut Frame, app: &App, stats: &ConfirmStats, mode: Mode) {
     if typing {
         let count = app.confirm_count();
         lines.push(Line::styled(
-            format!("  Review items are selected. Type {count} to delete them, Esc cancels."),
+            format!(
+                "  Review items are selected. Type {count} to delete them, {} cancels.",
+                bound_key(app, Scope::TuiConfirm, Action::Cancel, "escape")
+            ),
             Style::new().fg(WARNING).add_modifier(Modifier::BOLD),
         ));
         lines.push(Line::from(vec![
@@ -1761,7 +1784,11 @@ const HELP_RIGHT: [HelpSection; 5] = {
         (
             "History",
             Scope::TuiHistory,
-            &[(&[Restore], "restore trashed session or item")],
+            &[
+                (&[HistoryToggle], "expand or collapse a session"),
+                (&[HistoryExpand, HistoryCollapse], "expand, collapse"),
+                (&[Restore], "restore trashed session or item"),
+            ],
         ),
         (
             "Confirm",

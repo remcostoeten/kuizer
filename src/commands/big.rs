@@ -3,14 +3,23 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use super::AppError;
+use super::removal::{self, Request};
 use crate::big;
-use crate::cli::BigArgs;
+use crate::cli::{BigArgs, Format};
 use crate::config::{Config, expand_home};
 use crate::output;
 use crate::protect::Protected;
 use crate::scan;
+use crate::source::Source;
+
+const KNOWN_RULES: &[&str] = &["large-file", "old-download"];
 
 pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<(), AppError> {
+    let cleaning = args.clean || args.removal.dry_run;
+    if cleaning {
+        removal::check_selection(&args.removal.select, KNOWN_RULES)?;
+    }
+
     let raw_roots: Vec<PathBuf> = if !args.paths.is_empty() {
         args.paths
     } else if !config.big.roots.is_empty() {
@@ -37,24 +46,74 @@ pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<()
         output::clear_progress();
     }
 
-    let old = if config.big.downloads {
-        big::downloads_dir()
-            .filter(|dir| dir.is_dir())
-            .map(|dir| {
-                big::old_downloads(
-                    &dir,
-                    config.big.downloads_age.0,
-                    config.big.downloads_min_size.0,
-                    SystemTime::now(),
-                    &Protected::for_user(),
-                )
-            })
-            .unwrap_or_default()
+    let downloads = if config.big.downloads {
+        big::downloads_dir().filter(|dir| dir.is_dir())
     } else {
-        Vec::new()
+        None
     };
+    let old = downloads
+        .as_deref()
+        .map(|dir| {
+            big::old_downloads(
+                dir,
+                config.big.downloads_age.0,
+                config.big.downloads_min_size.0,
+                SystemTime::now(),
+                &Protected::for_user(),
+            )
+        })
+        .unwrap_or_default();
 
+    let had_old = !old.is_empty();
     let candidates = big::candidates(found.files, old);
+
+    if cleaning {
+        if args.removal.select.is_empty() && !json {
+            println!(
+                "Nothing selected. Large files are never selected as safe; pass --select large-file, --select old-download or --select all."
+            );
+            return Ok(());
+        }
+        let mut shown = candidates;
+        shown.truncate(limit);
+        let selected = if args.removal.select.is_empty() {
+            Vec::new()
+        } else {
+            removal::select(shown, &args.removal.select)
+        };
+        let counted = match args.count {
+            Some(given) if given != selected.len() => {
+                return Err(AppError::CountMismatch {
+                    given,
+                    selected: selected.len(),
+                });
+            }
+            Some(_) => true,
+            None => false,
+        };
+        let mut guard_roots = roots.clone();
+        if had_old && let Some(dir) = downloads {
+            guard_roots.push(dir);
+            guard_roots = scan::normalize_roots(&guard_roots);
+        }
+        let request = Request {
+            command: "big",
+            policy: None,
+            roots: &guard_roots,
+            mode: Source::Big.mode(removal::mode(&args.removal, config)),
+            yes: counted,
+            confirm: config.delete.confirm,
+            format: if json { Format::Json } else { Format::Text },
+            source: Source::Big,
+            engines: &[],
+            delete: &config.delete,
+        };
+        return match removal::run(&request, selected, &found.issues) {
+            Err(AppError::NeedsConfirmation) => Err(AppError::NeedsCount),
+            other => other,
+        };
+    }
+
     if json {
         println!(
             "{}",

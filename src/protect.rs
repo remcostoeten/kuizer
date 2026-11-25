@@ -67,7 +67,7 @@ const CREDENTIAL_DIRS: &[&str] = &[
     "Library/Keychains",
 ];
 
-const PROFILE_CACHES: &[&str] = &[
+pub(crate) const PROFILE_CACHES: &[&str] = &[
     "Cache",
     "Code Cache",
     "GPUCache",

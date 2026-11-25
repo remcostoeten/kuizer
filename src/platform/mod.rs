@@ -1,6 +1,9 @@
 pub mod dir;
 #[cfg(target_os = "linux")]
 mod linux;
+mod process;
+
+pub use process::{is_running, running_programs};
 
 use std::collections::HashSet;
 use std::ffi::OsString;

@@ -38,6 +38,9 @@ impl Recorder {
             Loaded::Toolchains(toolchains) => self.0.record_toolchains(toolchains),
             Loaded::Docker { entries, issues } => self.0.record_docker(entries, issues),
             Loaded::Repos(repositories) => self.0.record_repositories(repositories),
+            Loaded::Trash { entries, issues } => self.0.record_trash(entries, issues),
+            Loaded::System { entries, issues } => self.0.record_system(entries, issues),
+            Loaded::Big(candidates) => self.0.record_big(candidates),
             Loaded::History(history) => self.0.record_history(
                 history
                     .as_ref()
@@ -78,6 +81,11 @@ pub fn load(snapshots: &Snapshots, roots: &[PathBuf], options: &ScanOptions) -> 
         docker: kuizer::docker::entries(saved.docker),
         docker_issues: saved.docker_issues,
         repos: saved.repos,
+        trash: saved.trash,
+        trash_issues: saved.trash_issues,
+        system: saved.system,
+        system_issues: saved.system_issues,
+        big: saved.big,
         duplicates: None,
         history,
         disks,
@@ -90,4 +98,149 @@ fn disk_values(disks: &[Disk]) -> Vec<(Option<u64>, Option<u64>)> {
         .iter()
         .map(|disk| (disk.available, disk.total))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use kuizer::config::Config;
+    use kuizer::detect::{Category, Kind, RuleInfo, Safety};
+    use kuizer::scan::{Candidate, Usage};
+    use kuizer::system::{Item, Manager};
+    use kuizer::trashcan::{Folder, Layout};
+
+    use super::*;
+
+    fn candidate(id: u64, path: &Path, category: Category) -> Candidate {
+        Candidate {
+            id,
+            path: path.to_path_buf(),
+            kind: Kind::Dir,
+            rule: Arc::new(RuleInfo {
+                name: "test".to_owned(),
+                category,
+                safety: Safety::Review,
+                ecosystem: "test".to_owned(),
+            }),
+            project: None,
+            usage: Usage {
+                allocated: id * 1000,
+                ..Usage::default()
+            },
+            newest: None,
+            identity: None,
+            project_last_active: None,
+        }
+    }
+
+    fn save(dir: &Path, roots: &[PathBuf], options: &ScanOptions) -> Snapshots {
+        let snapshots = Snapshots::new(Some(dir.join("scans")));
+        let recorder = Recorder::new(roots, options, Forgotten::default());
+        let trash = dir.join("Trash");
+        recorder.record(&Loaded::Artifacts {
+            candidates: vec![candidate(
+                1,
+                &dir.join("site/node_modules"),
+                Category::Dependencies,
+            )],
+            issues: Vec::new(),
+            summary: kuizer::scan::Summary {
+                progress: Default::default(),
+                duration: std::time::Duration::ZERO,
+                cancelled: false,
+            },
+            disks: Vec::new(),
+        });
+        recorder.record(&Loaded::Trash {
+            entries: vec![(
+                Folder {
+                    path: trash.clone(),
+                    items: 3,
+                    layout: Layout::Freedesktop,
+                },
+                candidate(1, &trash, Category::Trash),
+            )],
+            issues: Vec::new(),
+        });
+        let item = Item {
+            manager: Manager::Pacman,
+            id: "pkg".to_owned(),
+            label: "Package cache".to_owned(),
+            bytes: 4096,
+            size_known: true,
+            safety: Safety::Review,
+            needs_root: true,
+            note: String::new(),
+        };
+        let system = item.candidate(1);
+        recorder.record(&Loaded::System {
+            entries: vec![(item, system)],
+            issues: vec!["flatpak timed out".to_owned()],
+        });
+        recorder.record(&Loaded::Big(vec![candidate(
+            2,
+            &dir.join("video.mkv"),
+            Category::Files,
+        )]));
+        recorder.save(&snapshots, SystemTime::now());
+        snapshots
+    }
+
+    #[test]
+    fn a_saved_scan_brings_back_the_trash_system_and_large_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = vec![dir.path().to_path_buf()];
+        let options = ScanOptions::from_config(&Config::default());
+        let snapshots = save(dir.path(), &roots, &options);
+
+        let report = load(&snapshots, &roots, &options).expect("the saved scan");
+        assert_eq!(report.trash.len(), 1);
+        assert_eq!(report.trash[0].0.items, 3);
+        assert_eq!(report.system.len(), 1);
+        assert_eq!(report.system_issues, ["flatpak timed out"]);
+        assert_eq!(report.big.len(), 1);
+        assert!(report.big[0].path.ends_with("video.mkv"));
+
+        let narrowed = ScanOptions {
+            trash: false,
+            system: false,
+            big: false,
+            ..options
+        };
+        let report = load(&snapshots, &roots, &narrowed).expect("the saved scan");
+        assert!(report.trash.is_empty() && report.system.is_empty() && report.big.is_empty());
+        assert_eq!(report.candidates.len(), 1);
+    }
+
+    #[test]
+    fn a_scan_saved_before_the_new_sources_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = vec![dir.path().to_path_buf()];
+        let options = ScanOptions::from_config(&Config::default());
+        save(dir.path(), &roots, &options);
+        let files: Vec<PathBuf> = std::fs::read_dir(dir.path().join("scans"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(files.len(), 1);
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&files[0]).unwrap()).unwrap();
+        let fields = saved.as_object_mut().unwrap();
+        for key in ["trash", "trash_issues", "system", "system_issues", "big"] {
+            fields.remove(key);
+        }
+        if let Some(options) = fields.get_mut("options").and_then(|o| o.as_object_mut()) {
+            for key in ["trash", "system", "big"] {
+                options.remove(key);
+            }
+        }
+        std::fs::write(&files[0], serde_json::to_vec(&saved).unwrap()).unwrap();
+
+        let snapshots = Snapshots::new(Some(dir.path().join("scans")));
+        let report = load(&snapshots, &roots, &options).expect("the older saved scan");
+        assert_eq!(report.candidates.len(), 1);
+        assert!(report.trash.is_empty() && report.system.is_empty() && report.big.is_empty());
+    }
 }

@@ -11,7 +11,9 @@ use crate::dupes::{self, Duplicates};
 use crate::history::History;
 use crate::repos::Repository;
 use crate::scan::{Candidate, Issue, ScanOptions, SortKey, Summary, sort_candidates};
+use crate::system;
 use crate::toolchains::Toolchain;
+use crate::trashcan;
 
 const SCHEMA: u32 = 2;
 const LIMIT: usize = 12;
@@ -89,6 +91,16 @@ pub struct SavedScan {
     pub repos: Vec<Repository>,
     pub history: Result<SavedHistory, String>,
     pub disks: Vec<(Option<u64>, Option<u64>)>,
+    #[serde(default)]
+    pub trash: Vec<(trashcan::Folder, Candidate)>,
+    #[serde(default)]
+    pub trash_issues: Vec<Issue>,
+    #[serde(default)]
+    pub system: Vec<(system::Item, Candidate)>,
+    #[serde(default)]
+    pub system_issues: Vec<String>,
+    #[serde(default)]
+    pub big: Vec<Candidate>,
 }
 
 /// History data saved with a scan, before the frontend applies its current trash listing.
@@ -132,6 +144,11 @@ impl SavedScan {
             repos: Vec::new(),
             history: Err(String::new()),
             disks: Vec::new(),
+            trash: Vec::new(),
+            trash_issues: Vec::new(),
+            system: Vec::new(),
+            system_issues: Vec::new(),
+            big: Vec::new(),
         }
     }
 
@@ -154,6 +171,17 @@ impl SavedScan {
         if !options.repos {
             self.repos.clear();
         }
+        if !options.trash {
+            self.trash.clear();
+            self.trash_issues.clear();
+        }
+        if !options.system {
+            self.system.clear();
+            self.system_issues.clear();
+        }
+        if !options.big {
+            self.big.clear();
+        }
         self.candidates.retain(|candidate| {
             options.categories.contains(&candidate.rule.category)
                 && candidate.usage.allocated >= options.min_size
@@ -171,8 +199,7 @@ impl SavedScan {
         if paths.is_empty() {
             return false;
         }
-        let before =
-            self.candidates.len() + self.caches.len() + self.toolchains.len() + self.docker.len();
+        let before = self.len();
         self.candidates
             .retain(|candidate| !paths.contains(&candidate.path));
         self.caches
@@ -180,9 +207,20 @@ impl SavedScan {
         self.toolchains
             .retain(|(_, candidate)| !paths.contains(&candidate.path));
         self.docker.retain(|item| !paths.contains(&item.path()));
-        let after =
-            self.candidates.len() + self.caches.len() + self.toolchains.len() + self.docker.len();
-        after < before
+        self.trash
+            .retain(|(_, candidate)| !paths.contains(&candidate.path));
+        self.big
+            .retain(|candidate| !paths.contains(&candidate.path));
+        self.len() < before
+    }
+
+    fn len(&self) -> usize {
+        self.candidates.len()
+            + self.caches.len()
+            + self.toolchains.len()
+            + self.docker.len()
+            + self.trash.len()
+            + self.big.len()
     }
 }
 
@@ -304,6 +342,41 @@ impl Recorder {
     pub fn record_repositories(&self, repositories: &[Repository]) {
         if let Ok(mut saved) = self.saved.lock() {
             saved.repos = repositories.to_vec();
+        }
+    }
+
+    /// @name Recorder::record_trash
+    /// @description Replaces the trash section.
+    ///
+    /// @example
+    /// recorder.record_trash(&entries, &issues);
+    pub fn record_trash(&self, entries: &[(trashcan::Folder, Candidate)], issues: &[Issue]) {
+        if let Ok(mut saved) = self.saved.lock() {
+            saved.trash = entries.to_vec();
+            saved.trash_issues = issues.to_vec();
+        }
+    }
+
+    /// @name Recorder::record_system
+    /// @description Replaces the system package cache section.
+    ///
+    /// @example
+    /// recorder.record_system(&entries, &issues);
+    pub fn record_system(&self, entries: &[(system::Item, Candidate)], issues: &[String]) {
+        if let Ok(mut saved) = self.saved.lock() {
+            saved.system = entries.to_vec();
+            saved.system_issues = issues.to_vec();
+        }
+    }
+
+    /// @name Recorder::record_big
+    /// @description Replaces the large files and old downloads section.
+    ///
+    /// @example
+    /// recorder.record_big(&candidates);
+    pub fn record_big(&self, candidates: &[Candidate]) {
+        if let Ok(mut saved) = self.saved.lock() {
+            saved.big = candidates.to_vec();
         }
     }
 

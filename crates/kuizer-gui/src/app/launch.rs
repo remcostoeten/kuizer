@@ -35,10 +35,19 @@ impl Kuizer {
             .cursor(CursorStyle::IBeam)
             .tip(
                 Tooltip::details("Keyboard")
-                    .row("Enter", "start the scan")
-                    .row("Ctrl+V", "paste a path")
-                    .row("Ctrl+Backspace", "remove the last folder")
-                    .row("Ctrl+U", "clear the field")
+                    .row(
+                        self.key_hint(Scope::Folder, Key::StartScan),
+                        "start the scan",
+                    )
+                    .row(self.key_hint(Scope::Field, Key::FieldPaste), "paste a path")
+                    .row(
+                        self.key_hint(Scope::Field, Key::FieldDeleteWord),
+                        "remove the last folder",
+                    )
+                    .row(
+                        self.key_hint(Scope::Field, Key::FieldClear),
+                        "clear the field",
+                    )
                     .build(),
             )
             .when(field_text.is_empty(), |this| {
@@ -115,20 +124,39 @@ impl Kuizer {
                     .gap(unit(space::M))
                     .child(field)
                     .child(
-                        self.button("browse", "Choose folder", ButtonKind::Secondary, true, cx, |app, _, cx| {
-                            app.choose_folder(cx);
-                        })
+                        self.button(
+                            "browse",
+                            "Choose folder",
+                            ButtonKind::Secondary,
+                            true,
+                            cx,
+                            |app, _, cx| {
+                                app.choose_folder(cx);
+                            },
+                        )
                         .tip(tooltip::plain("Pick a folder with the system dialog")),
                     )
                     .child(
-                        self.button("start-scan", "Start scan", ButtonKind::Primary, true, cx, |app, _, cx| {
-                            app.start_scan(cx);
-                        })
-                        .tip(Tooltip::new("Scan the chosen folder").keys(&[&self.key_hint(Scope::Folder, Key::StartScan)]).build()),
+                        self.button(
+                            "start-scan",
+                            "Start scan",
+                            ButtonKind::Primary,
+                            true,
+                            cx,
+                            |app, _, cx| {
+                                app.start_scan(cx);
+                            },
+                        )
+                        .tip(
+                            Tooltip::new("Scan the chosen folder")
+                                .keys(&[&self.key_hint(Scope::Folder, Key::StartScan)])
+                                .build(),
+                        ),
                     ),
             )
             .children(
-                self.start.folder_error
+                self.start
+                    .folder_error
                     .clone()
                     .map(|error| div().text_color(theme::danger()).child(error)),
             )
@@ -138,8 +166,14 @@ impl Kuizer {
                     .text_color(theme::faint())
                     .child(if self.start.whole_home {
                         "Walks everything under your home folder. Expect this to take a while."
+                            .to_owned()
                     } else {
-                        "Enter starts the scan. Ctrl+V pastes a path, Ctrl+Backspace removes the last folder."
+                        format!(
+                            "{} starts the scan. {} pastes a path, {} removes the last folder.",
+                            self.key_hint(Scope::Folder, Key::StartScan),
+                            self.key_hint(Scope::Field, Key::FieldPaste),
+                            self.key_hint(Scope::Field, Key::FieldDeleteWord)
+                        )
                     }),
             );
 

@@ -9,8 +9,9 @@ pub use kuizer::caches::guard_roots as cache_roots;
 pub use kuizer::delete::Batch;
 pub use kuizer::source::Source;
 
+use kuizer::big::{self, LargeFile};
 use kuizer::caches::{self, KnownCache, Locations};
-use kuizer::config::{Config, DeleteConfig, DeleteMode};
+use kuizer::config::{Config, DeleteConfig, DeleteMode, Excludes};
 use kuizer::delete::{Executor, Removal, Status};
 use kuizer::detect::Category;
 use kuizer::docker;
@@ -21,7 +22,9 @@ use kuizer::platform::{self, display_path};
 use kuizer::protect::Protected;
 use kuizer::repos::{self, Repository};
 use kuizer::scan::{self, Cancel, Candidate, Issue, Progress, SortKey, Summary, sort_candidates};
+use kuizer::system;
 use kuizer::toolchains::{self, Toolchain};
+use kuizer::trashcan;
 
 use crate::activity::{self, Found, Step, Tracker, grouped, plural};
 use crate::start::ScanOptions;
@@ -39,6 +42,9 @@ pub enum Part {
     Toolchains,
     Docker,
     Repos,
+    Trash,
+    System,
+    Big,
     History,
 }
 
@@ -56,6 +62,9 @@ impl Part {
             (options.toolchains, Self::Toolchains),
             (options.docker, Self::Docker),
             (options.repos, Self::Repos),
+            (options.trash, Self::Trash),
+            (options.system, Self::System),
+            (options.big, Self::Big),
             (true, Self::History),
         ]
         .into_iter()
@@ -69,7 +78,9 @@ impl Part {
             Self::Caches => Some(Source::Cache),
             Self::Toolchains => Some(Source::Toolchain),
             Self::Docker => Some(Source::Docker),
-            Self::Repos | Self::History => None,
+            Self::Trash => Some(Source::Trash),
+            Self::Big => Some(Source::Big),
+            Self::Repos | Self::System | Self::History => None,
         }
     }
 }
@@ -96,6 +107,15 @@ pub enum Loaded {
         issues: Vec<String>,
     },
     Repos(Vec<Repository>),
+    Trash {
+        entries: Vec<(trashcan::Folder, Candidate)>,
+        issues: Vec<Issue>,
+    },
+    System {
+        entries: Vec<(system::Item, Candidate)>,
+        issues: Vec<String>,
+    },
+    Big(Vec<Candidate>),
     History(Result<HistoryView, String>),
 }
 
@@ -108,6 +128,9 @@ impl Loaded {
             Self::Toolchains(_) => Some(Part::Toolchains),
             Self::Docker { .. } => Some(Part::Docker),
             Self::Repos(_) => Some(Part::Repos),
+            Self::Trash { .. } => Some(Part::Trash),
+            Self::System { .. } => Some(Part::System),
+            Self::Big(_) => Some(Part::Big),
             Self::History(_) => Some(Part::History),
         }
     }
@@ -127,7 +150,9 @@ impl Loaded {
             Self::Caches(_) => Some(Source::Cache),
             Self::Toolchains(_) => Some(Source::Toolchain),
             Self::Docker { .. } => Some(Source::Docker),
-            Self::Repos(_) | Self::History(_) => None,
+            Self::Trash { .. } => Some(Source::Trash),
+            Self::Big(_) => Some(Source::Big),
+            Self::Repos(_) | Self::System { .. } | Self::History(_) => None,
         };
         let deleted = source.and_then(|source| gone.get(&source));
         if excluded.is_empty() && deleted.is_none_or(HashSet::is_empty) {
@@ -154,7 +179,9 @@ impl Loaded {
                 !deleted.is_some_and(|deleted| deleted.contains(&candidate.path))
             }),
             Self::Repos(repos) => repos.retain(|repository| stays(&repository.root)),
-            Self::History(_) => {}
+            Self::Trash { entries, .. } => entries.retain(|(_, candidate)| stays(&candidate.path)),
+            Self::Big(candidates) => candidates.retain(|candidate| stays(&candidate.path)),
+            Self::System { .. } | Self::History(_) => {}
         }
     }
 }
@@ -223,6 +250,11 @@ pub struct Report {
     pub docker: Vec<(docker::Item, Candidate)>,
     pub docker_issues: Vec<String>,
     pub repos: Vec<Repository>,
+    pub trash: Vec<(trashcan::Folder, Candidate)>,
+    pub trash_issues: Vec<Issue>,
+    pub system: Vec<(system::Item, Candidate)>,
+    pub system_issues: Vec<String>,
+    pub big: Vec<Candidate>,
     pub duplicates: Option<Duplicates>,
     pub history: Result<HistoryView, String>,
     pub disks: Vec<Disk>,
@@ -258,6 +290,11 @@ impl Report {
             docker: Vec::new(),
             docker_issues: Vec::new(),
             repos: Vec::new(),
+            trash: Vec::new(),
+            trash_issues: Vec::new(),
+            system: Vec::new(),
+            system_issues: Vec::new(),
+            big: Vec::new(),
             duplicates: None,
             history: Err(String::new()),
             disks: Vec::new(),
@@ -311,6 +348,15 @@ impl Report {
                 issues: std::mem::replace(&mut self.docker_issues, issues),
             },
             Loaded::Repos(repos) => Loaded::Repos(std::mem::replace(&mut self.repos, repos)),
+            Loaded::Trash { entries, issues } => Loaded::Trash {
+                entries: std::mem::replace(&mut self.trash, entries),
+                issues: std::mem::replace(&mut self.trash_issues, issues),
+            },
+            Loaded::System { entries, issues } => Loaded::System {
+                entries: std::mem::replace(&mut self.system, entries),
+                issues: std::mem::replace(&mut self.system_issues, issues),
+            },
+            Loaded::Big(big) => Loaded::Big(std::mem::replace(&mut self.big, big)),
             Loaded::History(history) => {
                 Loaded::History(std::mem::replace(&mut self.history, history))
             }
@@ -338,6 +384,15 @@ impl Report {
                 issues: self.docker_issues,
             },
             Loaded::Repos(self.repos),
+            Loaded::Trash {
+                entries: self.trash,
+                issues: self.trash_issues,
+            },
+            Loaded::System {
+                entries: self.system,
+                issues: self.system_issues,
+            },
+            Loaded::Big(self.big),
             Loaded::History(self.history),
         ]
     }
@@ -349,7 +404,8 @@ impl Report {
             Source::Cache => Box::new(self.caches.iter().map(|(_, candidate)| candidate)),
             Source::Toolchain => Box::new(self.toolchains.iter().map(|(_, candidate)| candidate)),
             Source::Docker => Box::new(self.docker.iter().map(|(_, candidate)| candidate)),
-            Source::Trash => Box::new(std::iter::empty()),
+            Source::Trash => Box::new(self.trash.iter().map(|(_, candidate)| candidate)),
+            Source::Big => Box::new(self.big.iter()),
         }
     }
 
@@ -401,6 +457,8 @@ impl Report {
         self.toolchains
             .retain(|(_, candidate)| !gone(&candidate.path));
         self.repos.retain(|repository| !gone(&repository.root));
+        self.trash.retain(|(_, candidate)| !gone(&candidate.path));
+        self.big.retain(|candidate| !gone(&candidate.path));
         self.issues.retain(|issue| !gone(&issue.path));
         if let Some(duplicates) = &mut self.duplicates {
             drop_duplicate_paths(duplicates, paths);
@@ -429,6 +487,9 @@ impl Report {
             .retain(|(_, candidate)| stays(Source::Toolchain, candidate));
         self.docker
             .retain(|(_, candidate)| stays(Source::Docker, candidate));
+        self.trash
+            .retain(|(_, candidate)| stays(Source::Trash, candidate));
+        self.big.retain(|candidate| stays(Source::Big, candidate));
     }
 
     pub fn by_project(&self) -> Vec<Bucket<PathBuf>> {
@@ -494,12 +555,14 @@ pub fn short_path(path: &Path, roots: &[PathBuf]) -> String {
 }
 
 /// @name load
-/// @description Gathers everything the dashboard shows: project artifacts and toolchain pins
-/// from one folder walk, global caches, installed toolchains, git repositories, Docker objects,
-/// the cleanup history and free disk space.
-/// The start screen's options decide which of these run. History, caches, toolchains and Docker
-/// start with the walk and run beside it; repositories start when it ends, and toolchains wait
-/// for its pins before they are delivered, because a pinned version is never safe to remove.
+/// @description Gathers everything the dashboard shows: project artifacts, toolchain pins and
+/// large files from one folder walk, global caches, installed toolchains, git repositories,
+/// Docker objects, the trash, system package caches, old downloads, the cleanup history and free
+/// disk space.
+/// The start screen's options decide which of these run. History, caches, toolchains, Docker,
+/// the trash, system caches and old downloads start with the walk and run beside it;
+/// repositories start when it ends, toolchains wait for its pins before they are delivered,
+/// because a pinned version is never safe to remove, and large files wait for the files it saw.
 /// Artifacts go to `emit` in batches while the walk runs, and every part goes to `emit` the
 /// moment it is done. Progress goes through `tracker`, and the work stops once `cancel` is set.
 ///
@@ -517,8 +580,14 @@ pub fn load(
     let config = &options.apply(config);
     let pin_search = options.toolchains && config.toolchains.pins;
     let started = Instant::now();
-    let (handle, walked) = repos::start_scan(config, roots, cancel.clone(), None, pin_search)
-        .map_err(|error| error.to_string())?;
+    let large_files = options.big.then(|| Options {
+        min_size: config.big.min_size.0,
+        include_hidden: true,
+        ..Options::from_config(config)
+    });
+    let (handle, walked) =
+        repos::start_scan(config, roots, cancel.clone(), large_files, pin_search)
+            .map_err(|error| error.to_string())?;
     tracker.update_now(|activity| {
         for step in Step::ALL {
             if step.enabled(options) && step != Step::Repos {
@@ -582,6 +651,41 @@ pub fn load(
                 emit(Loaded::Caches(caches));
             });
         }
+        if options.trash {
+            spawn_part(scope, "trash", || {
+                let (entries, issues) = measure_trash(config, cancel);
+                let items = entries.iter().map(|(folder, _)| folder.items).sum();
+                let bytes = entries.iter().map(|(_, c)| c.usage.allocated).sum();
+                tracker.update_now(|activity| {
+                    activity.finish(
+                        Step::Trash,
+                        started.elapsed(),
+                        format!("{}, {}", plural(items, "item"), theme::bytes(bytes)),
+                    );
+                });
+                emit(Loaded::Trash { entries, issues });
+            });
+        }
+        if options.system {
+            spawn_part(scope, "system", || {
+                let listing = system::for_user(&config.system);
+                let entries = system::entries(listing.items);
+                let bytes = entries.iter().map(|(_, c)| c.usage.allocated).sum();
+                tracker.update_now(|activity| {
+                    activity.finish(
+                        Step::System,
+                        started.elapsed(),
+                        format!("{}, {}", plural(entries.len(), "item"), theme::bytes(bytes)),
+                    );
+                });
+                emit(Loaded::System {
+                    entries,
+                    issues: listing.issues,
+                });
+            });
+        }
+        let downloads = (options.big && config.big.downloads)
+            .then(|| spawn_part(scope, "downloads", || old_downloads(config)));
         let toolchains = options.toolchains.then(|| {
             spawn_part(scope, "toolchains", || {
                 measure_toolchains(config, cancel, tracker)
@@ -600,7 +704,7 @@ pub fn load(
             ticker.thread().unpark();
             return Err("the scan stopped before finishing".to_owned());
         };
-        let (pins, found_repos) = (walked.pins, walked.repositories);
+        let (pins, found_repos, files) = (walked.pins, walked.repositories, walked.files);
         let (issues, summary, found, artifact_bytes) = collected;
         let dirs = summary.progress.dirs;
         emit(Loaded::ArtifactsDone {
@@ -653,6 +757,26 @@ pub fn load(
                     );
                 });
                 emit(Loaded::Repos(repos));
+            });
+        }
+        if options.big {
+            spawn_part(scope, "big", move || {
+                let large = files
+                    .map(|files| files.at_least(config.big.min_size.0))
+                    .unwrap_or_default();
+                let old = downloads
+                    .and_then(|downloads| downloads.join().ok())
+                    .unwrap_or_default();
+                let big = big::candidates(large, old);
+                let bytes = big.iter().map(|c| c.usage.allocated).sum();
+                tracker.update_now(|activity| {
+                    activity.finish(
+                        Step::Big,
+                        started.elapsed(),
+                        format!("{}, {}", plural(big.len(), "item"), theme::bytes(bytes)),
+                    );
+                });
+                emit(Loaded::Big(big));
             });
         }
         if let Some(measured) = toolchains {
@@ -807,6 +931,42 @@ fn measure_caches(
     })
 }
 
+fn measure_trash(
+    config: &Config,
+    cancel: &Cancel,
+) -> (Vec<(trashcan::Folder, Candidate)>, Vec<Issue>) {
+    let Some((path, layout)) = trashcan::home_trash() else {
+        return (Vec::new(), Vec::new());
+    };
+    match trashcan::inspect(&path, layout) {
+        Ok(Some(folder)) if !excluded(&config.usable_excludes(), &folder.path) => {
+            (trashcan::entries(vec![folder], cancel), Vec::new())
+        }
+        Ok(_) => (Vec::new(), Vec::new()),
+        Err(issue) => (Vec::new(), vec![issue]),
+    }
+}
+
+fn old_downloads(config: &Config) -> Vec<LargeFile> {
+    let Some(dir) = big::downloads_dir().filter(|dir| dir.is_dir()) else {
+        return Vec::new();
+    };
+    let mut old = big::old_downloads(
+        &dir,
+        config.big.downloads_age.0,
+        config.big.downloads_min_size.0,
+        SystemTime::now(),
+        &Protected::for_user(),
+    );
+    let excludes = config.usable_excludes();
+    old.retain(|item| !excluded(&excludes, &item.path));
+    old
+}
+
+fn excluded(excludes: &Excludes, path: &Path) -> bool {
+    path.ancestors().any(|dir| excludes.path(dir))
+}
+
 fn measure_toolchains(
     config: &Config,
     cancel: &Cancel,
@@ -874,7 +1034,7 @@ impl Outcome {
     }
 
     pub fn trashed(&self, source: Source) -> bool {
-        self.mode == DeleteMode::Trash && !source.permanent()
+        source.trashed(self.mode)
     }
 
     pub fn failed(&self) -> impl Iterator<Item = &(Source, Removal)> {
@@ -1157,6 +1317,11 @@ mod tests {
             docker: Vec::new(),
             docker_issues: Vec::new(),
             repos: Vec::new(),
+            trash: Vec::new(),
+            trash_issues: Vec::new(),
+            system: Vec::new(),
+            system_issues: Vec::new(),
+            big: Vec::new(),
             duplicates: Some(Duplicates {
                 groups: vec![
                     group(&["/p/a/node_modules/x", "/p/b/x"]),
@@ -1200,6 +1365,11 @@ mod tests {
             docker: Vec::new(),
             docker_issues: Vec::new(),
             repos: Vec::new(),
+            trash: Vec::new(),
+            trash_issues: Vec::new(),
+            system: Vec::new(),
+            system_issues: Vec::new(),
+            big: Vec::new(),
             duplicates: None,
             history: Err(String::new()),
             disks: Vec::new(),
@@ -1214,5 +1384,100 @@ mod tests {
         let categories = report.by_category();
         assert_eq!(categories.len(), 1);
         assert_eq!(categories[0].count, 2);
+    }
+
+    #[test]
+    #[ignore = "runs inside isolated_deletion_cases"]
+    fn the_trash_and_large_files_load_without_excluded_or_deleted_paths_inside() {
+        let Some(base) = std::env::var_os("KUIZER_GUI_TEST_BASE").map(PathBuf::from) else {
+            return;
+        };
+        let home = base.join("home");
+        let root = base.join("sources");
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&root);
+        let trash_files = home.join(".local/share/Trash/files");
+        std::fs::create_dir_all(&trash_files).unwrap();
+        std::fs::write(trash_files.join("old.txt"), b"gone").unwrap();
+        std::fs::create_dir_all(home.join(".config")).unwrap();
+        std::fs::write(
+            home.join(".config/user-dirs.dirs"),
+            "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n",
+        )
+        .unwrap();
+        let downloads = home.join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let setup = downloads.join("setup.iso");
+        std::fs::write(&setup, vec![1u8; 70_000]).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&setup)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(200 * 86_400))
+            .unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let video = root.join("video.mkv");
+        std::fs::write(&video, vec![2u8; 80_000]).unwrap();
+        std::fs::write(root.join("notes.txt"), b"small").unwrap();
+
+        let mut config = Config::default();
+        config.big.min_size = kuizer::units::ByteSize(65_536);
+        config.big.downloads_min_size = kuizer::units::ByteSize(65_536);
+        let options = ScanOptions {
+            caches: false,
+            toolchains: false,
+            docker: false,
+            repos: false,
+            system: false,
+            ..ScanOptions::from_config(&config)
+        };
+        let roots = scan::normalize_roots(&[root]);
+        let parts = std::sync::Mutex::new(Vec::new());
+        load(
+            &config,
+            &roots,
+            &options,
+            &Cancel::new(),
+            &Tracker::new(|_| {}),
+            &|loaded| {
+                if matches!(loaded, Loaded::Trash { .. } | Loaded::Big(_)) {
+                    parts.lock().unwrap().push(loaded);
+                }
+            },
+        )
+        .unwrap();
+        let parts = parts.into_inner().unwrap();
+        assert_eq!(parts.len(), 2);
+
+        for mut loaded in parts {
+            match &loaded {
+                Loaded::Trash { entries, .. } => {
+                    assert_eq!(entries.len(), 1);
+                    assert_eq!(entries[0].0.items, 1);
+                    let trash = entries[0].1.path.clone();
+                    let gone = HashMap::from([(Source::Trash, HashSet::from([trash]))]);
+                    loaded.without(&[], &gone);
+                    assert!(matches!(&loaded, Loaded::Trash { entries, .. } if entries.is_empty()));
+                }
+                Loaded::Big(big) => {
+                    let mut names: Vec<&str> = big
+                        .iter()
+                        .map(|candidate| candidate.rule.name.as_str())
+                        .collect();
+                    names.sort_unstable();
+                    assert_eq!(names, ["large-file", "old-download"]);
+                    loaded.without(std::slice::from_ref(&downloads), &HashMap::new());
+                    let Loaded::Big(big) = &loaded else {
+                        unreachable!()
+                    };
+                    assert_eq!(big.len(), 1);
+                    assert!(big[0].path.ends_with("video.mkv"));
+                    let gone = HashMap::from([(Source::Big, HashSet::from([big[0].path.clone()]))]);
+                    loaded.without(&[], &gone);
+                    assert!(matches!(&loaded, Loaded::Big(big) if big.is_empty()));
+                }
+                _ => unreachable!(),
+            }
+        }
     }
 }

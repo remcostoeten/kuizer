@@ -25,6 +25,7 @@ fn slot(source: Source) -> usize {
         Source::Toolchain => 2,
         Source::Docker => 3,
         Source::Trash => 4,
+        Source::Big => 5,
     }
 }
 
@@ -303,7 +304,8 @@ fn count(report: &Report, source: Source) -> usize {
         Source::Cache => report.caches.len(),
         Source::Toolchain => report.toolchains.len(),
         Source::Docker => report.docker.len(),
-        Source::Trash => 0,
+        Source::Trash => report.trash.len(),
+        Source::Big => report.big.len(),
     }
 }
 
@@ -330,7 +332,8 @@ fn at(report: &Report, source: Source, position: usize) -> Option<&Candidate> {
             .get(position)
             .map(|(_, candidate)| candidate),
         Source::Docker => report.docker.get(position).map(|(_, candidate)| candidate),
-        Source::Trash => None,
+        Source::Trash => report.trash.get(position).map(|(_, candidate)| candidate),
+        Source::Big => report.big.get(position),
     }
 }
 

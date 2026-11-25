@@ -173,6 +173,9 @@ actions! {
     ResetZoom => "zoom.reset", Gui: ["secondary-0"];
     Sidebar => "sidebar.toggle", Gui: ["secondary-b"];
     Restore => "history.restore", Gui: ["r"], TuiHistory: ["r"];
+    HistoryToggle => "history.toggle", TuiHistory: ["enter", "space"];
+    HistoryExpand => "history.expand", TuiHistory: ["right", "l"];
+    HistoryCollapse => "history.collapse", TuiHistory: ["left", "h"];
     Exclude => "file.exclude", Gui: ["x"], Tui: ["x"];
     CopyCommand => "history.copy_command", Gui: ["shift-y"];
     Back => "nav.back", GuiBack: ["escape"], Control: ["escape"], Palette: ["escape"], GuiFilter: ["escape"], Settings: ["escape"], PathEditor: ["escape"], Dialog: ["escape"], Tui: ["escape"], TuiFilter: ["escape"];
