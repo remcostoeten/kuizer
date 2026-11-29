@@ -1131,16 +1131,27 @@ fn empties_a_fake_trash_from_the_gui_inside(cx: &mut TestAppContext) {
         return;
     };
     cx.update(bind_keys);
-    let trash = base.join("home/.local/share/Trash");
-    let files = trash.join("files");
-    std::fs::create_dir_all(&files).unwrap();
-    std::fs::create_dir_all(trash.join("info")).unwrap();
-    std::fs::write(files.join("old.txt"), vec![b'x'; 8192]).unwrap();
-    std::fs::write(
-        trash.join("info/old.txt.trashinfo"),
-        "[Trash Info]\nPath=/nowhere/old.txt\nDeletionDate=2026-01-01T00:00:00\n",
-    )
-    .unwrap();
+    let (trash, layout) = kuizer::trashcan::home_trash().expect("fake home trash");
+    assert!(trash.starts_with(&base), "only the fake trash is touched");
+    let files = match layout {
+        kuizer::trashcan::Layout::Freedesktop => {
+            let files = trash.join("files");
+            std::fs::create_dir_all(&files).unwrap();
+            std::fs::create_dir_all(trash.join("info")).unwrap();
+            std::fs::write(files.join("old.txt"), vec![b'x'; 8192]).unwrap();
+            std::fs::write(
+                trash.join("info/old.txt.trashinfo"),
+                "[Trash Info]\nPath=/nowhere/old.txt\nDeletionDate=2026-01-01T00:00:00\n",
+            )
+            .unwrap();
+            files
+        }
+        kuizer::trashcan::Layout::Finder => {
+            std::fs::create_dir_all(&trash).unwrap();
+            std::fs::write(trash.join("old.txt"), vec![b'x'; 8192]).unwrap();
+            trash.clone()
+        }
+    };
     let root = project(&base.join("work"));
     let (view, cx) = open(cx, base.join("recent"));
     view.update(cx, |app, _| app.session.options.trash = true);
@@ -1227,6 +1238,66 @@ fn empties_a_fake_trash_from_the_gui_inside(cx: &mut TestAppContext) {
         .find(|entry| entry.path == listed)
         .expect("the emptied trash is recorded");
     assert_eq!(entry.mode, kuizer::delete::Mode::Permanent);
+}
+
+#[gpui::test]
+fn removal_confirmation_closes_when_report_or_selection_changes(cx: &mut TestAppContext) {
+    cx.update(bind_keys);
+    let temp = tempfile::tempdir().unwrap();
+    let root = project(&temp.path().join("work"));
+    let video = root.join("video.mkv");
+    std::fs::write(&video, vec![1u8; 120_000]).unwrap();
+    let (view, cx) = open(cx, temp.path().join("recent"));
+    view.update(cx, |app, _| {
+        app.session.options.big = true;
+        app.config.big.min_size = kuizer::units::ByteSize(100_000);
+        app.config.big.downloads = false;
+    });
+    type_text(cx, &root.display().to_string());
+    cx.simulate_keystrokes("enter");
+    wait_for_refresh(&view, cx);
+    let id = view.read_with(cx, |app, _| app.report().unwrap().big[0].id);
+
+    // Report change closes the confirmation and guards accept_remove against stale generations.
+    view.update(cx, |app, cx| {
+        app.ask_remove(&[(Source::Big, id), (Source::Big, id)], cx);
+        let Some(Dialog::Remove(ask)) = &app.overlays.dialog else {
+            panic!("expected confirmation dialog");
+        };
+        assert_eq!(ask.keys.len(), 1, "duplicate keys are deduplicated");
+        app.refresh_stats();
+        assert!(
+            app.overlays.dialog.is_none(),
+            "report update closes the confirmation"
+        );
+    });
+
+    // Even if a stale Ask somehow remained, accept_remove refuses to delete on generation mismatch.
+    view.update(cx, |app, cx| {
+        app.ask_remove(&[(Source::Big, id)], cx);
+        if let Some(Dialog::Remove(ask)) = &mut app.overlays.dialog {
+            ask.typed = "1".to_owned();
+            ask.generation = ask.generation.wrapping_sub(1);
+        }
+        app.accept_remove(cx);
+        assert!(app.overlays.dialog.is_none());
+        assert!(
+            app.session.cleaning.is_none(),
+            "stale generation never starts a clean"
+        );
+    });
+    assert!(video.exists());
+
+    // Toggling a row while confirmation is open closes it without touching other dialogs.
+    view.update(cx, |app, cx| {
+        app.ask_remove(&[(Source::Big, id)], cx);
+        assert!(matches!(app.overlays.dialog, Some(Dialog::Remove(_))));
+        app.toggle(Source::Big, id, cx);
+        assert!(
+            app.overlays.dialog.is_none(),
+            "toggling selection closes confirmation"
+        );
+    });
 }
 
 #[gpui::test]

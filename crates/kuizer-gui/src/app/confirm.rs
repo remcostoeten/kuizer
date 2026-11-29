@@ -14,6 +14,7 @@ const COUNT_DIGITS: usize = 7;
 pub(super) struct Ask {
     pub(super) keys: Vec<(Source, u64)>,
     pub(super) bytes: u64,
+    pub(super) generation: u64,
     pub(super) typed: String,
     pub(super) cancel: bool,
 }
@@ -54,34 +55,62 @@ impl Kuizer {
     /// Opens the confirmation for these items in the footer, with the keyboard on Cancel or on
     /// the count field, so an Enter that follows at once removes nothing.
     pub(super) fn ask_remove(&mut self, keys: &[(Source, u64)], cx: &mut Context<Self>) {
-        let bytes = keys
-            .iter()
-            .filter_map(|&key| self.item(key))
-            .map(|(_, candidate)| candidate.usage.allocated)
-            .sum();
+        let mut seen = HashSet::new();
+        let mut resolved = Vec::new();
+        let mut bytes = 0u64;
+        for &key in keys {
+            if seen.insert(key)
+                && let Some((_, candidate)) = self.item(key)
+            {
+                resolved.push(key);
+                bytes += candidate.usage.allocated;
+            }
+        }
+        if resolved.is_empty() {
+            return;
+        }
         self.overlays.menu = None;
         self.list.filtering = false;
         self.overlays.dialog = Some(Dialog::Remove(Ask {
-            keys: keys.to_vec(),
+            keys: resolved,
             bytes,
+            generation: self.session.report_generation,
             typed: String::new(),
             cancel: true,
         }));
         cx.notify();
     }
 
+    /// Drops any open removal confirmation without animating, used when the report or selection
+    /// behind it changes.
+    pub(super) fn drop_remove(&mut self) {
+        if matches!(self.overlays.dialog, Some(Dialog::Remove(_))) {
+            self.overlays.dialog = None;
+        }
+    }
+
     /// Closes the confirmation and removes nothing.
     pub(super) fn close_remove(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.overlays.dialog, Some(Dialog::Remove(_))) {
+            return;
+        }
         if let Some(Dialog::Remove(ask)) = self.overlays.dialog.take() {
             self.leave_remove(ask, cx);
         }
         cx.notify();
     }
 
-    /// Starts the removal when the confirmation is complete. A count that does not match
-    /// keeps the confirmation open.
+    /// Starts the removal when the confirmation is complete and still matches the current report.
+    /// A count that does not match keeps the confirmation open.
     pub(super) fn accept_remove(&mut self, cx: &mut Context<Self>) {
-        if !matches!(&self.overlays.dialog, Some(Dialog::Remove(ask)) if ask.ready()) {
+        let Some(Dialog::Remove(ask)) = &self.overlays.dialog else {
+            return;
+        };
+        if ask.generation != self.session.report_generation {
+            self.close_remove(cx);
+            return;
+        }
+        if !ask.ready() {
             return;
         }
         let Some(Dialog::Remove(ask)) = self.overlays.dialog.take() else {
@@ -206,6 +235,10 @@ impl Kuizer {
             (false, true) if only => "Move to trash",
             _ => "Remove",
         };
+        let all_trashed = ask
+            .keys
+            .iter()
+            .all(|(source, _)| source.trashed(self.config.delete.mode));
         let counted = ask.counted();
         let ready = ask.ready();
         let focus_cancel = open && !counted && ask.cancel;
@@ -288,7 +321,7 @@ impl Kuizer {
                         ui::button(
                             "remove-accept",
                             action,
-                            if big && !trash {
+                            if all_trashed {
                                 ButtonKind::Primary
                             } else {
                                 ButtonKind::Danger

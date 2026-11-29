@@ -1394,10 +1394,14 @@ impl Kuizer {
         let (Some(from), Some(to)) = rows else {
             return;
         };
+        let mut changed = false;
         for row in from.min(to)..=from.max(to) {
             if let Some(key) = self.listed_key(listed, row).filter(|key| bulk(*key)) {
-                self.select(key);
+                changed |= self.select(key);
             }
+        }
+        if changed {
+            self.drop_remove();
         }
     }
 

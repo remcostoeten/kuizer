@@ -187,7 +187,11 @@ impl Kuizer {
         }
         if !big.is_empty() {
             let mut roots = report.roots.clone();
-            roots.extend(kuizer::big::downloads_dir().filter(|dir| dir.is_dir()));
+            if self.config.big.downloads {
+                roots.extend(kuizer::big::downloads_dir().filter(|dir| dir.is_dir()));
+            }
+            roots.sort();
+            roots.dedup();
             batches.push(Batch {
                 source: Source::Big,
                 roots,
@@ -666,6 +670,7 @@ impl Kuizer {
                     |app, _, cx| {
                         if !app.busy() {
                             app.list.selection.clear();
+                            app.close_remove(cx);
                             cx.notify();
                         }
                     },

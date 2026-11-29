@@ -839,6 +839,7 @@ impl Kuizer {
 
     fn grow_stats(&mut self) {
         self.session.report_generation += 1;
+        self.drop_remove();
         self.session.index = Index::default();
         self.session.report_stats = match &self.session.phase {
             Phase::Ready(report) => ReportStats::new(report),
@@ -850,6 +851,7 @@ impl Kuizer {
     /// whenever the report changes.
     fn refresh_stats(&mut self) {
         self.session.report_generation += 1;
+        self.drop_remove();
         let Phase::Ready(report) = &self.session.phase else {
             self.session.index = Index::default();
             self.session.report_stats = ReportStats::default();
@@ -931,12 +933,14 @@ impl Kuizer {
         if !self.list.selection.remove(&(source, id)) {
             self.select((source, id));
         }
+        self.close_remove(cx);
         self.session.flow.mark((source, id));
         cx.notify();
     }
 
     fn select_safe(&mut self, cx: &mut Context<Self>) {
         self.list.asked = None;
+        self.drop_remove();
         for (key, safety) in self.list_items() {
             if safety == Safety::Safe && keys::bulk(key) {
                 self.select(key);

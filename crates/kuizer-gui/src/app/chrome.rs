@@ -739,12 +739,14 @@ impl Kuizer {
         let list = self.report().is_some() && self.list.tab != Tab::Overview;
         let hints: Vec<(String, &'static str)> = match self.mode() {
             keys::Mode::Normal if list => {
-                let mut hints = vec![
-                    (self.hint(&Command::Down), "move"),
-                    (self.hint(&Command::Toggle), "select"),
-                    (self.hint(&Command::Visual), "visual"),
-                    (self.hint(&Command::FocusFilter), "filter"),
-                ];
+                let mut hints = vec![(self.hint(&Command::Down), "move")];
+                if self.list.tab.selects() {
+                    hints.push((self.hint(&Command::Toggle), "select"));
+                }
+                if self.list.tab.bulk() {
+                    hints.push((self.hint(&Command::Visual), "visual"));
+                }
+                hints.push((self.hint(&Command::FocusFilter), "filter"));
                 if self.list.tab.selects() {
                     hints.push((self.hint(&Command::Trash), "delete"));
                 }

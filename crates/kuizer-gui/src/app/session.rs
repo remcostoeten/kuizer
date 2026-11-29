@@ -2,6 +2,7 @@ use super::*;
 
 impl Kuizer {
     pub(super) fn rescan(&mut self, cx: &mut Context<Self>) {
+        self.close_remove(cx);
         let shown = if let Phase::Ready(report) = &self.session.phase {
             self.session.stale = Some(report.scanned);
             if report.roots == self.session.roots {
@@ -397,6 +398,7 @@ impl Kuizer {
 
     /// Changes the phase and drops the report it replaces off the UI thread.
     pub(super) fn set_phase(&mut self, phase: Phase, cx: &mut Context<Self>) {
+        self.drop_remove();
         if let Phase::Ready(report) = std::mem::replace(&mut self.session.phase, phase) {
             cx.background_spawn(async move { drop(report) }).detach();
         }
