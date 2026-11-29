@@ -318,6 +318,9 @@ impl Kuizer {
             .when(self.list.tab.grades(), |this| {
                 this.child(self.safety_segments(cx))
             })
+            .when(self.list.tab == Tab::LargeFiles, |this| {
+                this.child(self.large_segments(cx))
+            })
             .when(self.list.tab.grades(), |this| {
                 this.child(
                     self.button(
@@ -337,6 +340,29 @@ impl Kuizer {
             })
     }
 
+    /// The chips that narrow the large files to old downloads or one kind of file.
+    fn large_segments(&self, cx: &mut Context<Self>) -> Div {
+        let chips = self
+            .report()
+            .map(|report| lists::large_filters(&report.big))
+            .unwrap_or_default();
+        ui::segments()
+            .debug_selector(|| "large-filters".to_owned())
+            .flex_wrap()
+            .children(chips.into_iter().map(|(filter, count)| {
+                let chip = ui::segment(
+                    SharedString::from(format!("large-filter-{}", filter.label())),
+                    format!("{}  {count}", filter.label()),
+                    self.list.large == filter,
+                )
+                .debug_selector(move || format!("large-filter-{}", filter.label()));
+                self.control(chip, cx, move |app, _, cx| {
+                    app.list.large = filter;
+                    cx.notify();
+                })
+            }))
+    }
+
     fn safety_segments(&self, cx: &mut Context<Self>) -> Div {
         let totals = match self.list.tab {
             Tab::Artifacts => Some(&self.session.report_stats.artifacts),
@@ -344,6 +370,7 @@ impl Kuizer {
             Tab::AppCaches => Some(&self.session.report_stats.app_caches),
             Tab::Toolchains => Some(&self.session.report_stats.toolchains),
             Tab::Docker => Some(&self.session.report_stats.docker),
+            Tab::System => Some(&self.session.report_stats.system),
             _ => None,
         };
         let segment = |id: &'static str, label: &'static str, value: Option<Safety>| {

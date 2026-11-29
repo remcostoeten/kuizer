@@ -11,27 +11,33 @@ pub enum Source {
     Docker,
     Trash,
     Big,
+    System,
 }
 
 impl Source {
-    pub const ALL: [Source; 6] = [
+    pub const ALL: [Source; 7] = [
         Self::Artifact,
         Self::Cache,
         Self::Toolchain,
         Self::Docker,
         Self::Trash,
         Self::Big,
+        Self::System,
     ];
 
     /// @name Source::permanent
     /// @description Whether items of this source are always deleted for good, whatever
     /// `delete.mode` says. Toolchains are removed through their own uninstaller, Docker
-    /// objects through the engine, and the trash itself cannot go to the trash.
+    /// objects through the engine, system package caches through their package tool, and the
+    /// trash itself cannot go to the trash.
     ///
     /// @example
     /// assert!(Source::Docker.permanent());
     pub fn permanent(self) -> bool {
-        matches!(self, Self::Toolchain | Self::Docker | Self::Trash)
+        matches!(
+            self,
+            Self::Toolchain | Self::Docker | Self::Trash | Self::System
+        )
     }
 
     /// @name Source::trashed
@@ -80,6 +86,7 @@ mod tests {
         );
         assert!(Source::Big.trashed(DeleteMode::Permanent));
         assert_eq!(Source::Docker.mode(Mode::Trash), Mode::Permanent);
+        assert_eq!(Source::System.mode(Mode::Trash), Mode::Permanent);
         assert_eq!(Source::Big.mode(Mode::Permanent), Mode::Trash);
         assert_eq!(Source::Big.mode(Mode::DryRun), Mode::DryRun);
         assert_eq!(Source::Toolchain.mode(Mode::DryRun), Mode::DryRun);

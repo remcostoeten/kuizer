@@ -57,6 +57,7 @@ mod chrome;
 mod clean;
 mod confirm;
 mod duplicates;
+mod explorer;
 mod flow;
 mod history;
 mod keys;
@@ -196,6 +197,7 @@ impl Target {
             Self::Item(Source::Docker, ..) => Tab::Docker,
             Self::Item(Source::Trash, ..) => Tab::Trash,
             Self::Item(Source::Big, ..) => Tab::LargeFiles,
+            Self::Item(Source::System, ..) => Tab::System,
             Self::Row(tab, _) => *tab,
             Self::Duplicate(_) => Tab::Duplicates,
             Self::Issue(_) => Tab::Issues,
@@ -206,11 +208,11 @@ impl Target {
 
     fn path(&self) -> Option<&Path> {
         match self {
+            Self::Item(Source::System, ..) | Self::Run(..) => None,
             Self::Item(_, _, path)
             | Self::Duplicate(path)
             | Self::Issue(path)
             | Self::Repo(path) => Some(path),
-            Self::Row(Tab::System, _) | Self::Run(..) => None,
             Self::Row(_, path) => Some(path),
         }
     }
@@ -393,6 +395,8 @@ struct ListView {
     artifact_scroll: UniformListScrollHandle,
     list_scrolls: HashMap<Tab, UniformListScrollHandle>,
     lists: Lists,
+    large: lists::LargeFilter,
+    explorer: explorer::Explorer,
     map: SpaceMap,
     projects_view: bool,
 }
@@ -540,6 +544,7 @@ impl Kuizer {
                 cursor_bounds: Rc::new(Cell::new(None)),
                 artifact_scroll: UniformListScrollHandle::new(),
                 list_scrolls: [
+                    Tab::DiskUsage,
                     Tab::Caches,
                     Tab::Toolchains,
                     Tab::Docker,
@@ -556,6 +561,8 @@ impl Kuizer {
                 .map(|tab| (tab, UniformListScrollHandle::new()))
                 .collect(),
                 lists: Lists::default(),
+                large: lists::LargeFilter::default(),
+                explorer: explorer::Explorer::default(),
                 map: SpaceMap::default(),
                 projects_view: false,
             },
@@ -755,6 +762,7 @@ impl Kuizer {
             Source::Docker => Part::Docker,
             Source::Trash => Part::Trash,
             Source::Big => Part::Big,
+            Source::System => Part::System,
         };
         self.session.pending.contains(&part)
             && !(source == Source::Artifact && self.session.streamed)
@@ -1064,6 +1072,7 @@ impl Kuizer {
                     });
                 let list = match self.list.tab {
                     Tab::Overview => self.render_overview(cx),
+                    Tab::DiskUsage => self.render_explorer(cx),
                     Tab::Artifacts => self.render_artifacts(cx),
                     Tab::Caches => self.render_caches(false, cx),
                     Tab::Toolchains => self.render_toolchains(cx),

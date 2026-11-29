@@ -254,6 +254,12 @@ impl Executor {
             Source::Docker => crate::docker::remove(&self.engines, candidate, mode),
             Source::Trash => crate::trashcan::remove(guard, candidate, mode),
             Source::Big => crate::big::remove(guard, candidate, mode),
+            Source::System => crate::system::remove(
+                guard,
+                candidate,
+                mode,
+                &crate::system::SystemConfig::default(),
+            ),
         }
     }
 

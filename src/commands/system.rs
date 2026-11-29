@@ -12,8 +12,7 @@ use crate::scan::{Candidate, Issue, IssueKind};
 use crate::source::Source;
 use crate::system::{self, Item, Manager, Session, Tools};
 
-// No `Source` lists system items yet; Toolchain runs one item at a time and always for good.
-const SOURCE: Source = Source::Toolchain;
+const SOURCE: Source = Source::System;
 
 pub fn run(config: &Config, args: SystemArgs, json: bool, quiet: bool) -> Result<(), AppError> {
     let plan = args.plan();

@@ -29,6 +29,8 @@ pub struct ScanOptions {
     pub system: bool,
     #[serde(default = "enabled")]
     pub big: bool,
+    #[serde(default = "enabled")]
+    pub usage: bool,
     pub duplicates: bool,
     pub one_file_system: bool,
 }
@@ -55,6 +57,7 @@ impl ScanOptions {
             trash: true,
             system: true,
             big: true,
+            usage: true,
             duplicates: config.duplicates.enabled,
             one_file_system: config.scan.one_file_system,
         }

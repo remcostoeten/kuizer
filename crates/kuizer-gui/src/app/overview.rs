@@ -16,6 +16,10 @@ impl Kuizer {
         let app_caches = figures.app_caches.all.bytes;
         let toolchains = figures.toolchains.all.bytes;
         let containers = figures.docker.all.bytes;
+        let trash = figures.trash.all.bytes;
+        let system = figures.system.all.bytes;
+        let large = figures.big.all.bytes;
+        let others = caches + app_caches + toolchains + containers + trash + system + large;
         let space = figures.space();
         let charts = figures.charts(report);
         let categories = &charts.categories;
@@ -34,6 +38,7 @@ impl Kuizer {
                     .gap(unit(space::L))
                     .child(self.overview_switch(cx)),
             )
+            .children(overview_disks(report))
             .child(overview_hero(report, figures))
             .children(self.overview_growth(report))
             .child(self.overview_wins(report, cx))
@@ -78,6 +83,36 @@ impl Kuizer {
                                 theme::share(app_caches, space),
                                 theme::faint(),
                             ))
+                            .when(report.options.trash, |this| {
+                                this.child(ui::bar_row(
+                                    format!("trash  {}", plural(figures.trash.all.count, "folder")),
+                                    theme::bytes(trash),
+                                    theme::share(trash, space),
+                                    theme::faint(),
+                                ))
+                            })
+                            .when(report.options.system, |this| {
+                                this.child(ui::bar_row(
+                                    format!(
+                                        "system caches  {}",
+                                        plural(figures.system.all.count, "cache")
+                                    ),
+                                    theme::bytes(system),
+                                    theme::share(system, space),
+                                    theme::faint(),
+                                ))
+                            })
+                            .when(report.options.big, |this| {
+                                this.child(ui::bar_row(
+                                    format!(
+                                        "large files  {}",
+                                        plural(figures.big.all.count, "file")
+                                    ),
+                                    theme::bytes(large),
+                                    theme::share(large, space),
+                                    theme::faint(),
+                                ))
+                            })
                             .when(report.options.toolchains, |this| {
                                 this.child(ui::bar_row(
                                     format!(
@@ -97,8 +132,8 @@ impl Kuizer {
                                     theme::faint(),
                                 ))
                             })
-                            .when(categories.is_empty(), |this| {
-                                this.child(ui::empty("No project artifacts found"))
+                            .when(categories.is_empty() && others == 0, |this| {
+                                this.child(ui::empty("Nothing to clean up found"))
                             }),
                     )
                     .child(
@@ -158,7 +193,7 @@ impl Kuizer {
             .into_any_element()
     }
 
-    /// Why the biggest safe artifacts cannot be selected, or `None` when there are some.
+    /// Why the biggest safe wins cannot be selected, or `None` when there are some.
     pub(super) fn wins_blocked(&self) -> Option<&'static str> {
         let report = self.report()?;
         self.session
@@ -170,17 +205,22 @@ impl Kuizer {
             .then_some("No safe items to select")
     }
 
-    /// Selects the biggest safe artifacts and opens their list, where Delete removes them.
+    /// Selects the biggest safe wins from every list and opens the list of the largest one,
+    /// where Delete removes the whole selection.
     pub(super) fn select_wins(&mut self, cx: &mut Context<Self>) {
         let Some(report) = self.report() else {
             return;
         };
-        let ids = self.session.report_stats.charts(report).wins.0.clone();
-        for id in ids {
-            self.select((Source::Artifact, id));
+        let keys = self.session.report_stats.charts(report).wins.0.clone();
+        let Some(&(source, id)) = keys.first() else {
+            return;
+        };
+        let largest = self.target_tab(&Target::Item(source, id, PathBuf::new()));
+        for key in keys {
+            self.select(key);
         }
-        self.go_to(Tab::Artifacts, cx);
-        if self.list.safety == Some(Safety::Review) {
+        self.go_to(largest, cx);
+        if largest.grades() && self.list.safety == Some(Safety::Review) {
             self.list.safety = None;
             self.filtered();
         }
@@ -188,18 +228,18 @@ impl Kuizer {
 
     /// The first step to take: the largest safe artifacts, one key away from being selected.
     fn overview_wins(&self, report: &Report, cx: &mut Context<Self>) -> Div {
-        let (ids, bytes) = &self.session.report_stats.charts(report).wins;
+        let (keys, bytes) = &self.session.report_stats.charts(report).wins;
         let card = ui::card("Biggest safe wins").debug_selector(|| "overview-wins".to_owned());
-        if ids.is_empty() {
+        if keys.is_empty() {
             return card.child(ui::empty(if self.refreshing() {
                 "No safe items found yet, the scan is still running"
             } else {
                 "No safe items in this scan"
             }));
         }
-        let picks: Vec<&Candidate> = ids
+        let picks: Vec<&Candidate> = keys
             .iter()
-            .filter_map(|&id| self.session.index.find(report, (Source::Artifact, id)))
+            .filter_map(|&key| self.session.index.find(report, key))
             .collect();
         let largest = picks
             .first()
@@ -208,16 +248,18 @@ impl Kuizer {
         let button = self
             .button(
                 "overview-wins-select",
-                format!("Select {}", plural(ids.len(), "item")),
+                format!("Select {}", plural(keys.len(), "item")),
                 ButtonKind::Primary,
                 self.blocked(&Command::SelectWins).is_none(),
                 cx,
                 |app, _, cx| app.select_wins(cx),
             )
             .tip(
-                Tooltip::new("Selects them and opens Project artifacts. Nothing is deleted yet")
-                    .keys(&[&key])
-                    .build(),
+                Tooltip::new(
+                    "Selects them and opens the list of the largest one. Nothing is deleted yet",
+                )
+                .keys(&[&key])
+                .build(),
             );
         card.child(
             div()
@@ -243,8 +285,8 @@ impl Kuizer {
                                 .text_color(theme::faint())
                                 .child(format!(
                                     "in the {} largest safe {}. Select them, check the list, then press {} to delete them",
-                                    ids.len(),
-                                    if ids.len() == 1 { "item" } else { "items" },
+                                    keys.len(),
+                                    if keys.len() == 1 { "item" } else { "items" },
                                     self.hint(&Command::Trash),
                                 )),
                         ),
@@ -353,15 +395,15 @@ impl Kuizer {
     /// The sections that can free space, largest share first to read, each a way into its list.
     fn overview_sections(&self, cx: &mut Context<Self>) -> Div {
         const SECTIONS: [Tab; 10] = [
+            Tab::AppCaches,
+            Tab::Trash,
+            Tab::System,
+            Tab::LargeFiles,
             Tab::Artifacts,
             Tab::Caches,
             Tab::Toolchains,
             Tab::Docker,
             Tab::Repos,
-            Tab::AppCaches,
-            Tab::Trash,
-            Tab::System,
-            Tab::LargeFiles,
             Tab::Duplicates,
         ];
         let largest = SECTIONS
@@ -453,6 +495,68 @@ impl Kuizer {
 
 /// How many of the picked items the overview lists by name.
 const WIN_ROWS: usize = 5;
+
+/// How full a disk is, in hundredths, when its bar turns to the review tint.
+const DISK_FILLING: u64 = 80;
+/// How full a disk is, in hundredths, when its bar turns to the danger tint.
+const DISK_FULL: u64 = 92;
+
+/// @name disk_fill
+/// @description The tint of a disk bar for how full the disk is: danger from 92% up, review
+/// from 80% up, the plain bar below that.
+///
+/// @example
+/// let fill = disk_fill(used, total);
+pub(super) fn disk_fill(used: u64, total: u64) -> gpui::Rgba {
+    let percent = percent_full(used, total);
+    if percent >= DISK_FULL {
+        theme::danger()
+    } else if percent >= DISK_FILLING {
+        theme::review()
+    } else {
+        theme::bar()
+    }
+}
+
+fn percent_full(used: u64, total: u64) -> u64 {
+    if total == 0 {
+        return 0;
+    }
+    u64::try_from(u128::from(used) * 100 / u128::from(total)).unwrap_or(100)
+}
+
+/// The disks that hold the scanned folders: what is used of each, what is free, and a bar
+/// that warns as a disk fills up. Left out when no disk size is known.
+pub(super) fn overview_disks(report: &Report) -> Option<Div> {
+    let disks: Vec<(u64, u64)> = report
+        .disks
+        .iter()
+        .filter_map(|disk| Some((disk.available?, disk.total?)))
+        .filter(|(_, total)| *total > 0)
+        .collect();
+    if disks.is_empty() {
+        return None;
+    }
+    Some(
+        ui::card("Disk usage")
+            .debug_selector(|| "overview-disk".to_owned())
+            .children(disks.into_iter().enumerate().map(|(index, (free, total))| {
+                let used = total.saturating_sub(free);
+                ui::bar_row(
+                    format!(
+                        "{} used of {} · {} free",
+                        theme::bytes(used),
+                        theme::bytes(total),
+                        theme::bytes(free)
+                    ),
+                    format!("{}% full", percent_full(used, total)),
+                    theme::share(used, total),
+                    disk_fill(used, total),
+                )
+                .debug_selector(move || format!("overview-disk-{index}"))
+            })),
+    )
+}
 
 /// One figure of the overview hero, set off from its neighbour by a rule.
 fn hero_figure(
@@ -703,4 +807,114 @@ pub(super) fn overview_trends(figures: &ReportStats, charts: &Charts) -> Div {
             ))
             .child(chart::columns("removed", months, Measure::Bytes, "Items"))
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use kuizer::caches::KnownCache;
+    use kuizer::system;
+
+    use super::*;
+    use crate::app::tests::{artifact, open};
+    use crate::model::Disk;
+
+    #[test]
+    fn the_sidebar_lists_general_sections_first() {
+        let headed: Vec<(Tab, &str)> = Tab::ALL
+            .into_iter()
+            .filter_map(|tab| tab.heading().map(|heading| (tab, heading)))
+            .collect();
+        assert_eq!(
+            headed,
+            [
+                (Tab::DiskUsage, "Clean up"),
+                (Tab::Artifacts, "Developer"),
+                (Tab::Duplicates, "Files"),
+                (Tab::History, "Activity"),
+            ]
+        );
+        assert_eq!(Tab::ALL[0], Tab::Overview);
+        assert_eq!(Tab::ALL[5], Tab::LargeFiles);
+    }
+
+    #[test]
+    fn a_disk_bar_warns_as_the_disk_fills() {
+        assert_eq!(disk_fill(50, 100), theme::bar());
+        assert_eq!(disk_fill(80, 100), theme::review());
+        assert_eq!(disk_fill(92, 100), theme::danger());
+        assert_eq!(disk_fill(0, 0), theme::bar());
+    }
+
+    #[gpui::test]
+    fn biggest_safe_wins_come_from_every_safe_list(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = open(cx, dir.path().join("recent"));
+        let thumbs = KnownCache {
+            name: "thumbnails".to_owned(),
+            tool: "thumbnails".to_owned(),
+            group: kuizer::catalog::Group::Apps,
+            category: Category::Cache,
+            kind: kuizer::detect::Kind::Dir,
+            path: PathBuf::from("/c/thumbnails"),
+            safety: Safety::Safe,
+            note: String::new(),
+            processes: Vec::new(),
+        };
+        let journal = system::Item {
+            manager: system::Manager::Journal,
+            id: "journal".to_owned(),
+            label: "System journal".to_owned(),
+            bytes: 40 * 4096,
+            size_known: true,
+            safety: Safety::Safe,
+            needs_root: true,
+            note: String::new(),
+        };
+        let folder = kuizer::trashcan::Folder {
+            path: PathBuf::from("/t/Trash"),
+            items: 2,
+            layout: kuizer::trashcan::Layout::Freedesktop,
+        };
+        view.update(cx, |app, cx| {
+            let roots = vec![PathBuf::from("/p")];
+            let mut report = Report::empty(&roots, &app.session.options);
+            report.candidates = vec![artifact(1, Path::new("/p/a/node_modules"))];
+            report.caches = vec![(thumbs, artifact(50, Path::new("/c/thumbnails")))];
+            report.trash = vec![(folder, artifact(20, Path::new("/t/Trash")))];
+            let candidate = journal.candidate(1);
+            report.system = vec![(journal, candidate)];
+            report.big = vec![artifact(100, Path::new("/p/huge.iso"))];
+            report.disks = vec![Disk {
+                available: Some(5),
+                total: Some(100),
+            }];
+            app.session.roots = roots;
+            app.session.phase = Phase::Ready(Box::new(report));
+            app.refresh_stats();
+            app.list.tab = Tab::Overview;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear());
+        assert!(cx.debug_bounds("overview-disk-0").is_some());
+        view.update(cx, |app, cx| {
+            let report = app.report().unwrap();
+            let (keys, _) = &app.session.report_stats.charts(report).wins;
+            assert_eq!(
+                keys,
+                &[
+                    (Source::Cache, 50),
+                    (Source::System, 1),
+                    (Source::Trash, 20),
+                    (Source::Artifact, 1),
+                ],
+                "large files never count as a safe win"
+            );
+            app.list.safety = Some(Safety::Review);
+            app.select_wins(cx);
+            assert_eq!(app.list.selection.len(), 4);
+            assert_eq!(app.list.tab, Tab::AppCaches, "the largest win's list opens");
+            assert_eq!(app.list.safety, None);
+        });
+    }
 }

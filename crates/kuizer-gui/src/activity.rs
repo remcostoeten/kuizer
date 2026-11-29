@@ -17,19 +17,21 @@ pub enum Step {
     Trash,
     System,
     Big,
+    Usage,
     Repos,
     Docker,
     History,
 }
 
 impl Step {
-    pub const ALL: [Step; 9] = [
+    pub const ALL: [Step; 10] = [
         Self::Folders,
         Self::Caches,
         Self::Toolchains,
         Self::Trash,
         Self::System,
         Self::Big,
+        Self::Usage,
         Self::Repos,
         Self::Docker,
         Self::History,
@@ -43,6 +45,7 @@ impl Step {
             Self::Trash => "Measure the trash",
             Self::System => "List system package caches",
             Self::Big => "Find large files and old downloads",
+            Self::Usage => "Measure disk usage",
             Self::Repos => "Check git repositories",
             Self::Docker => "Ask Docker and Podman",
             Self::History => "Read cleanup history",
@@ -57,6 +60,7 @@ impl Step {
             Self::Trash => options.trash,
             Self::System => options.system,
             Self::Big => options.big,
+            Self::Usage => options.usage,
             Self::Repos => options.repos,
             Self::Docker => options.docker,
         }
@@ -104,6 +108,7 @@ pub struct Activity {
     pub largest: Vec<Found>,
     pub found: u64,
     pub bytes: u64,
+    pub measured: (u64, u64),
 }
 
 impl Activity {
@@ -141,6 +146,12 @@ impl Activity {
                 *done = (*done + 1).min(*total);
             }
             running.current = Some(path.to_path_buf());
+        }
+    }
+
+    pub fn measured(&mut self, step: Step, dirs: u64, bytes: u64) {
+        if step == Step::Usage {
+            self.measured = (dirs, bytes);
         }
     }
 
@@ -204,6 +215,10 @@ impl Activity {
                 grouped(self.walked.dirs),
                 grouped(self.walked.files)
             );
+        }
+        if running.step == Step::Usage && self.measured != (0, 0) {
+            let (dirs, bytes) = self.measured;
+            return format!("{} folders, {}", grouped(dirs), crate::theme::bytes(bytes));
         }
         match running.count {
             Some((done, total)) => format!("{done} of {total}"),

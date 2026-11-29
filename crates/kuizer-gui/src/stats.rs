@@ -28,6 +28,7 @@ fn slot(source: Source) -> usize {
         Source::Docker => 3,
         Source::Trash => 4,
         Source::Big => 5,
+        Source::System => 6,
     }
 }
 
@@ -308,6 +309,7 @@ fn count(report: &Report, source: Source) -> usize {
         Source::Docker => report.docker.len(),
         Source::Trash => report.trash.len(),
         Source::Big => report.big.len(),
+        Source::System => report.system.len(),
     }
 }
 
@@ -346,6 +348,7 @@ fn at(report: &Report, source: Source, position: usize) -> Option<&Candidate> {
         Source::Docker => report.docker.get(position).map(|(_, candidate)| candidate),
         Source::Trash => report.trash.get(position).map(|(_, candidate)| candidate),
         Source::Big => report.big.get(position),
+        Source::System => report.system.get(position).map(|(_, candidate)| candidate),
     }
 }
 
@@ -375,7 +378,57 @@ pub struct Charts {
     pub sizes: Vec<kuizer::stats::Bucket>,
     pub ecosystems: Vec<kuizer::stats::Bucket>,
     pub removed: Option<Vec<kuizer::stats::Bucket>>,
-    pub wins: (Vec<u64>, u64),
+    pub wins: (Vec<Key>, u64),
+}
+
+/// The lists the biggest safe wins come from. Large files are personal files and always need
+/// review, so they never count as a win.
+const WIN_SOURCES: [Source; 4] = [
+    Source::Trash,
+    Source::Cache,
+    Source::System,
+    Source::Artifact,
+];
+
+/// @name biggest_wins
+/// @description The largest safe items across the trash, every cache, system package caches
+/// and project artifacts, largest first, capped at `cap`, with their total size.
+///
+/// @example
+/// let (keys, bytes) = biggest_wins(&report, kuizer::stats::WINS);
+pub fn biggest_wins(report: &Report, cap: usize) -> (Vec<Key>, u64) {
+    let mut safe: Vec<(Source, &Candidate)> = WIN_SOURCES
+        .into_iter()
+        .flat_map(|source| {
+            report
+                .section(source)
+                .filter(|candidate| {
+                    candidate.rule.safety == Safety::Safe && candidate.usage.allocated > 0
+                })
+                .map(move |candidate| (source, candidate))
+        })
+        .collect();
+    let largest = |a: &(Source, &Candidate), b: &(Source, &Candidate)| {
+        b.1.usage
+            .allocated
+            .cmp(&a.1.usage.allocated)
+            .then_with(|| a.1.path.cmp(&b.1.path))
+    };
+    if safe.len() > cap && cap > 0 {
+        safe.select_nth_unstable_by(cap - 1, largest);
+    }
+    safe.truncate(cap);
+    safe.sort_unstable_by(largest);
+    let bytes = safe
+        .iter()
+        .map(|(_, candidate)| candidate.usage.allocated)
+        .sum();
+    (
+        safe.into_iter()
+            .map(|(source, candidate)| (source, candidate.id))
+            .collect(),
+        bytes,
+    )
 }
 
 /// @name ReportStats
@@ -438,6 +491,8 @@ impl ReportStats {
             + self.toolchains.all.bytes
             + self.docker.all.bytes
             + self.trash.all.bytes
+            + self.system.all.bytes
+            + self.big.all.bytes
     }
 
     pub fn charts(&self, report: &Report) -> &Charts {
@@ -450,7 +505,7 @@ impl ReportStats {
                 ages: kuizer::stats::by_age(&report.candidates, SystemTime::now()),
                 sizes: kuizer::stats::by_size(&report.candidates),
                 ecosystems: kuizer::stats::by_ecosystem(&report.candidates),
-                wins: kuizer::stats::biggest_safe(&report.candidates, kuizer::stats::WINS),
+                wins: biggest_wins(report, kuizer::stats::WINS),
                 removed: report.history.as_ref().ok().map(|view| {
                     kuizer::stats::removed_by_month(&view.history, &kuizer::history::now(), 12)
                 }),

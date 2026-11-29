@@ -101,6 +101,8 @@ pub struct SavedScan {
     pub system_issues: Vec<String>,
     #[serde(default)]
     pub big: Vec<Candidate>,
+    #[serde(default)]
+    pub usage: Option<crate::usage::UsageTree>,
 }
 
 /// History data saved with a scan, before the frontend applies its current trash listing.
@@ -149,6 +151,7 @@ impl SavedScan {
             system: Vec::new(),
             system_issues: Vec::new(),
             big: Vec::new(),
+            usage: None,
         }
     }
 
@@ -182,6 +185,9 @@ impl SavedScan {
         if !options.big {
             self.big.clear();
         }
+        if !options.usage {
+            self.usage = None;
+        }
         self.candidates.retain(|candidate| {
             options.categories.contains(&candidate.rule.category)
                 && candidate.usage.allocated >= options.min_size
@@ -191,7 +197,8 @@ impl SavedScan {
     }
 
     /// @name SavedScan::forget
-    /// @description Removes deleted filesystem and Docker items from a saved result.
+    /// @description Removes deleted filesystem and Docker items from a saved result, and drops
+    /// them from the disk usage tree. Returns whether anything was removed.
     ///
     /// @example
     /// saved.forget(&removed_paths);
@@ -211,7 +218,13 @@ impl SavedScan {
             .retain(|(_, candidate)| !paths.contains(&candidate.path));
         self.big
             .retain(|candidate| !paths.contains(&candidate.path));
-        self.len() < before
+        let usage_dropped = self.usage.as_mut().is_some_and(|tree| {
+            let entries = |tree: &crate::usage::UsageTree| tree.total_files + tree.total_dirs;
+            let before = entries(tree);
+            tree.drop_paths(paths);
+            entries(tree) < before
+        });
+        self.len() < before || usage_dropped
     }
 
     fn len(&self) -> usize {
@@ -377,6 +390,17 @@ impl Recorder {
     pub fn record_big(&self, candidates: &[Candidate]) {
         if let Ok(mut saved) = self.saved.lock() {
             saved.big = candidates.to_vec();
+        }
+    }
+
+    /// @name Recorder::record_usage
+    /// @description Replaces the disk usage tree.
+    ///
+    /// @example
+    /// recorder.record_usage(&tree);
+    pub fn record_usage(&self, tree: &crate::usage::UsageTree) {
+        if let Ok(mut saved) = self.saved.lock() {
+            saved.usage = Some(tree.clone());
         }
     }
 

@@ -41,6 +41,11 @@ impl Recorder {
             Loaded::Trash { entries, issues } => self.0.record_trash(entries, issues),
             Loaded::System { entries, issues } => self.0.record_system(entries, issues),
             Loaded::Big(candidates) => self.0.record_big(candidates),
+            Loaded::Usage(tree) => {
+                if let Some(tree) = tree {
+                    self.0.record_usage(tree);
+                }
+            }
             Loaded::History(history) => self.0.record_history(
                 history
                     .as_ref()
@@ -86,6 +91,7 @@ pub fn load(snapshots: &Snapshots, roots: &[PathBuf], options: &ScanOptions) -> 
         system: saved.system,
         system_issues: saved.system_issues,
         big: saved.big,
+        usage: saved.usage,
         duplicates: None,
         history,
         disks,
@@ -215,6 +221,46 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_usage_tree_forgets_what_was_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("work");
+        let media = root.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let video = media.join("talk.mkv");
+        std::fs::write(&video, vec![1u8; 2_000_000]).unwrap();
+        let roots = vec![root.clone()];
+        let config = Config::default();
+        let tree = kuizer::usage::measure(
+            &roots,
+            &config,
+            &kuizer::usage::UsageOptions::default(),
+            &kuizer::scan::Cancel::new(),
+            |_, _| {},
+        );
+        assert!(tree.roots.iter().any(|node| node.find(&video).is_some()));
+        let options = ScanOptions::from_config(&config);
+        let snapshots = Snapshots::new(Some(dir.path().join("scans")));
+        let recorder = Recorder::new(&roots, &options, Forgotten::default());
+        recorder.record(&Loaded::Usage(Some(tree)));
+        recorder.save(&snapshots, SystemTime::now());
+
+        snapshots.forget(&roots, &std::collections::HashSet::from([video.clone()]));
+        let report = load(&snapshots, &roots, &options).expect("the saved scan");
+        let tree = report.usage.expect("the saved tree");
+        assert!(tree.roots.iter().all(|node| node.find(&video).is_none()));
+
+        let narrowed = ScanOptions {
+            usage: false,
+            ..options
+        };
+        let report = load(&snapshots, &roots, &narrowed).expect("the saved scan");
+        assert!(
+            report.usage.is_none(),
+            "a scan without the explorer drops it"
+        );
+    }
+
+    #[test]
     fn a_scan_saved_before_the_new_sources_still_loads() {
         let dir = tempfile::tempdir().unwrap();
         let roots = vec![dir.path().to_path_buf()];
@@ -228,11 +274,18 @@ mod tests {
         let mut saved: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&files[0]).unwrap()).unwrap();
         let fields = saved.as_object_mut().unwrap();
-        for key in ["trash", "trash_issues", "system", "system_issues", "big"] {
+        for key in [
+            "trash",
+            "trash_issues",
+            "system",
+            "system_issues",
+            "big",
+            "usage",
+        ] {
             fields.remove(key);
         }
         if let Some(options) = fields.get_mut("options").and_then(|o| o.as_object_mut()) {
-            for key in ["trash", "system", "big"] {
+            for key in ["trash", "system", "big", "usage"] {
                 options.remove(key);
             }
         }

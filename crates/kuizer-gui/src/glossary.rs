@@ -3,6 +3,7 @@ use kuizer::detect::{Category, Safety};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Term {
     Overview,
+    DiskUsage,
     History,
     Trash,
     Safety,
@@ -72,6 +73,7 @@ impl Term {
     pub fn title(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::DiskUsage => "Disk explorer",
             Self::History => "History",
             Self::Trash => "Delete",
             Self::Safety => "Safety",
@@ -123,6 +125,9 @@ impl Term {
         match self {
             Self::Overview => {
                 "Totals for this scan: what is safe to remove, what needs review, and the largest projects and caches."
+            }
+            Self::DiskUsage => {
+                "Every folder under the scanned folders by the space it takes on disk, largest first. Open a folder to look inside. Folders and files that are not protected can be moved to the trash one at a time."
             }
             Self::History => {
                 "Every cleanup kuizer made on this machine, from this window and from the command line, and what is still in the trash."
@@ -183,7 +188,7 @@ impl Term {
                 "Caches that apps, browsers and the desktop keep in your home folder. Safe caches fill up again on their own."
             }
             Self::SystemCaches => {
-                "Downloads and logs your package tools keep. Listed read-only; kuizer does not clean them."
+                "Downloads and logs your package tools keep. Cleaning one runs that package tool's own cleanup command, which asks for administrator rights in a system dialog when it needs them. Nothing goes to the trash."
             }
             Self::Toolchains => {
                 "Installed versions of rustup, nvm, fnm, volta, pyenv, uv, SDKMAN and Go. A default version or one a project under the scanned folder pins is marked review. Removing a version deletes it for good, it does not go to the trash, and the tool downloads it again when needed."

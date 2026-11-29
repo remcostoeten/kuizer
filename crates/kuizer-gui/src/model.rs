@@ -25,6 +25,7 @@ use kuizer::scan::{self, Cancel, Candidate, Issue, Progress, SortKey, Summary, s
 use kuizer::system;
 use kuizer::toolchains::{self, Toolchain};
 use kuizer::trashcan;
+use kuizer::usage::{self, UsageOptions, UsageTree};
 
 use crate::activity::{self, Found, Step, Tracker, grouped, plural};
 use crate::start::ScanOptions;
@@ -45,6 +46,7 @@ pub enum Part {
     Trash,
     System,
     Big,
+    Usage,
     History,
 }
 
@@ -65,6 +67,7 @@ impl Part {
             (options.trash, Self::Trash),
             (options.system, Self::System),
             (options.big, Self::Big),
+            (options.usage, Self::Usage),
             (true, Self::History),
         ]
         .into_iter()
@@ -80,7 +83,8 @@ impl Part {
             Self::Docker => Some(Source::Docker),
             Self::Trash => Some(Source::Trash),
             Self::Big => Some(Source::Big),
-            Self::Repos | Self::System | Self::History => None,
+            Self::System => Some(Source::System),
+            Self::Repos | Self::Usage | Self::History => None,
         }
     }
 }
@@ -116,6 +120,7 @@ pub enum Loaded {
         issues: Vec<String>,
     },
     Big(Vec<Candidate>),
+    Usage(Option<UsageTree>),
     History(Result<HistoryView, String>),
 }
 
@@ -131,6 +136,7 @@ impl Loaded {
             Self::Trash { .. } => Some(Part::Trash),
             Self::System { .. } => Some(Part::System),
             Self::Big(_) => Some(Part::Big),
+            Self::Usage(_) => Some(Part::Usage),
             Self::History(_) => Some(Part::History),
         }
     }
@@ -152,7 +158,8 @@ impl Loaded {
             Self::Docker { .. } => Some(Source::Docker),
             Self::Trash { .. } => Some(Source::Trash),
             Self::Big(_) => Some(Source::Big),
-            Self::Repos(_) | Self::System { .. } | Self::History(_) => None,
+            Self::System { .. } => Some(Source::System),
+            Self::Repos(_) | Self::Usage(_) | Self::History(_) => None,
         };
         let deleted = source.and_then(|source| gone.get(&source));
         if excluded.is_empty() && deleted.is_none_or(HashSet::is_empty) {
@@ -181,7 +188,20 @@ impl Loaded {
             Self::Repos(repos) => repos.retain(|repository| stays(&repository.root)),
             Self::Trash { entries, .. } => entries.retain(|(_, candidate)| stays(&candidate.path)),
             Self::Big(candidates) => candidates.retain(|candidate| stays(&candidate.path)),
-            Self::System { .. } | Self::History(_) => {}
+            Self::System { entries, .. } => entries.retain(|(_, candidate)| {
+                !deleted.is_some_and(|deleted| deleted.contains(&candidate.path))
+            }),
+            Self::Usage(tree) => {
+                if let Some(tree) = tree {
+                    let mut dropped: HashSet<PathBuf> = gone
+                        .values()
+                        .flat_map(|paths| paths.iter().cloned())
+                        .collect();
+                    dropped.extend(excluded.iter().cloned());
+                    tree.drop_paths(&dropped);
+                }
+            }
+            Self::History(_) => {}
         }
     }
 }
@@ -255,6 +275,7 @@ pub struct Report {
     pub system: Vec<(system::Item, Candidate)>,
     pub system_issues: Vec<String>,
     pub big: Vec<Candidate>,
+    pub usage: Option<UsageTree>,
     pub duplicates: Option<Duplicates>,
     pub history: Result<HistoryView, String>,
     pub disks: Vec<Disk>,
@@ -295,6 +316,7 @@ impl Report {
             system: Vec::new(),
             system_issues: Vec::new(),
             big: Vec::new(),
+            usage: None,
             duplicates: None,
             history: Err(String::new()),
             disks: Vec::new(),
@@ -357,6 +379,7 @@ impl Report {
                 issues: std::mem::replace(&mut self.system_issues, issues),
             },
             Loaded::Big(big) => Loaded::Big(std::mem::replace(&mut self.big, big)),
+            Loaded::Usage(usage) => Loaded::Usage(std::mem::replace(&mut self.usage, usage)),
             Loaded::History(history) => {
                 Loaded::History(std::mem::replace(&mut self.history, history))
             }
@@ -393,6 +416,7 @@ impl Report {
                 issues: self.system_issues,
             },
             Loaded::Big(self.big),
+            Loaded::Usage(self.usage),
             Loaded::History(self.history),
         ]
     }
@@ -406,6 +430,7 @@ impl Report {
             Source::Docker => Box::new(self.docker.iter().map(|(_, candidate)| candidate)),
             Source::Trash => Box::new(self.trash.iter().map(|(_, candidate)| candidate)),
             Source::Big => Box::new(self.big.iter()),
+            Source::System => Box::new(self.system.iter().map(|(_, candidate)| candidate)),
         }
     }
 
@@ -459,6 +484,9 @@ impl Report {
         self.repos.retain(|repository| !gone(&repository.root));
         self.trash.retain(|(_, candidate)| !gone(&candidate.path));
         self.big.retain(|candidate| !gone(&candidate.path));
+        if let Some(usage) = &mut self.usage {
+            usage.drop_paths(&paths.iter().cloned().collect());
+        }
         self.issues.retain(|issue| !gone(&issue.path));
         self.trash_issues.retain(|issue| !gone(&issue.path));
         if let Some(duplicates) = &mut self.duplicates {
@@ -491,6 +519,16 @@ impl Report {
         self.trash
             .retain(|(_, candidate)| stays(Source::Trash, candidate));
         self.big.retain(|candidate| stays(Source::Big, candidate));
+        self.system
+            .retain(|(_, candidate)| stays(Source::System, candidate));
+        if let Some(usage) = &mut self.usage {
+            let dropped: HashSet<PathBuf> = gone
+                .iter()
+                .filter(|(source, _)| !matches!(source, Source::Docker | Source::System))
+                .flat_map(|(_, paths)| paths.iter().cloned())
+                .collect();
+            usage.drop_paths(&dropped);
+        }
     }
 
     pub fn by_project(&self) -> Vec<Bucket<PathBuf>> {
@@ -678,6 +716,31 @@ pub fn load(
                     entries,
                     issues: listing.issues,
                 });
+            });
+        }
+        if options.usage {
+            spawn_part(scope, "usage", || {
+                let tree = usage::measure(
+                    roots,
+                    config,
+                    &UsageOptions::default(),
+                    cancel,
+                    |dirs, bytes| {
+                        tracker.update(|activity| activity.measured(Step::Usage, dirs, bytes));
+                    },
+                );
+                tracker.update_now(|activity| {
+                    activity.finish(
+                        Step::Usage,
+                        started.elapsed(),
+                        format!(
+                            "{} in {} folders",
+                            theme::bytes(tree.total_allocated),
+                            grouped(tree.total_dirs)
+                        ),
+                    );
+                });
+                emit(Loaded::Usage(Some(tree)));
             });
         }
         let downloads = (options.big && config.big.downloads)
@@ -889,11 +952,11 @@ fn walk(
 }
 
 fn disks(roots: &[PathBuf]) -> Vec<Disk> {
-    roots
-        .iter()
-        .map(|path| Disk {
-            available: platform::available_space(path),
-            total: platform::total_space(path),
+    scan::mount_spaces(roots, &[])
+        .into_iter()
+        .map(|space| Disk {
+            available: Some(space.available),
+            total: Some(space.total),
         })
         .collect()
 }
@@ -1023,6 +1086,65 @@ pub fn find_duplicates(
     .map_err(|error| error.to_string())
 }
 
+/// The rule name `UsageTree::candidate_for` gives the disk explorer's entries.
+pub const EXPLORED: &str = "disk-usage";
+
+/// @name explored
+/// @description Builds the removal candidate for one disk explorer entry, or `None` when the
+/// entry may not be removed: the explorer marks it protected, the protected paths refuse it,
+/// or it does not lie strictly inside one of the scanned folders. The candidate keeps the
+/// entry's current identity, so a folder swapped for another one before removal is refused.
+///
+/// @example
+/// let candidate = explored(&node, &report.roots, &config.delete.protected, id)?;
+pub fn explored(
+    node: &kuizer::usage::UsageNode,
+    roots: &[PathBuf],
+    protected: &[PathBuf],
+    id: u64,
+) -> Option<(Candidate, PathBuf)> {
+    if node.protected
+        || Protected::protects_system_path(&node.path)
+        || Protected::for_user()
+            .with_paths(protected)
+            .refuses(&node.path)
+    {
+        return None;
+    }
+    let parent = node.path.parent()?;
+    if !roots.iter().any(|root| parent.starts_with(root)) {
+        return None;
+    }
+    Some((UsageTree::candidate_for(node, id), parent.to_path_buf()))
+}
+
+/// @name refreshed
+/// @description Measures disk explorer entries again right before their removal. The large
+/// file remover refuses an entry whose size or newest change differs from what was listed, and
+/// the explorer's totals come from a measurement that may be minutes old.
+///
+/// @example
+/// let batches = batches.into_iter().map(refreshed).collect();
+pub fn refreshed(mut batch: Batch) -> Batch {
+    for candidate in &mut batch.candidates {
+        if candidate.rule.name != EXPLORED {
+            continue;
+        }
+        let Ok(metadata) = std::fs::symlink_metadata(&candidate.path) else {
+            continue;
+        };
+        if metadata.is_dir() {
+            let measured = scan::measure(&candidate.path, &Cancel::new());
+            candidate.usage.apparent = measured.usage.apparent;
+            candidate.newest = measured.newest;
+        } else {
+            candidate.usage.apparent = metadata.len();
+            candidate.newest = metadata.modified().ok();
+        }
+    }
+    batch
+}
+
 pub struct Outcome {
     pub removals: Vec<(Source, Removal)>,
     pub mode: DeleteMode,
@@ -1050,31 +1172,59 @@ impl Outcome {
 /// @name clean
 /// @description Removes every selected item through the shared executor the way `delete.mode`
 /// asks: for good, or with artifacts and caches moved to the trash. Toolchains and Docker objects
-/// are always deleted for good. Each batch is checked against its own guard right before acting,
-/// exactly like the CLI. Trashed items are recorded as their own run in the history file, so a
-/// restore of that run never lists items that cannot come back.
+/// are always deleted for good. System package caches run their package tool's own cleanup
+/// through a second executor, which asks for administrator rights with `pkexec` only, never
+/// `sudo`, because the window has no terminal. Each batch is checked against its own guard right
+/// before acting, exactly like the CLI. Trashed items are recorded as their own run in the
+/// history file, so a restore of that run never lists items that cannot come back.
 ///
 /// The runs the clean recorded are added to `history`, the history and trash snapshot on screen,
 /// in memory, and the view it returns is built here, off the UI thread. Without a history on
 /// screen, or when the history file could not be written, the history is read again instead.
 ///
 /// @example
-/// let (outcome, view) = clean(batches, &config.delete, &config.docker.engines, Some((history, trash)));
+/// let (outcome, view) = clean(batches, &config.delete, &config.docker.engines, &config.system, Some((history, trash)));
 pub fn clean(
     batches: Vec<Batch>,
     delete: &DeleteConfig,
     engines: &[String],
+    system_config: &system::SystemConfig,
     history: Option<(std::sync::Arc<History>, TrashSnapshot)>,
 ) -> (Outcome, Result<HistoryView, String>) {
+    let (system_batches, batches): (Vec<Batch>, Vec<Batch>) = batches
+        .into_iter()
+        .partition(|batch| batch.source == Source::System);
     let mut roots: Vec<PathBuf> = batches
         .iter()
         .flat_map(|batch| batch.roots.iter().cloned())
         .collect();
     roots.sort();
     roots.dedup();
-    let executor = Executor::new(&roots, delete).with_engines(engines);
-    let report = executor.run(batches, delete.mode.into(), |_, _| {});
-    let (view, history_error) = match (executor.finish(), history) {
+    let mode = delete.mode.into();
+    let mut removals = Vec::new();
+    let mut finished = Vec::new();
+    if !batches.is_empty() {
+        let executor = Executor::new(&roots, delete).with_engines(engines);
+        removals.extend(executor.run(batches, mode, |_, _| {}).removals);
+        finished.push(executor.finish());
+    }
+    if !system_batches.is_empty() {
+        let system_config = system_config.clone();
+        let tools = system::Tools::for_user();
+        let session = system::Session::graphical_only();
+        let remover: kuizer::delete::Remover = std::sync::Arc::new(move |_, candidate, mode| {
+            system::remove_with(candidate, mode, &system_config, &tools, &session)
+        });
+        let executor = Executor::new(&[], delete).with_remover(remover);
+        removals.extend(executor.run(system_batches, mode, |_, _| {}).removals);
+        finished.push(executor.finish());
+    }
+    let finished: Result<Vec<history::Run>, history::HistoryError> =
+        finished.into_iter().try_fold(Vec::new(), |mut all, runs| {
+            all.extend(runs?);
+            Ok(all)
+        });
+    let (view, history_error) = match (finished, history) {
         (Ok(runs), Some((history, mut trash))) => {
             let mut history = std::sync::Arc::unwrap_or_clone(history);
             for run in runs {
@@ -1086,7 +1236,7 @@ pub fn clean(
         (Err(error), _) => (HistoryView::load(), Some(error.to_string())),
     };
     let outcome = Outcome {
-        removals: report.removals,
+        removals,
         mode: delete.mode,
         history_error,
     };
@@ -1325,6 +1475,7 @@ mod tests {
             system: Vec::new(),
             system_issues: Vec::new(),
             big: Vec::new(),
+            usage: None,
             duplicates: Some(Duplicates {
                 groups: vec![
                     group(&["/p/a/node_modules/x", "/p/b/x"]),
@@ -1373,6 +1524,7 @@ mod tests {
             system: Vec::new(),
             system_issues: Vec::new(),
             big: Vec::new(),
+            usage: None,
             duplicates: None,
             history: Err(String::new()),
             disks: Vec::new(),

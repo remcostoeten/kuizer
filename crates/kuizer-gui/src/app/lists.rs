@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use gpui::UniformList;
+use kuizer::big::FileKind;
 use kuizer::caches::KnownCache;
 use kuizer::catalog::Group;
 use kuizer::docker;
@@ -9,6 +10,7 @@ use kuizer::toolchains::Toolchain;
 
 use crate::stats::developer;
 
+use super::explorer;
 use super::*;
 
 pub(super) type Slot = (usize, usize);
@@ -45,7 +47,7 @@ struct ListKey {
     generation: u64,
     len: usize,
     text: String,
-    safety: Option<Safety>,
+    narrow: Narrow,
 }
 
 #[derive(Default)]
@@ -92,12 +94,61 @@ fn download(candidate: &Candidate) -> bool {
     candidate.rule.name == "old-download"
 }
 
-fn large_kind(candidate: &Candidate) -> &'static str {
-    if download(candidate) {
-        "Download"
-    } else {
-        "Large"
+/// Which large files the list shows: all of them, only old downloads, or one kind of file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(super) enum LargeFilter {
+    #[default]
+    All,
+    Downloads,
+    Kind(FileKind),
+}
+
+impl LargeFilter {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Downloads => "Downloads",
+            Self::Kind(kind) => kind.label(),
+        }
     }
+
+    pub(super) fn shows(self, candidate: &Candidate) -> bool {
+        match self {
+            Self::All => true,
+            Self::Downloads => download(candidate),
+            Self::Kind(kind) => FileKind::classify(&candidate.path) == kind,
+        }
+    }
+}
+
+/// @name large_filters
+/// @description The filter chips the large files toolbar offers for these files: All, then
+/// Downloads when any old download is listed, then each kind of file present, each with how
+/// many files it shows.
+///
+/// @example
+/// let chips = large_filters(&report.big);
+pub(super) fn large_filters(big: &[Candidate]) -> Vec<(LargeFilter, usize)> {
+    let mut chips = vec![(LargeFilter::All, big.len())];
+    let downloads = big.iter().filter(|candidate| download(candidate)).count();
+    if downloads > 0 {
+        chips.push((LargeFilter::Downloads, downloads));
+    }
+    let mut kinds = [0usize; FileKind::ALL.len()];
+    for candidate in big {
+        let kind = FileKind::classify(&candidate.path);
+        if let Some(at) = FileKind::ALL.iter().position(|known| *known == kind) {
+            kinds[at] += 1;
+        }
+    }
+    chips.extend(
+        FileKind::ALL
+            .into_iter()
+            .zip(kinds)
+            .filter(|(_, count)| *count > 0)
+            .map(|(kind, count)| (LargeFilter::Kind(kind), count)),
+    );
+    chips
 }
 
 pub(super) fn issue_at(report: &Report, slot: Slot) -> Option<&scan::Issue> {
@@ -140,43 +191,12 @@ pub(super) fn docker_matches(
     )
 }
 
-/// The command that cleans a package tool's cache from a terminal, the way `kuizer system`
-/// would suggest it.
-fn clean_command(manager: system::Manager) -> &'static str {
-    match manager {
-        system::Manager::Pacman => "sudo paccache -rk2",
-        system::Manager::Apt => "sudo apt-get clean",
-        system::Manager::Dnf => "sudo dnf clean packages",
-        system::Manager::Zypper => "sudo zypper clean",
-        system::Manager::Flatpak => "flatpak uninstall --unused",
-        system::Manager::Snap => "sudo snap remove NAME --revision=REV",
-        system::Manager::Homebrew => "brew cleanup",
-        system::Manager::Journal => "sudo journalctl --vacuum-time=2weeks",
-    }
-}
-
-/// The line under the system caches that says how to clean them, with the commands for the
-/// tools this scan found.
-fn system_hint(report: &Report) -> String {
-    let mut managers: Vec<system::Manager> =
-        report.system.iter().map(|(item, _)| item.manager).collect();
-    managers.sort_unstable();
-    managers.dedup();
-    let commands: Vec<&str> = managers.into_iter().map(clean_command).collect();
-    if commands.is_empty() {
-        "kuizer only lists system caches. Each package tool cleans its own cache from a terminal"
-            .to_owned()
-    } else {
-        format!(
-            "kuizer only lists system caches. Clean them from a terminal: {}",
-            commands.join(", ")
-        )
-    }
-}
+/// The line under the system caches that says how a selected cache is cleaned.
+pub(super) const SYSTEM_HINT: &str = "Selected caches are cleaned by their own package tool. A system dialog asks for your password when a tool needs administrator rights";
 
 fn list_len(report: &Report, tab: Tab) -> usize {
     match tab {
-        Tab::Overview | Tab::Artifacts => 0,
+        Tab::Overview | Tab::Artifacts | Tab::DiskUsage => 0,
         Tab::Caches | Tab::AppCaches => report.caches.len(),
         Tab::Toolchains => report.toolchains.len(),
         Tab::Docker => report.docker.len(),
@@ -196,7 +216,16 @@ fn list_len(report: &Report, tab: Tab) -> usize {
     }
 }
 
-fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Safety>) -> Listed {
+/// What narrows a list besides its text filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Narrow {
+    pub(super) safety: Option<Safety>,
+    pub(super) large: LargeFilter,
+    pub(super) folder: Option<PathBuf>,
+}
+
+fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, narrow: &Narrow) -> Listed {
+    let safety = narrow.safety;
     let mut slots: Vec<Slot> = Vec::new();
     let mut targets: Vec<Target> = Vec::new();
     let mut bytes = 0;
@@ -206,6 +235,18 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
         |candidate: &Candidate| safety.is_none_or(|safety| candidate.rule.safety == safety);
     match tab {
         Tab::Overview | Tab::Artifacts => {}
+        Tab::DiskUsage => {
+            if let Some(tree) = &report.usage {
+                let children = explorer::children(tree, narrow.folder.as_deref());
+                for (at, node) in children.iter().enumerate() {
+                    if found_path(needle, &node.path) {
+                        slots.push((at, 0));
+                        targets.push(Target::Row(Tab::DiskUsage, node.path.clone()));
+                        bytes += node.allocated;
+                    }
+                }
+            }
+        }
         Tab::Caches => {
             for (at, (cache, candidate)) in report.caches.iter().enumerate() {
                 if developer(cache) && graded(candidate) && cache_matches(needle, cache, candidate)
@@ -249,9 +290,13 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
         }
         Tab::System => {
             for (at, (item, candidate)) in report.system.iter().enumerate() {
-                if system_matches(needle, item) {
+                if graded(candidate) && system_matches(needle, item) {
                     slots.push((at, 0));
-                    targets.push(Target::Row(Tab::System, candidate.path.clone()));
+                    targets.push(Target::Item(
+                        Source::System,
+                        candidate.id,
+                        candidate.path.clone(),
+                    ));
                     bytes += candidate.usage.allocated;
                 }
             }
@@ -259,7 +304,9 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
         Tab::LargeFiles => {
             for (at, candidate) in report.big.iter().enumerate() {
                 let path = candidate.path.to_string_lossy();
-                if found(needle, &[path.as_ref(), large_kind(candidate)]) {
+                let kind = FileKind::classify(&candidate.path).label();
+                let origin = if download(candidate) { "Download" } else { "" };
+                if narrow.large.shows(candidate) && found(needle, &[path.as_ref(), kind, origin]) {
                     slots.push((at, 0));
                     targets.push(Target::Item(
                         Source::Big,
@@ -364,23 +411,33 @@ impl Kuizer {
             return Listed::default();
         };
         let text = self.list.filters.get(&tab).map_or("", |text| text.trim());
-        let safety = self.list.safety.filter(|_| tab.grades());
+        let narrow = Narrow {
+            safety: self.list.safety.filter(|_| tab.grades()),
+            large: if tab == Tab::LargeFiles {
+                self.list.large
+            } else {
+                LargeFilter::All
+            },
+            folder: (tab == Tab::DiskUsage)
+                .then(|| self.explorer_folder())
+                .flatten(),
+        };
         let (generation, len) = (self.session.report_generation, list_len(report, tab));
         if let Some((key, listed)) = self.list.lists.0.borrow().get(&tab)
             && key.generation == generation
             && key.len == len
             && key.text == text
-            && key.safety == safety
+            && key.narrow == narrow
         {
             return listed.clone();
         }
         let needle = self.needle(tab);
-        let listed = list_rows(report, tab, needle.as_deref(), safety);
+        let listed = list_rows(report, tab, needle.as_deref(), &narrow);
         let key = ListKey {
             generation,
             len,
             text: text.to_owned(),
-            safety,
+            narrow,
         };
         self.list
             .lists
@@ -675,6 +732,7 @@ impl Kuizer {
             return div().into_any_element();
         };
         let header = table_header()
+            .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(column(col::M).child("PASSWORD"))
@@ -696,7 +754,7 @@ impl Kuizer {
                 selector: "system-list",
                 total: report.system.len(),
                 banner,
-                footer: Some(system_hint(report)),
+                footer: Some(SYSTEM_HINT.to_owned()),
                 empty: empty.into(),
                 filtered: "No system caches match this filter",
             },
@@ -729,15 +787,18 @@ impl Kuizer {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = candidate.id;
-        let row =
-            table_row(("system", id), false).debug_selector(move || format!("system-row-{index}"));
-        let target = Target::Row(Tab::System, candidate.path.clone());
+        let checked = self.list.selection.contains(&(Source::System, id));
+        let row = table_row(("system", id), checked)
+            .debug_selector(move || format!("system-row-{index}"));
+        let target = Target::Item(Source::System, id, candidate.path.clone());
+        let look = self.look(Source::System, id, &candidate.path);
         let size = if item.size_known {
             theme::bytes(item.bytes)
         } else {
             "Unknown".to_owned()
         };
         self.menu_row(row, target, cursor, cx)
+            .child(ui::check_mark(look.checked))
             .child(
                 column(col::M)
                     .text_right()
@@ -773,6 +834,9 @@ impl Kuizer {
                     .text_color(theme::muted())
                     .child(item.note.clone()),
             )
+            .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
+                app.click_row(Source::System, id, event, cx);
+            }))
     }
 
     pub(super) fn render_large_files(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -783,7 +847,7 @@ impl Kuizer {
             .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(column(col::XS).text_right().child("MODIFIED"))
-            .child(column(col::S).child("KIND"))
+            .child(column(col::XL).child("KIND"))
             .child(div().flex_1().child("PATH"));
         let empty = if report.options.big {
             "No large files or old downloads found. The window looks in the scanned folders and Downloads; kuizer big searches the whole home folder"
@@ -832,11 +896,7 @@ impl Kuizer {
                                 .text_color(theme::muted())
                                 .child(theme::age(candidate.newest)),
                         )
-                        .child(
-                            column(col::S)
-                                .text_color(theme::muted())
-                                .child(large_kind(candidate)),
-                        )
+                        .child(large_badges(id, candidate))
                         .child(path_cell(("large-path", id), &candidate.path))
                         .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
                             app.click_row(Source::Big, id, event, cx);
@@ -1085,6 +1145,27 @@ impl Kuizer {
                 app.click_row(Source::Docker, id, event, cx);
             }))
     }
+}
+
+/// The kind of a large file as a badge, with a second badge for an old download.
+fn large_badges(id: u64, candidate: &Candidate) -> Div {
+    column(col::XL)
+        .flex()
+        .items_center()
+        .gap(unit(space::S))
+        .overflow_hidden()
+        .child(ui::tag(
+            ("large-kind", id),
+            FileKind::classify(&candidate.path).label(),
+            ui::Tone::Neutral,
+        ))
+        .when(download(candidate), |this| {
+            this.child(ui::tag(
+                ("large-download", id),
+                "Download",
+                ui::Tone::Review,
+            ))
+        })
 }
 
 fn size_cell(id: (&'static str, u64), candidate: &Candidate) -> Stateful<Div> {
@@ -1395,7 +1476,7 @@ mod tests {
             });
             draw(cx);
             assert!(cx.debug_bounds(row).is_some(), "{row} is not shown");
-            assert_eq!(tab.selects(), tab != Tab::System, "{tab:?}");
+            assert!(tab.selects(), "{tab:?}");
         }
         cx.simulate_keystrokes("j");
         view.read_with(cx, |app, _| {
@@ -1408,14 +1489,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn read_only_sections_cannot_select(cx: &mut TestAppContext) {
+    fn system_caches_are_selected_and_confirmed_with_their_command(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let (view, cx) = open(cx, dir.path().join("recent"));
         let mut report = empty_report(&view, cx);
         let item = system::Item {
-            manager: system::Manager::Pacman,
-            id: "pkg".to_owned(),
-            label: "Package cache".to_owned(),
+            manager: system::Manager::Journal,
+            id: "journal".to_owned(),
+            label: "System journal".to_owned(),
             bytes: 4096,
             size_known: true,
             safety: Safety::Safe,
@@ -1425,19 +1506,78 @@ mod tests {
         let candidate = item.candidate(1);
         report.system = vec![(item, candidate)];
         show(&view, cx, report, Tab::System);
-        assert!(
-            cx.debug_bounds("system-list-footer").is_some(),
-            "the terminal hint under the system caches"
-        );
-        cx.simulate_keystrokes("space ctrl-a enter");
+        assert!(cx.debug_bounds("system-list-footer").is_some());
+        cx.simulate_keystrokes("space");
         view.read_with(cx, |app, _| {
-            assert!(app.list.selection.is_empty(), "system rows stay read-only");
-            assert!(app.overlays.dialog.is_none());
+            assert!(app.list.selection.contains(&(Source::System, 1)));
             assert_eq!(
-                app.cursor_target(),
-                Some(Target::Row(Tab::System, PathBuf::from("system:pacman/pkg")))
+                app.cursor_target()
+                    .and_then(|target| target.path().map(Path::to_path_buf)),
+                None
             );
-            assert!(system_hint(app.report().unwrap()).contains("sudo paccache -rk2"));
+        });
+        cx.simulate_keystrokes("enter");
+        draw(cx);
+        view.read_with(cx, |app, _| {
+            let Some(Dialog::Remove(ask)) = &app.overlays.dialog else {
+                panic!("cleaning a system cache asks first");
+            };
+            assert!(ask.cancel, "Cancel has the keyboard");
+            assert!(!ask.counted(), "no count to type for system caches alone");
+            assert_eq!(ask.commands.len(), 1);
+            assert!(
+                ask.commands
+                    .iter()
+                    .all(|command| !command.contains("sudo --")),
+                "the window never runs sudo: {:?}",
+                ask.commands
+            );
+        });
+        assert!(cx.debug_bounds("system-commands").is_some());
+        cx.simulate_keystrokes("enter");
+        view.read_with(cx, |app, _| {
+            assert!(app.overlays.dialog.is_none(), "Enter on Cancel closes it");
+            assert!(app.session.cleaning.is_none(), "and cleans nothing");
+        });
+    }
+
+    #[gpui::test]
+    fn large_files_filter_by_kind_and_show_it(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = open(cx, dir.path().join("recent"));
+        let mut report = empty_report(&view, cx);
+        report.big = vec![
+            artifact(1, Path::new("/p/disk.iso")),
+            artifact(2, Path::new("/p/talk.MKV")),
+            artifact(3, Path::new("/p/notes.bin")),
+        ];
+        let chips: Vec<(LargeFilter, usize)> = large_filters(&report.big);
+        assert_eq!(
+            chips,
+            [
+                (LargeFilter::All, 3),
+                (LargeFilter::Kind(FileKind::Video), 1),
+                (LargeFilter::Kind(FileKind::DiskImage), 1),
+                (LargeFilter::Kind(FileKind::Other), 1),
+            ]
+        );
+        show(&view, cx, report, Tab::LargeFiles);
+        assert!(cx.debug_bounds("large-filters").is_some());
+        view.update(cx, |app, _| {
+            app.list.large = LargeFilter::Kind(FileKind::Video);
+            assert_eq!(
+                &*app.targets(Tab::LargeFiles),
+                [Target::Item(Source::Big, 2, PathBuf::from("/p/talk.MKV"))]
+            );
+            app.list.large = LargeFilter::All;
+            app.list
+                .filters
+                .insert(Tab::LargeFiles, "disk image".to_owned());
+            assert_eq!(
+                &*app.targets(Tab::LargeFiles),
+                [Target::Item(Source::Big, 1, PathBuf::from("/p/disk.iso"))],
+                "the text filter matches the kind label"
+            );
         });
     }
 

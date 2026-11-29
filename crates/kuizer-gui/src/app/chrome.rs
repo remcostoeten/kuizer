@@ -319,6 +319,7 @@ impl Kuizer {
         let report = self.report()?;
         match tab {
             Tab::Overview => None,
+            Tab::DiskUsage => report.usage.as_ref().map(|tree| tree.roots.len()),
             Tab::Artifacts => Some(report.candidates.len()),
             Tab::Caches => Some(self.session.report_stats.caches.all.count),
             Tab::AppCaches => Some(self.session.report_stats.app_caches.all.count),
@@ -342,7 +343,7 @@ impl Kuizer {
     pub(super) fn tab_bytes(&self, tab: Tab) -> Option<u64> {
         let report = self.report()?;
         let bytes = match tab {
-            Tab::Overview | Tab::History | Tab::Issues => return None,
+            Tab::Overview | Tab::DiskUsage | Tab::History | Tab::Issues => return None,
             Tab::Artifacts => self.session.report_stats.artifacts.all.bytes,
             Tab::Caches => self.session.report_stats.caches.all.bytes,
             Tab::AppCaches => self.session.report_stats.app_caches.all.bytes,
@@ -437,6 +438,8 @@ impl Kuizer {
             (Tab::Docker, stats.docker.all.bytes),
             (Tab::Toolchains, stats.toolchains.all.bytes),
             (Tab::Trash, stats.trash.all.bytes),
+            (Tab::System, stats.system.all.bytes),
+            (Tab::LargeFiles, stats.big.all.bytes),
         ];
         let split = div()
             .flex()

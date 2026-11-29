@@ -13,12 +13,12 @@ use crate::treemap;
 
 const START_FIRST: &str = "Start a scan first";
 const NEEDS_SCAN: &str = "Available once a scan is shown";
-const WAIT_FOR_SCAN: &str = "Available once the scan finishes";
+pub(super) const WAIT_FOR_SCAN: &str = "Available once the scan finishes";
 pub(super) const WAIT_FOR_CLEANUP: &str = "Available once the cleanup finishes";
 const SELECT_LISTS: &str = "Available in Project artifacts, Developer caches, Toolchains, Docker, App caches, Trash and Large files";
 const ONE_AT_A_TIME: &str = "Large files are personal files, select them one at a time";
 const LISTS_ONLY: &str = "Available in a list section";
-const NO_ROWS: &str = "This list has no rows";
+pub(super) const NO_ROWS: &str = "This list has no rows";
 
 /// How a list key moves the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,7 +357,12 @@ impl Kuizer {
             cx.notify();
             return;
         }
-        if let Some(command) = commands::lookup(&self.keymap, keystroke, self.map_active())
+        let looked = if self.explorer_active() {
+            commands::lookup_explorer(&self.keymap, keystroke)
+        } else {
+            commands::lookup(&self.keymap, keystroke, self.map_active())
+        };
+        if let Some(command) = looked
             && (self.config.route_shortcuts.enabled || !matches!(command, Command::GoTo(_)))
             && !(repeat
                 && matches!(
@@ -475,6 +480,9 @@ impl Kuizer {
             cx.notify();
         } else if self.map_active() && !self.list.map.path.is_empty() {
             self.map_back(self.list.map.path.len() - 1);
+            cx.notify();
+        } else if self.explorer_active() && self.explorer_nested() {
+            self.explorer_up();
             cx.notify();
         } else if self.session.search.is_some() {
             self.stop_duplicates(cx);
@@ -858,6 +866,17 @@ impl Kuizer {
     fn blocked_map(&self, command: &Command) -> Option<&'static str> {
         match command {
             Command::SpaceMap => None,
+            Command::MapIn if self.explorer_active() => {
+                let opens = matches!(
+                    self.cursor_target(),
+                    Some(Target::Row(Tab::DiskUsage, path))
+                        if self.explorer_children().iter().any(|node| node.path == path && node.is_dir)
+                );
+                (!opens).then_some("Only a folder opens")
+            }
+            Command::MapOut | Command::MapTop if self.explorer_active() => {
+                (!self.explorer_nested()).then_some("The explorer is already at the top")
+            }
             Command::MapIn
             | Command::MapOut
             | Command::MapTop
@@ -897,6 +916,7 @@ impl Kuizer {
     ) -> Option<&'static str> {
         let cursor = || cursor.get_or_init(|| self.cursor_target()).as_ref();
         match command {
+            Command::Trash if self.explorer_active() => self.explorer_delete_blocked(),
             Command::Trash => self.trash_lock().or_else(|| self.hold()).or_else(|| {
                 self.list
                     .selection
@@ -970,7 +990,7 @@ impl Kuizer {
                 Some(NOT_ON_DISK)
             }
             Command::Reveal | Command::CopyPath
-                if matches!(cursor(), Some(Target::Row(Tab::System, _))) =>
+                if matches!(cursor(), Some(Target::Item(Source::System, ..))) =>
             {
                 Some(TOOL_MANAGED)
             }
@@ -1153,6 +1173,11 @@ impl Kuizer {
                 }
             }
             Command::SelectWins => self.select_wins(cx),
+            Command::Trash if self.explorer_active() => {
+                if let Some(Target::Row(Tab::DiskUsage, path)) = self.cursor_target() {
+                    self.explorer_delete(&path, cx);
+                }
+            }
             Command::Trash => self.trash(cx),
             _ => {}
         }
@@ -1204,6 +1229,13 @@ impl Kuizer {
                 }
                 self.ensure_map(cx);
             }
+            Command::MapIn if self.explorer_active() => {
+                if let Some(Target::Row(Tab::DiskUsage, path)) = self.cursor_target() {
+                    self.explorer_open(&path);
+                }
+            }
+            Command::MapOut if self.explorer_active() => self.explorer_up(),
+            Command::MapTop if self.explorer_active() => self.explorer_show(None),
             Command::MapIn => {
                 if let Some(key) = self.map_focused().map(|node| node.key.clone()) {
                     self.map_open(&key);
@@ -1613,6 +1645,13 @@ impl Kuizer {
                 .filter_map(|&(at, _)| report.big.get(at))
                 .map(|candidate| item(Source::Big, candidate))
                 .collect(),
+            Tab::System => self
+                .listed(Tab::System)
+                .slots
+                .iter()
+                .filter_map(|&(at, _)| report.system.get(at))
+                .map(|(_, candidate)| item(Source::System, candidate))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -1696,6 +1735,7 @@ impl Kuizer {
         };
         let total = match tab {
             Tab::Overview => 0,
+            Tab::DiskUsage => self.explorer_children().len(),
             Tab::Artifacts => report.candidates.len(),
             Tab::Caches => report
                 .caches

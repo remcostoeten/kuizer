@@ -10,6 +10,7 @@ use crate::start::ScanOptions;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
     Overview,
+    DiskUsage,
     Artifacts,
     Caches,
     Toolchains,
@@ -25,17 +26,18 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 13] = [
+    pub const ALL: [Tab; 14] = [
         Self::Overview,
+        Self::DiskUsage,
+        Self::AppCaches,
+        Self::Trash,
+        Self::System,
+        Self::LargeFiles,
         Self::Artifacts,
         Self::Caches,
         Self::Toolchains,
         Self::Docker,
         Self::Repos,
-        Self::AppCaches,
-        Self::Trash,
-        Self::System,
-        Self::LargeFiles,
         Self::Duplicates,
         Self::History,
         Self::Issues,
@@ -53,8 +55,8 @@ impl Tab {
         Self::ALL[(index + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
-    /// Whether rows in this section can be selected for removal. System caches stay
-    /// read-only: their package tools clean them from a terminal.
+    /// Whether rows in this section can be selected for removal. The disk explorer removes
+    /// one focused entry at a time instead of a selection.
     pub fn selects(self) -> bool {
         self.grades() || matches!(self, Self::Trash | Self::LargeFiles)
     }
@@ -64,7 +66,12 @@ impl Tab {
     pub fn grades(self) -> bool {
         matches!(
             self,
-            Self::Artifacts | Self::Caches | Self::Toolchains | Self::Docker | Self::AppCaches
+            Self::Artifacts
+                | Self::Caches
+                | Self::Toolchains
+                | Self::Docker
+                | Self::AppCaches
+                | Self::System
         )
     }
 
@@ -78,6 +85,7 @@ impl Tab {
     pub fn noun(self) -> (&'static str, &'static str) {
         match self {
             Self::Overview | Self::Artifacts => ("item", "items"),
+            Self::DiskUsage => ("entry", "entries"),
             Self::Caches => ("cache", "caches"),
             Self::Toolchains => ("version", "versions"),
             Self::Docker => ("object", "objects"),
@@ -95,6 +103,7 @@ impl Tab {
     pub fn term(self) -> Term {
         match self {
             Self::Overview => Term::Overview,
+            Self::DiskUsage => Term::DiskUsage,
             Self::Artifacts => Term::ProjectArtifacts,
             Self::Caches => Term::DeveloperCaches,
             Self::Toolchains => Term::Toolchains,
@@ -113,6 +122,7 @@ impl Tab {
     pub fn icon(self) -> Icon {
         match self {
             Self::Overview => Icon::Overview,
+            Self::DiskUsage => Icon::DiskUsage,
             Self::Artifacts => Icon::Artifacts,
             Self::Caches => Icon::Caches,
             Self::Toolchains => Icon::Toolchains,
@@ -131,8 +141,8 @@ impl Tab {
     /// The group heading the sidebar shows above this section, on the first section of a group.
     pub fn heading(self) -> Option<&'static str> {
         match self {
+            Self::DiskUsage => Some("Clean up"),
             Self::Artifacts => Some("Developer"),
-            Self::AppCaches => Some("Clean up"),
             Self::Duplicates => Some("Files"),
             Self::History => Some("Activity"),
             _ => None,
@@ -142,6 +152,7 @@ impl Tab {
     pub fn action(self) -> Action {
         match self {
             Self::Overview => Action::Overview,
+            Self::DiskUsage => Action::DiskUsage,
             Self::Artifacts => Action::Artifacts,
             Self::Caches => Action::Caches,
             Self::Toolchains => Action::Toolchains,
@@ -160,6 +171,7 @@ impl Tab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::DiskUsage => "Disk explorer",
             Self::Artifacts => "Project artifacts",
             Self::Caches => "Developer caches",
             Self::Toolchains => "Toolchains",
@@ -187,6 +199,7 @@ impl Tab {
             Self::Trash => Some(Part::Trash),
             Self::System => Some(Part::System),
             Self::LargeFiles => Some(Part::Big),
+            Self::DiskUsage => Some(Part::Usage),
             Self::History => Some(Part::History),
         }
     }
@@ -206,6 +219,7 @@ impl Tab {
             Self::Trash => Step::Trash,
             Self::System => Step::System,
             Self::LargeFiles => Step::Big,
+            Self::DiskUsage => Step::Usage,
             Self::History => Step::History,
         };
         let state = activity.state(step, options);
@@ -218,6 +232,7 @@ impl Tab {
                 Self::Trash => "The trash is off for this scan",
                 Self::System => "System caches are off for this scan",
                 Self::LargeFiles => "Large files are off for this scan",
+                Self::DiskUsage => "The disk explorer is off for this scan",
                 _ => "Git repositories are off for this scan",
             },
             Self::Artifacts => "Looking for project artifacts",
@@ -227,6 +242,7 @@ impl Tab {
             Self::Trash => "Measuring the trash",
             Self::System => "Listing system package caches",
             Self::LargeFiles => "Looking for large files and old downloads",
+            Self::DiskUsage => "Measuring every folder for the disk explorer",
             Self::Toolchains => "Measuring installed toolchains",
             Self::Docker => "Asking Docker and Podman",
             Self::Repos if state == State::Pending => {

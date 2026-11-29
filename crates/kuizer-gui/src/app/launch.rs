@@ -378,6 +378,15 @@ impl Kuizer {
             )
             .child(
                 ui::option_row(
+                    "Disk explorer",
+                    "Measure every folder under the scanned folders to browse them by size",
+                )
+                .child(toggle("opt-usage", options.usage, |options| {
+                    options.usage = !options.usage;
+                })),
+            )
+            .child(
+                ui::option_row(
                     "Toolchains",
                     "List rustup, Node, Python, Java and Go versions and the projects that pin them",
                 )

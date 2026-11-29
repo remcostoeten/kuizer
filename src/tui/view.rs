@@ -1509,6 +1509,7 @@ fn confirm(frame: &mut Frame, app: &App, stats: &ConfirmStats, mode: Mode) {
         let what = match source {
             Source::Docker => "Docker objects",
             Source::Trash => "Trash items",
+            Source::System => "System caches",
             _ => "Toolchains",
         };
         lines.push(muted(format!(

@@ -69,7 +69,7 @@ fn shifted_symbols_match_the_platform_event_in_their_own_context() {
     let keymap = Keymap::default();
     assert_eq!(
         keymap.lookup(Scope::Gui, stroke("@")),
-        Some(Action::Artifacts)
+        Some(Action::DiskUsage)
     );
     assert_eq!(
         keymap.lookup(

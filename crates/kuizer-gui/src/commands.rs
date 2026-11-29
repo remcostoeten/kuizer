@@ -177,11 +177,7 @@ fn build_table() -> Vec<Spec> {
         Spec::new(Command::Toggle, "Select or deselect the row", Lists).hidden(),
         Spec::new(Command::SelectAll, "Select all, safe first", Lists),
         Spec::new(Command::SelectNone, "Select none in this list", Lists),
-        Spec::new(
-            Command::SelectWins,
-            "Select the biggest safe artifacts",
-            Lists,
-        ),
+        Spec::new(Command::SelectWins, "Select the biggest safe wins", Lists),
         Spec::new(Command::Trash, "Delete selected", Lists),
         Spec::new(Command::Reveal, "Reveal in file manager", Lists),
         Spec::new(Command::CopyPath, "Copy path", Lists),
@@ -323,6 +319,23 @@ pub fn lookup(keys: &Keymap, keystroke: &Keystroke, map: bool) -> Option<Command
         .iter()
         .find(|spec| spec.command.binding() == Some(hit))
         .map(|spec| spec.command.clone())
+}
+
+/// @name lookup_explorer
+/// @description Finds the command for a key in the disk explorer: the space map's open and back
+/// keys move between folders, every other key does what it does in a list.
+///
+/// @example
+/// let command = lookup_explorer(&keymap, &event.keystroke);
+pub fn lookup_explorer(keys: &Keymap, keystroke: &Keystroke) -> Option<Command> {
+    let moved = keys
+        .lookup(Scope::Map, stroke(keystroke))
+        .and_then(|action| match action {
+            Action::MapIn | Action::MapRight => Some(Command::MapIn),
+            Action::MapOut | Action::MapLeft => Some(Command::MapOut),
+            _ => None,
+        });
+    moved.or_else(|| lookup(keys, keystroke, false))
 }
 
 type Hint = (&'static str, Scope, &'static [Action]);

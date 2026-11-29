@@ -8,6 +8,7 @@ use crate::theme::{size, unit};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Overview,
+    DiskUsage,
     Artifacts,
     Caches,
     Toolchains,
@@ -28,8 +29,9 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 18] = [
+    pub const ALL: [Icon; 19] = [
         Self::Overview,
+        Self::DiskUsage,
         Self::Artifacts,
         Self::Caches,
         Self::Toolchains,
@@ -52,6 +54,7 @@ impl Icon {
     pub fn name(self) -> &'static str {
         match self {
             Self::Overview => "overview",
+            Self::DiskUsage => "disk-usage",
             Self::Artifacts => "artifacts",
             Self::Caches => "caches",
             Self::Toolchains => "toolchains",
@@ -76,6 +79,9 @@ impl Icon {
         match self {
             Self::Overview => {
                 r#"<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>"#
+            }
+            Self::DiskUsage => {
+                r#"<path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>"#
             }
             Self::Artifacts => {
                 r#"<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="m7.5 4.27 9 5.15"/>"#

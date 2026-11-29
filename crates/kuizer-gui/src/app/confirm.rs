@@ -5,14 +5,42 @@ use super::*;
 /// What the trash warning says, word for word.
 pub(super) const TRASH_WARNING: &str = "Emptying the trash cannot be undone. Items kuizer moved there earlier can no longer be restored.";
 
+/// What the confirmation says about cleaning system caches, word for word.
+pub(super) const SYSTEM_NOTE: &str = "Each cache is cleaned by its package tool with the command below. A system dialog asks for your password when the tool needs administrator rights. Nothing goes to the trash.";
+
+/// What the confirmation says about moving a disk explorer entry away, word for word.
+pub(super) const EXPLORER_NOTE: &str =
+    "It is moved to the trash, never deleted for good, so History can put it back.";
+
 /// The longest count the confirmation takes, in digits.
 const COUNT_DIGITS: usize = 7;
 
-/// A removal waiting for its confirmation: the items, what has been typed so far and, when no
-/// count has to be typed, whether Cancel has the keyboard.
+/// One disk explorer entry waiting to move to the trash, with the folder that holds it as the
+/// guard root.
+#[derive(Debug, Clone)]
+pub(super) struct Explored {
+    pub(super) candidate: Candidate,
+    pub(super) root: PathBuf,
+}
+
+impl PartialEq for Explored {
+    fn eq(&self, other: &Self) -> bool {
+        self.candidate.path == other.candidate.path
+            && self.candidate.identity == other.candidate.identity
+            && self.root == other.root
+    }
+}
+
+impl Eq for Explored {}
+
+/// A removal waiting for its confirmation: the items, the exact commands system caches would
+/// run, what has been typed so far and, when no count has to be typed, whether Cancel has the
+/// keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Ask {
     pub(super) keys: Vec<(Source, u64)>,
+    pub(super) explored: Option<Explored>,
+    pub(super) commands: Vec<String>,
     pub(super) bytes: u64,
     pub(super) generation: u64,
     pub(super) typed: String,
@@ -20,18 +48,22 @@ pub(super) struct Ask {
 }
 
 impl Ask {
-    fn has(&self, source: Source) -> bool {
+    pub(super) fn has(&self, source: Source) -> bool {
         self.keys.iter().any(|(kind, _)| *kind == source)
+    }
+
+    fn count(&self) -> usize {
+        self.keys.len() + usize::from(self.explored.is_some())
     }
 
     /// Whether the item count has to be typed before the removal can start.
     pub(super) fn counted(&self) -> bool {
-        self.has(Source::Big)
+        self.has(Source::Big) || self.explored.is_some()
     }
 
     /// Whether the confirmation would start the removal now.
     pub(super) fn ready(&self) -> bool {
-        !self.counted() || self.typed == self.keys.len().to_string()
+        !self.counted() || self.typed == self.count().to_string()
     }
 }
 
@@ -43,12 +75,13 @@ pub(super) struct Leaving {
 
 /// @name asks
 /// @description Whether removing items of this source needs the inline confirmation: the trash
-/// is emptied for good and large files are personal files.
+/// is emptied for good, large files are personal files and system caches run a package tool
+/// that may ask for administrator rights.
 ///
 /// @example
 /// if keys.iter().any(|(source, _)| confirm::asks(*source)) { app.ask_remove(&keys, cx); }
 pub(super) fn asks(source: Source) -> bool {
-    matches!(source, Source::Trash | Source::Big)
+    matches!(source, Source::Trash | Source::Big | Source::System)
 }
 
 impl Kuizer {
@@ -69,16 +102,65 @@ impl Kuizer {
         if resolved.is_empty() {
             return;
         }
+        let commands = self.system_commands(&resolved);
+        self.open_ask(
+            Ask {
+                keys: resolved,
+                explored: None,
+                commands,
+                bytes,
+                generation: self.session.report_generation,
+                typed: String::new(),
+                cancel: true,
+            },
+            cx,
+        );
+    }
+
+    /// Opens the confirmation that moves one disk explorer entry to the trash. The count has to
+    /// be typed, as for large files.
+    pub(super) fn ask_explored(&mut self, explored: Explored, cx: &mut Context<Self>) {
+        let bytes = explored.candidate.usage.allocated;
+        self.open_ask(
+            Ask {
+                keys: Vec::new(),
+                explored: Some(explored),
+                commands: Vec::new(),
+                bytes,
+                generation: self.session.report_generation,
+                typed: String::new(),
+                cancel: true,
+            },
+            cx,
+        );
+    }
+
+    fn open_ask(&mut self, ask: Ask, cx: &mut Context<Self>) {
         self.overlays.menu = None;
         self.list.filtering = false;
-        self.overlays.dialog = Some(Dialog::Remove(Ask {
-            keys: resolved,
-            bytes,
-            generation: self.session.report_generation,
-            typed: String::new(),
-            cancel: true,
-        }));
+        self.overlays.dialog = Some(Dialog::Remove(ask));
         cx.notify();
+    }
+
+    /// The exact command line each selected system cache runs from this window, which has no
+    /// terminal and so asks for administrator rights through `pkexec` only.
+    pub(super) fn system_commands(&self, keys: &[(Source, u64)]) -> Vec<String> {
+        let Some(report) = self.report() else {
+            return Vec::new();
+        };
+        let tools = kuizer::system::Tools::for_user();
+        let session = kuizer::system::Session::graphical_only();
+        keys.iter()
+            .filter(|(source, _)| *source == Source::System)
+            .filter_map(|&key| {
+                let (position, _) = self.session.index.locate(report, key)?;
+                let (item, _) = report.system.get(position)?;
+                Some(
+                    kuizer::system::preview_command(item, &self.config.system, &tools, &session)
+                        .unwrap_or_else(|error| format!("{}: {error}", item.label)),
+                )
+            })
+            .collect()
     }
 
     /// Drops any open removal confirmation without animating, used when the report or selection
@@ -117,8 +199,12 @@ impl Kuizer {
             return;
         };
         let keys = ask.keys.clone();
+        let explored = ask.explored.clone();
         self.leave_remove(ask, cx);
-        self.clean_keys(&keys, cx);
+        match explored {
+            Some(explored) => self.clean_explored(explored, cx),
+            None => self.clean_keys(&keys, cx),
+        }
         cx.notify();
     }
 
@@ -219,26 +305,42 @@ impl Kuizer {
 
     fn remove_bar(&self, ask: &Ask, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let ring = || ring::outline(None, Rc::new(Cell::new(false)));
-        let count = ask.keys.len();
+        let count = ask.count();
         let (trash, big) = (ask.has(Source::Trash), ask.has(Source::Big));
-        let only = ask.keys.iter().all(|(source, _)| asks(*source));
+        let system = ask.has(Source::System);
+        let only = ask.keys.iter().all(|(source, _)| *source == Source::Trash)
+            || ask.keys.iter().all(|(source, _)| *source == Source::Big)
+            || ask.keys.iter().all(|(source, _)| *source == Source::System);
         let size = theme::bytes(ask.bytes);
-        let title = match (trash, big) {
-            (true, false) if only => format!("Empty the trash, {size}?"),
-            (false, true) if only => {
+        let explored = ask.explored.as_ref().map(|explored| {
+            explored.candidate.path.file_name().map_or_else(
+                || display_path(&explored.candidate.path),
+                |name| name.to_string_lossy().into_owned(),
+            )
+        });
+        let title = match (&explored, trash, big, system) {
+            (Some(name), ..) => format!("Move {name} to the trash, {size}?"),
+            (None, true, false, false) if only => format!("Empty the trash, {size}?"),
+            (None, false, true, false) if only => {
                 format!("Move {} to the trash, {size}?", plural(count, "large file"))
+            }
+            (None, false, false, true) if only => {
+                format!("Clean {}, {size}?", plural(count, "system cache"))
             }
             _ => format!("Remove {}, {size}?", plural(count, "item")),
         };
-        let action = match (trash, big) {
-            (true, false) if only => "Empty the trash",
-            (false, true) if only => "Move to trash",
+        let action = match (explored.is_some(), trash, big, system) {
+            (true, ..) => "Move to trash",
+            (false, true, false, false) if only => "Empty the trash",
+            (false, false, true, false) if only => "Move to trash",
+            (false, false, false, true) if only => "Clean",
             _ => "Remove",
         };
-        let all_trashed = ask
-            .keys
-            .iter()
-            .all(|(source, _)| source.trashed(self.config.delete.mode));
+        let all_trashed = ask.explored.is_some()
+            || ask
+                .keys
+                .iter()
+                .all(|(source, _)| source.trashed(self.config.delete.mode));
         let counted = ask.counted();
         let ready = ask.ready();
         let focus_cancel = open && !counted && ask.cancel;
@@ -259,6 +361,42 @@ impl Kuizer {
                         .text_size(unit(font::SMALL))
                         .text_color(theme::danger())
                         .child(TRASH_WARNING),
+                )
+            })
+            .when(system, |this| {
+                this.child(
+                    div()
+                        .debug_selector(|| "system-note".to_owned())
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::muted())
+                        .child(SYSTEM_NOTE),
+                )
+                .child(
+                    theme::mono(div())
+                        .debug_selector(|| "system-commands".to_owned())
+                        .flex()
+                        .flex_col()
+                        .gap(unit(space::XXS))
+                        .p(unit(space::S))
+                        .rounded(theme::radius_control())
+                        .bg(theme::panel())
+                        .border_1()
+                        .border_color(theme::border())
+                        .text_size(unit(font::SMALL))
+                        .children(
+                            ask.commands
+                                .iter()
+                                .map(|command| div().truncate().child(command.clone())),
+                        ),
+                )
+            })
+            .when(ask.explored.is_some(), |this| {
+                this.child(
+                    div()
+                        .debug_selector(|| "explorer-note".to_owned())
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::muted())
+                        .child(EXPLORER_NOTE),
                 )
             })
             .when(big, |this| {

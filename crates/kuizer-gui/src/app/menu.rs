@@ -33,6 +33,19 @@ impl Kuizer {
             .tip(EXCLUDE_TIP)
             .divided();
         match target {
+            Target::Item(Source::System, id, _) => {
+                let selected = self.list.selection.contains(&(Source::System, *id));
+                vec![
+                    MenuItem::new(Choice::CopyCommand, "Copy command")
+                        .tip("Copy the cleanup command this cache runs"),
+                    MenuItem::new(Choice::Toggle, if selected { "Deselect" } else { "Select" })
+                        .divided()
+                        .unless(self.restoring().then_some(WAIT_FOR_RESTORE)),
+                    MenuItem::new(Choice::Trash, "Clean")
+                        .tip("Clean only this cache, after a confirmation")
+                        .unless(self.locked([Source::System].into_iter())),
+                ]
+            }
             Target::Item(source, id, _) => {
                 let selected = self.list.selection.contains(&(*source, *id));
                 let external = *source == Source::Docker;
@@ -72,9 +85,14 @@ impl Kuizer {
                 ]
             }
             Target::Duplicate(_) | Target::Issue(_) => vec![reveal, copy, exclude],
-            Target::Row(Tab::System, _) => vec![
-                reveal.unless(Some(TOOL_MANAGED)),
-                copy.unless(Some(TOOL_MANAGED)),
+            Target::Row(Tab::DiskUsage, path) => vec![
+                reveal,
+                copy,
+                MenuItem::new(Choice::Trash, "Move to trash")
+                    .tip("Move only this entry to the trash, after a confirmation")
+                    .divided()
+                    .unless(self.explorer_refusal(path)),
+                exclude,
             ],
             Target::Row(..) => vec![reveal, copy, exclude],
             Target::Repo(root) => {
@@ -283,11 +301,19 @@ impl Kuizer {
             (Choice::Trash, Target::Item(source, id, _)) => {
                 self.delete(Some((source, id)), cx);
             }
+            (Choice::Trash, Target::Row(Tab::DiskUsage, path)) => {
+                self.explorer_delete(&path, cx);
+            }
             (Choice::Restore, Target::Run(session, _)) => {
                 self.restore(session, cx);
             }
             (Choice::CopyCommand, Target::Run(_, command)) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(command));
+            }
+            (Choice::CopyCommand, Target::Item(Source::System, id, _)) => {
+                if let Some(command) = self.system_commands(&[(Source::System, id)]).pop() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(command));
+                }
             }
             (Choice::Gc, Target::Repo(root)) => self.collect_garbage(&GitScope::One(root), cx),
             (Choice::Branches, Target::Repo(root)) => {

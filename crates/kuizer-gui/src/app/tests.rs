@@ -990,7 +990,7 @@ fn isolated_deletion_cases() {
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let expected = if cfg!(unix) { 10 } else { 9 };
+    let expected = if cfg!(unix) { 11 } else { 10 };
     assert!(
         output.status.success() && stdout.contains(&format!("{expected} passed")),
         "{stdout}\n{}",
@@ -1399,6 +1399,107 @@ fn large_files_need_the_typed_count_inside(cx: &mut TestAppContext) {
 
 #[gpui::test]
 #[ignore = "runs inside isolated_deletion_cases"]
+fn the_disk_explorer_opens_folders_and_trashes_one_entry_inside(cx: &mut TestAppContext) {
+    let Some(base) = isolated_base() else {
+        return;
+    };
+    cx.update(bind_keys);
+    let root = std::fs::canonicalize(project(&base.join("work"))).unwrap();
+    let media = root.join("media");
+    std::fs::create_dir_all(&media).unwrap();
+    let video = media.join("talk.mkv");
+    std::fs::write(&video, vec![3u8; 3_000_000]).unwrap();
+    std::fs::write(root.join("disk.iso"), vec![4u8; 1_500_000]).unwrap();
+    let (view, cx) = open(cx, base.join("recent"));
+    type_text(cx, &root.display().to_string());
+    cx.simulate_keystrokes("enter");
+    wait_for_refresh(&view, cx);
+    cx.simulate_keystrokes("shift-2");
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("explorer-map").is_some());
+    assert!(cx.debug_bounds("explorer-row-0").is_some());
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.list.tab, Tab::DiskUsage);
+        assert_eq!(
+            app.cursor_target(),
+            Some(Target::Row(Tab::DiskUsage, media.clone())),
+            "the largest entry comes first"
+        );
+        assert!(
+            app.explorer_refusal(&root).is_some(),
+            "the scanned folder itself is protected"
+        );
+    });
+    view.update(cx, |app, cx| app.explorer_delete(&root, cx));
+    view.read_with(cx, |app, _| {
+        assert!(
+            app.overlays.dialog.is_none(),
+            "a protected entry is refused"
+        );
+    });
+
+    cx.simulate_keystrokes("enter");
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("explorer-crumb-1").is_some());
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.explorer_folder(), Some(media.clone()));
+        assert_eq!(
+            app.cursor_target(),
+            Some(Target::Row(Tab::DiskUsage, video.clone()))
+        );
+    });
+    cx.simulate_keystrokes("backspace");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.explorer_folder(), None);
+        assert_eq!(
+            app.cursor_target(),
+            Some(Target::Row(Tab::DiskUsage, media.clone())),
+            "going up keeps the cursor on the folder it came out of"
+        );
+    });
+    cx.simulate_keystrokes("l");
+    cx.simulate_keystrokes("d");
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("explorer-note").is_some());
+    view.read_with(cx, |app, _| {
+        assert!(matches!(
+            &app.overlays.dialog,
+            Some(Dialog::Remove(ask)) if ask.counted() && ask.explored.is_some()
+        ));
+    });
+    cx.simulate_keystrokes("enter");
+    assert!(video.exists(), "nothing moves before the count is typed");
+    type_text(cx, "1");
+    cx.simulate_keystrokes("enter");
+    wait_until(&view, cx, "the removal", |app| {
+        app.session.cleaning.is_none()
+            && matches!(
+                &app.overlays.toast,
+                Some(Toast {
+                    notice: Notice::Info(text),
+                    ..
+                }) if text.contains("moved to the trash")
+            )
+    });
+    cx.executor().advance_clock(motion::STEP);
+    cx.run_until_parked();
+    assert!(!video.exists());
+    assert!(
+        kuizer::history::trashed_paths().is_some_and(|trashed| trashed.contains(&video)),
+        "the file is in the fake trash"
+    );
+    view.read_with(cx, |app, _| {
+        let tree = app.report().unwrap().usage.as_ref().unwrap();
+        assert!(explorer::find(tree, &video).is_none(), "the tree drops it");
+    });
+    let path = kuizer::history::default_path().unwrap();
+    let runs = kuizer::history::load(&path).unwrap().runs;
+    assert_eq!(runs[0].deleted[0].path, video);
+    assert_eq!(runs[0].deleted[0].mode, kuizer::delete::Mode::Trash);
+}
+
+#[gpui::test]
+#[ignore = "runs inside isolated_deletion_cases"]
 fn a_clean_adds_its_run_to_the_history_on_screen_inside(cx: &mut TestAppContext) {
     let Some(base) = isolated_base() else {
         return;
@@ -1541,7 +1642,7 @@ esac
         docker[0].1.id
     });
 
-    cx.simulate_keystrokes("shift-5");
+    view.update(cx, |app, cx| app.go_to(Tab::Docker, cx));
     view.read_with(cx, |app, _| assert_eq!(app.list.tab, Tab::Docker));
     cx.update(|window, cx| window.draw(cx).clear());
     assert!(cx.debug_bounds("docker-row-1").is_some());
@@ -1606,7 +1707,7 @@ fn toolchains_are_deleted_for_good_inside(cx: &mut TestAppContext) {
     assert_eq!(pinned.safety(), Safety::Review);
     assert!(pinned.note().contains(".nvmrc"), "{}", pinned.note());
 
-    cx.simulate_keystrokes("shift-4");
+    cx.simulate_keystrokes("shift-9");
     view.read_with(cx, |app, _| assert_eq!(app.list.tab, Tab::Toolchains));
     cx.update(|window, cx| window.draw(cx).clear());
     assert!(cx.debug_bounds("toolchain-row-1").is_some());

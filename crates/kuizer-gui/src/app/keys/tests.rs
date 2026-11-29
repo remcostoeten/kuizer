@@ -273,10 +273,10 @@ fn disabled_route_shortcuts_leave_the_section_alone(cx: &mut TestAppContext) {
     cx.update(bind_keys);
     let (view, cx) = scanned(cx, dir.path(), Tab::Artifacts);
     view.update(cx, |app, _| app.config.route_shortcuts.enabled = false);
-    cx.simulate_keystrokes("shift-3");
+    cx.simulate_keystrokes("shift-8");
     view.read_with(cx, |app, _| assert_eq!(app.list.tab, Tab::Artifacts));
     view.update(cx, |app, _| app.config.route_shortcuts.enabled = true);
-    cx.simulate_keystrokes("shift-3");
+    cx.simulate_keystrokes("shift-8");
     view.read_with(cx, |app, _| assert_eq!(app.list.tab, Tab::Caches));
 }
 
@@ -797,16 +797,27 @@ fn number_keys_and_ctrl_tab_switch_sections(cx: &mut TestAppContext) {
     let root = project(dir.path());
     let (view, cx) = scan_root(cx, dir.path(), &root, Tab::Overview);
     let tab = |cx: &mut VisualTestContext| view.read_with(cx, |app, _| app.list.tab);
-    cx.simulate_keystrokes("shift-3");
-    assert_eq!(tab(cx), Tab::Caches);
+    for (key, expected) in [
+        ("shift-2", Tab::DiskUsage),
+        ("shift-3", Tab::AppCaches),
+        ("shift-4", Tab::Trash),
+        ("shift-5", Tab::System),
+        ("shift-6", Tab::LargeFiles),
+        ("shift-7", Tab::Artifacts),
+        ("shift-8", Tab::Caches),
+        ("shift-9", Tab::Toolchains),
+    ] {
+        cx.simulate_keystrokes(key);
+        assert_eq!(tab(cx), expected, "{key}");
+    }
     cx.simulate_keystrokes("ctrl-tab");
-    assert_eq!(tab(cx), Tab::Toolchains);
-    cx.simulate_keystrokes("ctrl-shift-tab ctrl-shift-tab ctrl-shift-tab");
+    assert_eq!(tab(cx), Tab::Docker);
+    cx.simulate_keystrokes("shift-1");
     assert_eq!(tab(cx), Tab::Overview);
     cx.simulate_keystrokes("ctrl-shift-tab");
     assert_eq!(tab(cx), Tab::Issues, "it wraps around");
-    cx.simulate_keystrokes("shift-1");
-    assert_eq!(tab(cx), Tab::Overview);
+    cx.simulate_keystrokes("ctrl-tab ctrl-tab");
+    assert_eq!(tab(cx), Tab::DiskUsage, "the general sections come first");
 }
 
 #[gpui::test]

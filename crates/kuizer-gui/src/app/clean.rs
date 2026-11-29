@@ -131,6 +131,7 @@ impl Kuizer {
         let mut docker = Vec::new();
         let mut trash = Vec::new();
         let mut big = Vec::new();
+        let mut system = Vec::new();
         for (source, candidate) in items {
             match source {
                 Source::Artifact => artifacts.push(candidate.clone()),
@@ -139,6 +140,7 @@ impl Kuizer {
                 Source::Docker => docker.push(candidate.clone()),
                 Source::Trash => trash.push(candidate.clone()),
                 Source::Big => big.push(candidate.clone()),
+                Source::System => system.push(candidate.clone()),
             }
         }
         let mut batches = Vec::new();
@@ -198,6 +200,27 @@ impl Kuizer {
                 candidates: big,
             });
         }
+        if !system.is_empty() {
+            batches.push(Batch {
+                source: Source::System,
+                roots: Vec::new(),
+                candidates: system,
+            });
+        }
+        self.run_clean(batches, paths, count, cx);
+    }
+
+    /// Hands the batches to a worker and shows their rows as leaving until it reports back.
+    pub(super) fn run_clean(
+        &mut self,
+        batches: Vec<Batch>,
+        paths: HashMap<Source, HashSet<PathBuf>>,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(report) = self.report() else {
+            return;
+        };
         let history = report
             .history
             .as_ref()
@@ -205,8 +228,10 @@ impl Kuizer {
             .map(|view| (view.history.clone(), view.trash.clone()));
         let delete_config = self.config.delete.clone();
         let engines = self.config.docker.engines.clone();
+        let system_config = self.config.system.clone();
         let spawned = spawn_worker("kuizer-gui-clean", move || {
-            model::clean(batches, &delete_config, &engines, history)
+            let batches = batches.into_iter().map(model::refreshed).collect();
+            model::clean(batches, &delete_config, &engines, &system_config, history)
         });
         let receiver = match spawned {
             Ok(receiver) => receiver,

@@ -549,6 +549,7 @@ impl Kuizer {
                         Source::Docker => "docker object",
                         Source::Trash => "trash",
                         Source::Big => "large file",
+                        Source::System => "system cache",
                     },
                 ),
             Kind::Rest(count) => details.row("Items", count.to_string()).note(
@@ -748,7 +749,7 @@ mod tests {
             app.list.map.built
         });
 
-        cx.simulate_keystrokes("shift-2");
+        cx.simulate_keystrokes("shift-7");
         view.update(cx, |app, cx| app.rescan(cx));
         wait_for_refresh(&view, cx);
         view.read_with(cx, |app, _| {
@@ -914,7 +915,7 @@ mod tests {
                 "a modified click selects instead of opening"
             );
         });
-        cx.simulate_keystrokes("shift-2");
+        cx.simulate_keystrokes("shift-7");
         view.read_with(cx, |app, _| {
             assert_eq!(app.list.tab, Tab::Artifacts);
             let listed: HashSet<(Source, u64)> = app
