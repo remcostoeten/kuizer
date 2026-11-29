@@ -6,6 +6,7 @@ mod style;
 pub mod system;
 mod text;
 pub mod trash;
+pub mod usage;
 
 pub use git::{GitOutcome, git_report, print_git_outcome, print_repositories};
 pub use html::{Dashboard, dashboard_data, dashboard_html, scan_html};

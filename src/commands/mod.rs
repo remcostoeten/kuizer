@@ -20,6 +20,7 @@ mod system;
 mod toolchain;
 mod trash;
 mod ui;
+mod usage;
 mod watch;
 
 use std::path::PathBuf;
@@ -129,6 +130,7 @@ fn nested_help(command: &Command) -> Option<&'static str> {
         Command::Docker(args) if args.wants_help() => Some("docker"),
         Command::System(args) if args.wants_help() => Some("system"),
         Command::Big(args) if args.command == Some(NestedCommand::Help) => Some("big"),
+        Command::Usage(args) if args.command == Some(NestedCommand::Help) => Some("usage"),
         Command::Git(args) if args.command == Some(NestedCommand::Help) => Some("git"),
         Command::Policy(args) if args.command == Some(PolicyAction::Help) => Some("policy"),
         Command::Rules(args) if args.command == Some(NestedCommand::Help) => Some("rules"),
@@ -197,7 +199,12 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
     }
     let format = cli.format();
     if format == Format::JsonLines && !streams_lines(cli.command.as_ref()) {
-        return Err(AppError::JsonLinesUnsupported);
+        return Err(match cli.command {
+            Some(Command::Usage(_)) => {
+                AppError::Usage("--json-lines is not available for usage; use --json".to_owned())
+            }
+            _ => AppError::JsonLinesUnsupported,
+        });
     }
     let json = format != Format::Text;
     let loaded = Config::load(cli.config.as_deref())?;
@@ -249,6 +256,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Some(Command::Docker(args)) => docker::run(&loaded.config, args, format, cli.quiet),
         Some(Command::System(args)) => system::run(&loaded.config, args, cli.json, cli.quiet),
         Some(Command::Big(args)) => big::run(&loaded.config, args, cli.json, cli.quiet),
+        Some(Command::Usage(args)) => usage::run(&loaded.config, args, cli.json, cli.quiet),
         Some(Command::Toolchain(args)) => toolchain::run(&loaded.config, args, format, cli.quiet),
         Some(Command::Git(args)) => git::run(&loaded.config, args, cli.json, cli.quiet),
         Some(Command::Dashboard(args)) => dashboard::run(&loaded.config, args, cli.json, cli.quiet),

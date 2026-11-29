@@ -25,11 +25,19 @@ never edit it; they report back and the orchestrator updates the status column.
 
 | Id | Question | Recommendation | Recorded answer |
 |---|---|---|---|
-| D1 | Full repositioning as a general cleaner, or a developer cleaner that also does general cleanup? Decides the sidebar order (017) and the README and crate descriptions (019). | Developer first for now; switch the order once the general sources have been used for a while. | Developer first |
+| D1 | Full repositioning as a general cleaner, or a developer cleaner that also does general cleanup? Decides the sidebar order (017) and the README and crate descriptions (019). | Developer first for now; switch the order once the general sources have been used for a while. | General first |
 | D2 | May kuizer delete personal files that cannot be regenerated (large files, old downloads)? Gates plan 013 and part of 018. | Yes, with the guards in 013: always `review`, never bulk-selected, typed confirmation, size and time recheck, trash by default. | Yes |
-| D3 | Is system cleanup with administrator rights (package caches, journal, snap revisions) in scope? Gates plan 012 and part of 018. | Not in the first release; listing (007) is enough to show the space, and the CLI prints the command to run. | No (read-only listing and CLI hints only) |
+| D3 | Is system cleanup with administrator rights (package caches, journal, snap revisions) in scope? Gates plan 012 and part of 018. | Not in the first release; listing (007) is enough to show the space, and the CLI prints the command to run. | Yes |
 
 A gated plan whose decision is "no" gets status REJECTED with the decision as the reason.
+
+## General PC cleaner additions
+
+Added after D1 was changed to general first:
+
+- Disk usage: the core usage tree (`src/usage.rs`), `kuizer usage` (`du`) in the CLI and the Disk Explorer in the GUI.
+- Large files: `FileKind` classification and filters, with defaults of 250 MB and 200 files.
+- Catalog: more developer, app, browser and system entries, and one entry per Flatpak app.
 
 ## Execution order and status
 
@@ -46,7 +54,7 @@ A gated plan whose decision is "no" gets status REJECTED with the decision as th
 | [009](009-shared-keymap.md) | Shared keymap in the core with `[keys]` config | 1 | Opus 5.5 high | L | MED | 001 | DONE |
 | [010](010-running-app-check.md) | Caches of running apps become `review` | 2 | Sonnet 5.5 high | S | LOW | 002, 007 | DONE |
 | [011](011-catalog-data-browsers.md) | Catalog data: browsers and Electron apps | 2 | Sonnet 5.5 high | M | MED | 002, 003 | DONE |
-| [012](012-system-removal.md) | System cleanup through each tool, with escalation (gated D3) | 2 | Opus 5.5 high | L | HIGH | 007 | REJECTED (D3: read-only listing only) |
+| [012](012-system-removal.md) | System cleanup through each tool, with escalation (gated D3) | 2 | Opus 5.5 high | L | HIGH | 007 | DONE |
 | [013](013-big-files-removal.md) | `kuizer big --clean` to the trash (gated D2) | 2 | Opus 5.5 high | M | HIGH | 008 | DONE |
 | [014](014-gui-load-new-sources.md) | GUI: load trash, system, large files into the report | 2 | Opus 5.5 high | M | MED | 002, 006, 007, 008 | DONE |
 | [015](015-gui-keymap.md) | GUI: every key from the shared keymap | 2 | Opus 5.5 high | L | MED | 009 | DONE |

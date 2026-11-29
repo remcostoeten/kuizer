@@ -33,6 +33,7 @@ pub(super) const ABOUT_DOCKER_CLEAN: &str =
 pub(super) const ABOUT_GIT: &str = "Pack loose git objects and delete merged branches";
 pub(super) const ABOUT_DUPLICATES: &str = "Find files with identical contents";
 pub(super) const ABOUT_BIG: &str = "List large files and old downloads";
+pub(super) const ABOUT_USAGE: &str = "Show which folders and files use the disk space";
 pub(super) const ABOUT_DUPLICATES_LINK: &str =
     "Replace duplicate copies with reflinks or hard links without deleting content";
 pub(super) const ABOUT_HISTORY: &str = "Show what kuizer deleted and the space it freed";
@@ -64,6 +65,7 @@ pub(super) const COMMAND_GROUPS: [(&str, &[(&str, &str)]); 3] = [
     (
         "Report",
         &[
+            ("usage", ABOUT_USAGE),
             ("dashboard", ABOUT_DASHBOARD),
             ("duplicates", ABOUT_DUPLICATES),
             ("big", ABOUT_BIG),
@@ -137,6 +139,7 @@ pub(super) fn top_examples() -> String {
     let mut out = examples(&[
         ("kuizer", "", "Browse the current directory"),
         ("kuizer", "~/apps ~/work", "Browse two folders at once"),
+        ("kuizer usage", "~", "See what fills your home folder"),
         (
             "kuizer",
             "--confirm",
@@ -551,6 +554,31 @@ pub(super) fn big_help() -> String {
             "In a script: confirm by giving the exact count",
         ),
     ])
+}
+
+pub(super) fn usage_help() -> String {
+    format!(
+        "Measures folders and files, largest first, and never deletes anything. Symlinks are not followed, hard links count once, and scan.exclude and excluded mounts apply. Protected folders are measured and marked [protected].\n\n{}",
+        examples(&[
+            ("kuizer usage", "", "Measure the current directory"),
+            (
+                "kuizer usage",
+                "~ --depth 1",
+                "Only the top level of your home folder"
+            ),
+            (
+                "kuizer usage",
+                "~/Videos --min-size 100MB",
+                "Roll up everything under 100 MB",
+            ),
+            (
+                "kuizer du",
+                "~/VMs --apparent",
+                "Show file lengths instead of the space used",
+            ),
+            ("kuizer --json usage", "~/apps", "Print the tree as JSON"),
+        ])
+    )
 }
 
 pub(super) fn config_examples() -> String {

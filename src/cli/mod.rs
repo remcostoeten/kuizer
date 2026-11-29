@@ -14,7 +14,7 @@ use crate::units::{ByteSize, Idle, WatchInterval};
 #[command(
     name = "kuizer",
     version,
-    about = "Find and clean generated artifacts, caches and duplicates",
+    about = "Show what fills the disk and clean caches, system packages, large files, developer artifacts, toolchains, Docker and duplicates",
     styles = STYLES,
     help_template = top_template(),
     after_help = top_examples(),
@@ -117,6 +117,8 @@ pub enum Command {
     System(SystemArgs),
     #[command(about = ABOUT_BIG, after_help = big_help())]
     Big(BigArgs),
+    #[command(about = ABOUT_USAGE, visible_alias = "du", after_help = usage_help())]
+    Usage(UsageArgs),
     #[command(about = ABOUT_GIT, visible_alias = "repos", after_help = git_help())]
     Git(GitArgs),
     #[command(about = ABOUT_POLICY, visible_alias = "policies", after_help = policy_examples())]
@@ -717,6 +719,47 @@ pub struct BigArgs {
     pub command: Option<NestedCommand>,
 }
 
+#[derive(Debug, Args)]
+#[command(subcommand_precedence_over_arg = true)]
+pub struct UsageArgs {
+    #[arg(
+        value_name = "PATH",
+        help = "Directories to measure [default: current directory]"
+    )]
+    pub paths: Vec<PathBuf>,
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 3,
+        help = "Show the tree this many levels below each directory"
+    )]
+    pub depth: usize,
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 20,
+        help = "Show at most N entries per directory"
+    )]
+    pub limit: usize,
+    #[arg(
+        long,
+        value_name = "SIZE",
+        default_value = "1MB",
+        help = "Roll entries using less than SIZE on disk into `other`"
+    )]
+    pub min_size: ByteSize,
+    #[arg(long, help = "Also measure folders on other filesystems")]
+    pub all_filesystems: bool,
+    #[arg(
+        long,
+        help = "Show apparent file sizes instead of the space used on disk",
+        help_heading = "Output"
+    )]
+    pub apparent: bool,
+    #[command(subcommand)]
+    pub command: Option<NestedCommand>,
+}
+
 impl CacheArgs {
     /// @name CacheArgs::plan
     /// @description Combines the `clean` subcommand, the hidden `--clean` alias and flags given
@@ -1109,6 +1152,18 @@ mod tests {
             assert!(!plan.cleaning, "{argv:?}");
         }
         assert!(Cli::try_parse_from(["kuizer", "cache", "--select", "clean", "-y"]).is_err());
+    }
+
+    #[test]
+    fn usage_defaults_and_alias() {
+        let cli = Cli::try_parse_from(["kuizer", "du"]).expect("parses");
+        let Some(Command::Usage(args)) = cli.command else {
+            panic!("expected usage");
+        };
+        assert!(args.paths.is_empty());
+        assert_eq!((args.depth, args.limit), (3, 20));
+        assert_eq!(args.min_size, ByteSize(1_000_000));
+        assert!(!args.all_filesystems && !args.apparent);
     }
 
     #[test]

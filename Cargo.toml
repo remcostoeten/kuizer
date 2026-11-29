@@ -3,7 +3,7 @@ name = "kuizer"
 version.workspace = true
 edition = "2024"
 rust-version = "1.88"
-description = "Keyboard-driven disk cleanup for developers: finds node_modules, build output, tool caches and duplicate files, deletes only what you select"
+description = "Keyboard-driven PC cleaner that also deeply cleans developer artifacts, caches, toolchains, Docker and duplicates, and deletes only what you select"
 license = "MIT"
 repository = "https://github.com/remcostoeten/kuizer"
 homepage = "https://kuizer.app"
@@ -91,7 +91,7 @@ assets = [
 
 [package.metadata.generate-rpm]
 name = "kuizer"
-summary = "Keyboard-driven disk cleanup for developers"
+summary = "Keyboard-driven PC cleaner with deep cleanup of developer files"
 assets = [
     { source = "target/release/kuizer", dest = "/usr/bin/kuizer", mode = "755" },
     { source = "README.md", dest = "/usr/share/doc/kuizer/README.md", mode = "644", doc = true },

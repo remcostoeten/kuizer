@@ -2,7 +2,7 @@
 name = "kuizer-gui"
 version.workspace = true
 edition = "2024"
-description = "Desktop app for kuizer: keyboard-driven disk cleanup for developers, built on GPUI"
+description = "Desktop app for kuizer, a keyboard-driven PC cleaner that also deeply cleans developer artifacts, caches, toolchains, Docker and duplicates, built on GPUI"
 license = "MIT"
 rust-version = "1.88"
 repository = "https://github.com/remcostoeten/kuizer"

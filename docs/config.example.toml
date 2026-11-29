@@ -168,15 +168,16 @@ downloads_min_size = "10MB"
 # Default view keys. An override replaces the keys in both interfaces.
 #   action             GUI             TUI
 #   view.overview      shift-1         none
-#   view.artifacts     shift-2         1
-#   view.caches        shift-3         2
-#   view.toolchains    shift-4         5
-#   view.docker        shift-5         6
-#   view.repos         shift-6         7
-#   view.app_caches    shift-7         none
-#   view.trash         shift-8         none
-#   view.system        shift-9         none
-#   view.large_files   none            none
+#   view.disk_usage    shift-2         none
+#   view.app_caches    shift-3         none
+#   view.trash         shift-4         none
+#   view.system        shift-5         none
+#   view.large_files   shift-6         none
+#   view.artifacts     shift-7         1
+#   view.caches        shift-8         2
+#   view.toolchains    shift-9         5
+#   view.docker        none            6
+#   view.repos         none            7
 #   view.duplicates    none            3
 #   view.history       none            8
 #   view.issues        none            4

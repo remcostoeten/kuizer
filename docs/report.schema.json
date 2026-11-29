@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Kuizer versioned JSON report",
-  "description": "Version 2 of the reports emitted by Kuizer with --json. With --json-lines, scan and the cache, toolchain and docker listings print one candidateLine per item, clean and the cache, toolchain and docker clean commands print one removalLine per item once it is done, and both end with one summaryLine.",
+  "description": "Version 2 of the reports emitted by Kuizer with --json. Reports carry the number in schema_version, except the usage report, which carries it in version. With --json-lines, scan and the cache, toolchain and docker listings print one candidateLine per item, clean and the cache, toolchain and docker clean commands print one removalLine per item once it is done, and both end with one summaryLine.",
   "oneOf": [
     {"$ref": "#/$defs/scan"},
     {"$ref": "#/$defs/cache"},
@@ -10,6 +10,7 @@
     {"$ref": "#/$defs/trash"},
     {"$ref": "#/$defs/system"},
     {"$ref": "#/$defs/big"},
+    {"$ref": "#/$defs/usage"},
     {"$ref": "#/$defs/removal"},
     {"$ref": "#/$defs/duplicates"},
     {"$ref": "#/$defs/git"},
@@ -335,6 +336,64 @@
             "apparent_bytes": {"$ref": "#/$defs/count"}
           }
         }
+      }
+    },
+    "usageNode": {
+      "type": "object",
+      "description": "A folder or file of a usage tree. Totals cover the whole subtree, the node itself included.",
+      "required": [
+        "path",
+        "name",
+        "allocated",
+        "apparent",
+        "files",
+        "dirs",
+        "is_dir",
+        "protected",
+        "other_bytes",
+        "other_count",
+        "children"
+      ],
+      "properties": {
+        "path": {"type": "string"},
+        "name": {"type": "string"},
+        "allocated": {"$ref": "#/$defs/count", "description": "Bytes used on disk."},
+        "apparent": {"$ref": "#/$defs/count", "description": "Summed file lengths in bytes."},
+        "files": {"$ref": "#/$defs/count"},
+        "dirs": {"$ref": "#/$defs/count"},
+        "is_dir": {"type": "boolean"},
+        "protected": {"type": "boolean", "description": "True for a view-only node: a scan root, a mount point, the home folder or protected data."},
+        "other_bytes": {"$ref": "#/$defs/count", "description": "Allocated bytes of the direct children that are not listed."},
+        "other_count": {"$ref": "#/$defs/count", "description": "Number of direct children that are not listed."},
+        "path_lossy": {"const": true, "description": "Present when a path was converted from non-UTF-8."},
+        "children": {"type": "array", "items": {"$ref": "#/$defs/usageNode"}, "description": "Listed children, largest allocated size first."}
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "version",
+        "command",
+        "roots",
+        "allocated",
+        "apparent",
+        "files",
+        "dirs",
+        "cancelled",
+        "tree",
+        "issues"
+      ],
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "command": {"const": "usage"},
+        "roots": {"$ref": "#/$defs/paths"},
+        "allocated": {"$ref": "#/$defs/count"},
+        "apparent": {"$ref": "#/$defs/count"},
+        "files": {"$ref": "#/$defs/count"},
+        "dirs": {"$ref": "#/$defs/count"},
+        "cancelled": {"type": "boolean", "description": "True when Ctrl-C stopped the measurement and the totals are partial."},
+        "tree": {"type": "array", "items": {"$ref": "#/$defs/usageNode"}, "description": "One node per measured root."},
+        "issues": {"$ref": "#/$defs/issues"}
       }
     },
     "removalItem": {
