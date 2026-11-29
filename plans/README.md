@@ -25,9 +25,9 @@ never edit it; they report back and the orchestrator updates the status column.
 
 | Id | Question | Recommendation | Recorded answer |
 |---|---|---|---|
-| D1 | Full repositioning as a general cleaner, or a developer cleaner that also does general cleanup? Decides the sidebar order (017) and the README and crate descriptions (019). | Developer first for now; switch the order once the general sources have been used for a while. | OPEN |
-| D2 | May kuizer delete personal files that cannot be regenerated (large files, old downloads)? Gates plan 013 and part of 018. | Yes, with the guards in 013: always `review`, never bulk-selected, typed confirmation, size and time recheck, trash by default. | OPEN |
-| D3 | Is system cleanup with administrator rights (package caches, journal, snap revisions) in scope? Gates plan 012 and part of 018. | Not in the first release; listing (007) is enough to show the space, and the CLI prints the command to run. | OPEN |
+| D1 | Full repositioning as a general cleaner, or a developer cleaner that also does general cleanup? Decides the sidebar order (017) and the README and crate descriptions (019). | Developer first for now; switch the order once the general sources have been used for a while. | Developer first |
+| D2 | May kuizer delete personal files that cannot be regenerated (large files, old downloads)? Gates plan 013 and part of 018. | Yes, with the guards in 013: always `review`, never bulk-selected, typed confirmation, size and time recheck, trash by default. | Yes |
+| D3 | Is system cleanup with administrator rights (package caches, journal, snap revisions) in scope? Gates plan 012 and part of 018. | Not in the first release; listing (007) is enough to show the space, and the CLI prints the command to run. | No (read-only listing and CLI hints only) |
 
 A gated plan whose decision is "no" gets status REJECTED with the decision as the reason.
 
@@ -35,25 +35,25 @@ A gated plan whose decision is "no" gets status REJECTED with the decision as th
 
 | Plan | Title | Wave | Model | Effort | Risk | Depends on | Status |
 |---|---|---|---|---|---|---|---|
-| [001](001-foundation-contracts.md) | Shared contracts: categories, catalog schema, stubs, config sections, CLI commands | 0 | Opus 5.5 high | L | MED | none | TODO |
-| [002](002-catalog-engine.md) | Catalog engine; tool caches move into it | 1 | Opus 5.5 high | L | MED | 001 | TODO |
-| [003](003-profile-cache-allowlist.md) | Cache folders inside browser and Electron profiles | 1 | Opus 5.5 high | M | HIGH | 001 | TODO |
-| [004](004-catalog-data-linux.md) | Catalog data: Linux desktop, system and app caches | 1 | Sonnet 5.5 high | M | MED | 001 | TODO |
-| [005](005-catalog-data-macos.md) | Catalog data: macOS caches, logs, Xcode | 1 | Sonnet 5.5 high | M | MED | 001 | TODO |
-| [006](006-trash-source.md) | `kuizer trash`: list and empty the trash | 1 | Opus 5.5 high | M | MED | 001 | TODO |
-| [007](007-system-listing.md) | `kuizer system`: list package caches, snaps, journal | 1 | Sonnet 5.5 high | M | LOW | 001 | TODO |
-| [008](008-big-files-listing.md) | `kuizer big`: list large files and old downloads | 1 | Sonnet 5.5 high | M | LOW | 001 | TODO |
-| [009](009-shared-keymap.md) | Shared keymap in the core with `[keys]` config | 1 | Opus 5.5 high | L | MED | 001 | TODO |
-| [010](010-running-app-check.md) | Caches of running apps become `review` | 2 | Sonnet 5.5 high | S | LOW | 002, 007 | TODO |
-| [011](011-catalog-data-browsers.md) | Catalog data: browsers and Electron apps | 2 | Sonnet 5.5 high | M | MED | 002, 003 | TODO |
-| [012](012-system-removal.md) | System cleanup through each tool, with escalation (gated D3) | 2 | Opus 5.5 high | L | HIGH | 007 | TODO |
-| [013](013-big-files-removal.md) | `kuizer big --clean` to the trash (gated D2) | 2 | Opus 5.5 high | M | HIGH | 008 | TODO |
-| [014](014-gui-load-new-sources.md) | GUI: load trash, system, large files into the report | 2 | Opus 5.5 high | M | MED | 002, 006, 007, 008 | TODO |
-| [015](015-gui-keymap.md) | GUI: every key from the shared keymap | 2 | Opus 5.5 high | L | MED | 009 | TODO |
-| [016](016-tui-keymap.md) | TUI: every key from the shared keymap | 2 | Sonnet 5.5 high | M | MED | 009 | TODO |
-| [017](017-gui-new-sections.md) | GUI: new sections, sidebar groups, start toggles | 3 | Opus 5.5 high | L | MED | 014, 015 | TODO |
-| [018](018-gui-removal-new-sources.md) | GUI: select and remove the new rows | 3 | Opus 5.5 high | L | HIGH | 017, 006 (012, 013 if done) | TODO |
-| [019](019-docs-and-positioning.md) | Spec, config example, README, crate metadata | 3 | Sonnet 5.5 high | M | LOW | all DONE plans | TODO |
+| [001](001-foundation-contracts.md) | Shared contracts: categories, catalog schema, stubs, config sections, CLI commands | 0 | Opus 5.5 high | L | MED | none | DONE |
+| [002](002-catalog-engine.md) | Catalog engine; tool caches move into it | 1 | Opus 5.5 high | L | MED | 001 | DONE |
+| [003](003-profile-cache-allowlist.md) | Cache folders inside browser and Electron profiles | 1 | Opus 5.5 high | M | HIGH | 001 | DONE |
+| [004](004-catalog-data-linux.md) | Catalog data: Linux desktop, system and app caches | 1 | Sonnet 5.5 high | M | MED | 001 | DONE |
+| [005](005-catalog-data-macos.md) | Catalog data: macOS caches, logs, Xcode | 1 | Sonnet 5.5 high | M | MED | 001 | DONE |
+| [006](006-trash-source.md) | `kuizer trash`: list and empty the trash | 1 | Opus 5.5 high | M | MED | 001 | DONE |
+| [007](007-system-listing.md) | `kuizer system`: list package caches, snaps, journal | 1 | Sonnet 5.5 high | M | LOW | 001 | DONE |
+| [008](008-big-files-listing.md) | `kuizer big`: list large files and old downloads | 1 | Sonnet 5.5 high | M | LOW | 001 | DONE |
+| [009](009-shared-keymap.md) | Shared keymap in the core with `[keys]` config | 1 | Opus 5.5 high | L | MED | 001 | DONE |
+| [010](010-running-app-check.md) | Caches of running apps become `review` | 2 | Sonnet 5.5 high | S | LOW | 002, 007 | DONE |
+| [011](011-catalog-data-browsers.md) | Catalog data: browsers and Electron apps | 2 | Sonnet 5.5 high | M | MED | 002, 003 | DONE |
+| [012](012-system-removal.md) | System cleanup through each tool, with escalation (gated D3) | 2 | Opus 5.5 high | L | HIGH | 007 | REJECTED (D3: read-only listing only) |
+| [013](013-big-files-removal.md) | `kuizer big --clean` to the trash (gated D2) | 2 | Opus 5.5 high | M | HIGH | 008 | DONE |
+| [014](014-gui-load-new-sources.md) | GUI: load trash, system, large files into the report | 2 | Opus 5.5 high | M | MED | 002, 006, 007, 008 | DONE |
+| [015](015-gui-keymap.md) | GUI: every key from the shared keymap | 2 | Opus 5.5 high | L | MED | 009 | DONE |
+| [016](016-tui-keymap.md) | TUI: every key from the shared keymap | 2 | Sonnet 5.5 high | M | MED | 009 | DONE |
+| [017](017-gui-new-sections.md) | GUI: new sections, sidebar groups, start toggles | 3 | Opus 5.5 high | L | MED | 014, 015 | DONE |
+| [018](018-gui-removal-new-sources.md) | GUI: select and remove the new rows | 3 | Opus 5.5 high | L | HIGH | 017, 006 (012, 013 if done) | DONE |
+| [019](019-docs-and-positioning.md) | Spec, config example, README, crate metadata | 3 | Sonnet 5.5 high | M | LOW | all DONE plans | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (one-line reason) | REJECTED (one-line reason).
 
