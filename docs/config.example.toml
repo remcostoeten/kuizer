@@ -154,6 +154,24 @@ downloads_min_size = "10MB"
 # Invalid or conflicting overrides report a warning and keep that action's defaults.
 # See src/keymap.rs for the full action list and the contexts where each action works. The
 # Keys page of the GUI settings lists every action too, and records and writes new keys here.
+#
+# Default view keys. An override replaces the keys in both interfaces.
+#   action             GUI             TUI
+#   view.overview      shift-1         none
+#   view.artifacts     shift-2         1
+#   view.caches        shift-3         2
+#   view.toolchains    shift-4         5
+#   view.docker        shift-5         6
+#   view.repos         shift-6         7
+#   view.app_caches    shift-7         none
+#   view.trash         shift-8         none
+#   view.system        shift-9         none
+#   view.large_files   none            none
+#   view.duplicates    none            3
+#   view.history       none            8
+#   view.issues        none            4
+#   view.next          ctrl-tab        none
+#   view.previous      ctrl-shift-tab  none
 [keys]
 # "nav.down" = ["n", "down"]
 # "nav.up" = ["shift-n", "up"]

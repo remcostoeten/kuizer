@@ -7,6 +7,9 @@
     {"$ref": "#/$defs/cache"},
     {"$ref": "#/$defs/toolchain"},
     {"$ref": "#/$defs/docker"},
+    {"$ref": "#/$defs/trash"},
+    {"$ref": "#/$defs/system"},
+    {"$ref": "#/$defs/big"},
     {"$ref": "#/$defs/removal"},
     {"$ref": "#/$defs/duplicates"},
     {"$ref": "#/$defs/git"},
@@ -47,7 +50,7 @@
       ],
       "properties": {
         "id": {"$ref": "#/$defs/count", "description": "Numeric identifier within this report."},
-        "source": {"enum": ["projects", "cache", "toolchain", "docker"]},
+        "source": {"enum": ["projects", "cache", "toolchain", "docker", "trash", "big"]},
         "path": {"type": "string", "description": "Filesystem path or an engine object locator."},
         "kind": {"enum": ["dir", "file", "symlink", "external"]},
         "rule": {"type": "string"},
@@ -240,6 +243,100 @@
         "summary": {"$ref": "#/$defs/listingSummary"}
       }
     },
+    "trashFolder": {
+      "type": "object",
+      "required": ["path", "items", "allocated_bytes", "apparent_bytes", "newest_modified"],
+      "properties": {
+        "path": {"type": "string"},
+        "items": {"$ref": "#/$defs/count", "description": "Items directly inside the trash folder."},
+        "allocated_bytes": {"$ref": "#/$defs/count"},
+        "apparent_bytes": {"$ref": "#/$defs/count"},
+        "newest_modified": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Newest modification time in Unix seconds, when known."
+        },
+        "path_lossy": {"const": true, "description": "Present when a path was converted from non-UTF-8."}
+      }
+    },
+    "trash": {
+      "type": "object",
+      "required": ["schema_version", "command", "folders", "issues", "summary"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "command": {"const": "trash"},
+        "folders": {"type": "array", "items": {"$ref": "#/$defs/trashFolder"}},
+        "issues": {"$ref": "#/$defs/issues"},
+        "summary": {
+          "type": "object",
+          "required": ["items", "bytes"],
+          "properties": {
+            "items": {"$ref": "#/$defs/count", "description": "Items across all trash folders."},
+            "bytes": {"$ref": "#/$defs/count", "description": "Allocated bytes across all trash folders."}
+          }
+        }
+      }
+    },
+    "systemItem": {
+      "type": "object",
+      "required": ["manager", "id", "label", "bytes", "size_known", "safety", "needs_root", "note"],
+      "properties": {
+        "manager": {"enum": ["pacman", "apt", "dnf", "zypper", "flatpak", "snap", "homebrew", "journal"]},
+        "id": {"type": "string"},
+        "label": {"type": "string"},
+        "bytes": {"$ref": "#/$defs/count"},
+        "size_known": {"type": "boolean", "description": "False when bytes is not a measurement of the item."},
+        "safety": {"enum": ["safe", "review"]},
+        "needs_root": {"type": "boolean"},
+        "note": {"type": "string"}
+      }
+    },
+    "system": {
+      "type": "object",
+      "required": ["schema_version", "command", "items", "issues", "summary"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "command": {"const": "system"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/systemItem"}},
+        "issues": {"type": "array", "items": {"type": "string"}, "description": "Package tool failures as messages."},
+        "summary": {
+          "$ref": "#/$defs/listingSummary",
+          "description": "The byte totals count only items with a known size."
+        }
+      }
+    },
+    "big": {
+      "type": "object",
+      "required": ["schema_version", "command", "roots", "candidates", "issues", "summary"],
+      "properties": {
+        "schema_version": {"$ref": "#/$defs/version"},
+        "command": {"const": "big"},
+        "roots": {"$ref": "#/$defs/paths"},
+        "candidates": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              {"$ref": "#/$defs/candidate"},
+              {
+                "type": "object",
+                "required": ["source"],
+                "properties": {"source": {"const": "big"}}
+              }
+            ]
+          }
+        },
+        "issues": {"$ref": "#/$defs/issues"},
+        "summary": {
+          "type": "object",
+          "required": ["items", "allocated_bytes", "apparent_bytes"],
+          "properties": {
+            "items": {"$ref": "#/$defs/count"},
+            "allocated_bytes": {"$ref": "#/$defs/count"},
+            "apparent_bytes": {"$ref": "#/$defs/count"}
+          }
+        }
+      }
+    },
     "removalItem": {
       "allOf": [
         {"$ref": "#/$defs/candidate"},
@@ -258,7 +355,7 @@
       "required": ["schema_version", "command", "mode", "roots", "items", "issues", "summary"],
       "properties": {
         "schema_version": {"$ref": "#/$defs/version"},
-        "command": {"enum": ["clean", "cache", "toolchain", "docker"]},
+        "command": {"enum": ["clean", "cache", "toolchain", "docker", "trash", "big"]},
         "mode": {"enum": ["trash", "permanent", "dry-run"]},
         "roots": {"$ref": "#/$defs/paths"},
         "items": {"type": "array", "items": {"$ref": "#/$defs/removalItem"}},
