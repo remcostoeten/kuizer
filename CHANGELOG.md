@@ -6,6 +6,8 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
 - kuizer is now a general PC cleaner that also deeply cleans developer artifacts, caches, toolchains, Docker and duplicates, and the package descriptions say so.
 - CLI: `kuizer usage` (`du`) shows which folders and files use the disk as a tree with sizes, shares and `[protected]` labels, with `--depth`, `--limit`, `--min-size`, `--all-filesystems`, `--apparent` and `--json`. It deletes nothing, and `docs/report.schema.json` describes its report.
 - GUI: a Disk Explorer section draws disk usage as a treemap.

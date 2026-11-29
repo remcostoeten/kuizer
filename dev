@@ -188,9 +188,13 @@ def publish_version(extra: list[str]) -> None:
     tag = f"v{version}"
     if git("tag", "--list", tag):
         raise OSError(f"{tag} already exists")
+    # the version inside the `kuizer = { path = "../..", ... }` dependency of the GUI
+    core_dependency = re.compile(r'^(kuizer = \{ path = "\.\./\.\.", version = ")[^"]+(")', re.MULTILINE)
+    gui_text, replaced = core_dependency.subn(rf"\g<1>{version}\g<2>", gui_manifest.read_text())
+    if replaced != 1:
+        raise OSError("no kuizer dependency version in crates/kuizer-gui/Cargo.toml")
     manifest.write_text(workspace_version.sub(rf"\g<1>{version}\g<3>", text))
-    gui_text = gui_manifest.read_text()
-    gui_manifest.write_text(gui_text.replace(f'kuizer = {{ path = "../..", version = "{current}" }}', f'kuizer = {{ path = "../..", version = "{version}" }}'))
+    gui_manifest.write_text(gui_text)
     if subprocess.call(("cargo", "update", "--workspace"), cwd=ROOT) != 0:
         raise OSError("cargo update --workspace failed")
     git("commit", "-am", f"chore: release {version}")
