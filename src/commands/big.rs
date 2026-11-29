@@ -51,7 +51,8 @@ pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<()
     } else {
         None
     };
-    let old = downloads
+    let excludes = config.excludes()?;
+    let mut old = downloads
         .as_deref()
         .map(|dir| {
             big::old_downloads(
@@ -63,6 +64,7 @@ pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<()
             )
         })
         .unwrap_or_default();
+    old.retain(|item| !item.path.ancestors().any(|dir| excludes.path(dir)));
 
     let had_old = !old.is_empty();
     let candidates = big::candidates(found.files, old);

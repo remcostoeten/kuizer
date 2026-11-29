@@ -74,6 +74,7 @@ impl Kuizer {
         let caches = report
             .caches
             .iter()
+            .filter(|(cache, _)| crate::stats::developer(cache))
             .map(|(_, candidate)| leaf(Source::Cache, candidate))
             .collect();
         let tree = treemap::build(&report.roots, artifacts, caches);

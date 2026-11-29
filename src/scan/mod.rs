@@ -11,7 +11,7 @@ pub(crate) mod walk;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -51,6 +51,7 @@ pub struct Scan {
     counters: Arc<Counters>,
     current: Arc<Mutex<Option<PathBuf>>>,
     cancel: Cancel,
+    done: Arc<AtomicBool>,
     coordinator: Option<JoinHandle<()>>,
 }
 
@@ -77,7 +78,9 @@ impl Scan {
 
 impl Drop for Scan {
     fn drop(&mut self) {
-        self.cancel.cancel();
+        if !self.done.load(Ordering::Acquire) {
+            self.cancel.cancel();
+        }
         while self.events.try_recv().is_ok() {}
         if let Some(handle) = self.coordinator.take() {
             drop(std::mem::replace(
@@ -342,6 +345,7 @@ struct Coordinator<C> {
     started: Instant,
     companion: C,
     finished: Sender<C>,
+    done: Arc<AtomicBool>,
 }
 
 impl<C: Companion> Coordinator<C> {
@@ -356,6 +360,7 @@ impl<C: Companion> Coordinator<C> {
             started,
             mut companion,
             finished,
+            done,
         } = self;
         let mounts = MountTable::load();
         let protected = Protected::for_user();
@@ -400,6 +405,7 @@ impl<C: Companion> Coordinator<C> {
             duration: started.elapsed(),
             cancelled: shared.cancel.is_cancelled(),
         };
+        done.store(true, Ordering::Release);
         let _ = shared.events.send(Event::Finished(summary));
     }
 }
@@ -450,6 +456,7 @@ fn start_on<C: Companion>(
     let threads = scan_threads(config, &roots);
     let counters = Arc::new(Counters::default());
     let current = Arc::new(Mutex::new(None));
+    let done = Arc::new(AtomicBool::new(false));
     let (event_tx, event_rx) = bounded::<Event>(EVENT_CAPACITY);
     let (companion_tx, companion_rx) = bounded::<C>(1);
     let job = Coordinator {
@@ -470,6 +477,7 @@ fn start_on<C: Companion>(
         started: Instant::now(),
         companion,
         finished: companion_tx,
+        done: Arc::clone(&done),
     };
     let slot = Arc::new(Mutex::new(Some(job)));
     let handoff = Arc::clone(&slot);
@@ -501,6 +509,7 @@ fn start_on<C: Companion>(
             counters,
             current,
             cancel,
+            done,
             coordinator,
         },
         companion_rx,
@@ -887,5 +896,19 @@ mod tests {
         let handle = start(&config, &[root], cancel).unwrap();
         let collected = collect(&handle, |_| {});
         assert!(collected.summary.cancelled);
+    }
+
+    #[test]
+    fn dropping_a_finished_scan_leaves_shared_cancel_unset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        tree(&root);
+        let cancel = Cancel::new();
+        {
+            let handle = start(&Config::default(), &[root], cancel.clone()).unwrap();
+            let collected = collect(&handle, |_| {});
+            assert!(!collected.summary.cancelled);
+        }
+        assert!(!cancel.is_cancelled());
     }
 }

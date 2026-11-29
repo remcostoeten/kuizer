@@ -460,6 +460,7 @@ impl Report {
         self.trash.retain(|(_, candidate)| !gone(&candidate.path));
         self.big.retain(|candidate| !gone(&candidate.path));
         self.issues.retain(|issue| !gone(&issue.path));
+        self.trash_issues.retain(|issue| !gone(&issue.path));
         if let Some(duplicates) = &mut self.duplicates {
             drop_duplicate_paths(duplicates, paths);
         }

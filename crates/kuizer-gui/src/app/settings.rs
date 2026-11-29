@@ -1127,6 +1127,10 @@ impl Kuizer {
         let chip = state.keys.chip.min(list.len() - 1);
         list.remove(chip);
         if list.is_empty() {
+            if DEFAULT_KEYS.keys(home_scope(key), key).next().is_none() {
+                self.write_keys(key, None, cx);
+                return;
+            }
             let message = format!(
                 "Not saved: an action needs at least one key. {} resets it to the defaults.",
                 self.key_hint(Scope::Settings, Key::SettingsResetKey)
@@ -1870,6 +1874,14 @@ impl Kuizer {
                 ("key-recording", index),
                 ui::kbd_on("Press a key", theme::review_soft(), theme::review()),
             ));
+        } else if chips.is_empty() {
+            chips.push(
+                div()
+                    .text_size(unit(font::SMALL))
+                    .text_color(theme::faint())
+                    .child("None")
+                    .into_any_element(),
+            );
         }
         let mut places: Vec<&str> = Vec::new();
         let mut elsewhere: Vec<String> = Vec::new();
@@ -1879,16 +1891,24 @@ impl Kuizer {
                 places.push(place);
             }
             let keys: Vec<&str> = self.keymap.keys(scope, key).collect();
+            if keys.is_empty() || keys == current {
+                continue;
+            }
             let line = format!("{place}: {}", labels(keys.iter().copied()));
-            if keys != current && !elsewhere.contains(&line) {
+            if !elsewhere.contains(&line) {
                 elsewhere.push(line);
             }
         }
         let changed = self.config.keys.contains_key(key.name());
+        let default_labels = labels(DEFAULT_KEYS.keys(home, key));
         let default = format!(
             "{}Default: {}",
             if changed { "Changed. " } else { "" },
-            labels(DEFAULT_KEYS.keys(home, key))
+            if default_labels.is_empty() {
+                "None"
+            } else {
+                &default_labels
+            }
         );
         let status = if self.overlays.setting_writes.keys == Some(key) {
             Some(("Saving".to_owned(), theme::muted()))

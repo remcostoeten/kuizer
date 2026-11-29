@@ -183,7 +183,7 @@ impl Term {
                 "Caches that apps, browsers and the desktop keep in your home folder. Safe caches fill up again on their own."
             }
             Self::SystemCaches => {
-                "Downloads and logs your package tools keep. Cleaning them runs the tool itself and may ask for your password."
+                "Downloads and logs your package tools keep. Listed read-only; kuizer does not clean them."
             }
             Self::Toolchains => {
                 "Installed versions of rustup, nvm, fnm, volta, pyenv, uv, SDKMAN and Go. A default version or one a project under the scanned folder pins is marked review. Removing a version deletes it for good, it does not go to the trash, and the tool downloads it again when needed."
