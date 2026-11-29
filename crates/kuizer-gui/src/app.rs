@@ -55,6 +55,7 @@ const TOAST_TIME: Duration = Duration::from_secs(10);
 const TOAST_PROBLEMS: usize = 3;
 mod chrome;
 mod clean;
+mod confirm;
 mod duplicates;
 mod flow;
 mod history;
@@ -172,6 +173,7 @@ enum Dialog {
         pattern: String,
         cancel: bool,
     },
+    Remove(confirm::Ask),
 }
 
 /// One row a context menu can act on.
@@ -362,6 +364,7 @@ struct ScanSession {
     git_task: Option<Task<()>>,
     branch_leaving: Option<repos::Leaving>,
     exclude_leaving: Option<menu::Leaving>,
+    remove_leaving: Option<confirm::Leaving>,
 }
 
 /// Active tab, filters, cached row indices, cursors, selection, scroll handles, and space map.
@@ -511,6 +514,7 @@ impl Kuizer {
                 git_task: None,
                 branch_leaving: None,
                 exclude_leaving: None,
+                remove_leaving: None,
             },
             list: ListView {
                 tab: Tab::Overview,
@@ -934,7 +938,7 @@ impl Kuizer {
     fn select_safe(&mut self, cx: &mut Context<Self>) {
         self.list.asked = None;
         for (key, safety) in self.list_items() {
-            if safety == Safety::Safe {
+            if safety == Safety::Safe && keys::bulk(key) {
                 self.select(key);
             }
         }
@@ -989,6 +993,22 @@ impl Kuizer {
         if !self.restoring() {
             self.show_toast(notice, cx);
         }
+    }
+
+    /// The section a row lives in. App caches and developer caches are both cache items, so a
+    /// cache is placed by its group in the report.
+    fn target_tab(&self, target: &Target) -> Tab {
+        let Target::Item(Source::Cache, id, _) = target else {
+            return target.tab();
+        };
+        let apps = self.report().is_some_and(|report| {
+            self.session
+                .index
+                .locate(report, (Source::Cache, *id))
+                .and_then(|(position, _)| report.caches.get(position))
+                .is_some_and(|(cache, _)| !crate::stats::developer(cache))
+        });
+        if apps { Tab::AppCaches } else { Tab::Caches }
     }
 
     /// Why the selection, or the cursor row when nothing is selected, cannot be removed now.
@@ -1679,25 +1699,33 @@ impl Render for Kuizer {
         } else {
             self.render_exclude_confirm(cx)
         };
-        let floating =
-            (toast.is_some() || summary.is_some() || branches.is_some() || exclude.is_some()).then(
-                || {
-                    div()
-                        .absolute()
-                        .bottom(unit(space::L))
-                        .left_0()
-                        .right_0()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(unit(space::S))
-                        .px(unit(space::XL))
-                        .children(toast)
-                        .children(branches)
-                        .children(exclude)
-                        .children(summary)
-                },
-            );
+        let remove = if start {
+            None
+        } else {
+            self.render_remove_confirm(cx)
+        };
+        let floating = (toast.is_some()
+            || summary.is_some()
+            || branches.is_some()
+            || exclude.is_some()
+            || remove.is_some())
+        .then(|| {
+            div()
+                .absolute()
+                .bottom(unit(space::L))
+                .left_0()
+                .right_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(unit(space::S))
+                .px(unit(space::XL))
+                .children(toast)
+                .children(branches)
+                .children(exclude)
+                .children(remove)
+                .children(summary)
+        });
         let root = div()
             .relative()
             .flex()

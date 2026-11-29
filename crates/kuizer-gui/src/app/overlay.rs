@@ -312,13 +312,13 @@ impl Kuizer {
     /// The start of every list toolbar: the filter, and the safety segments on sections whose
     /// rows are graded. Sections add their own controls, a spacer and `tally` after it.
     pub(super) fn list_toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let can_select = self.report().is_some() && !self.busy() && self.list.tab.selects();
+        let can_select = self.report().is_some() && !self.busy() && self.list.tab.grades();
         ui::toolbar()
             .child(self.render_filter(cx))
             .when(self.list.tab.grades(), |this| {
                 this.child(self.safety_segments(cx))
             })
-            .when(self.list.tab.selects(), |this| {
+            .when(self.list.tab.grades(), |this| {
                 this.child(
                     self.button(
                         "select-safe",
@@ -327,7 +327,7 @@ impl Kuizer {
                         can_select,
                         cx,
                         |app, _, cx| {
-                            if app.list.tab.selects() && !app.busy() {
+                            if app.list.tab.grades() && !app.busy() {
                                 app.select_safe(cx);
                             }
                         },

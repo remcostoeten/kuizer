@@ -19,6 +19,7 @@ struct SectionPage {
     selector: &'static str,
     total: usize,
     banner: Option<String>,
+    footer: Option<String>,
     empty: SharedString,
     filtered: &'static str,
 }
@@ -139,6 +140,40 @@ pub(super) fn docker_matches(
     )
 }
 
+/// The command that cleans a package tool's cache from a terminal, the way `kuizer system`
+/// would suggest it.
+fn clean_command(manager: system::Manager) -> &'static str {
+    match manager {
+        system::Manager::Pacman => "sudo paccache -rk2",
+        system::Manager::Apt => "sudo apt-get clean",
+        system::Manager::Dnf => "sudo dnf clean packages",
+        system::Manager::Zypper => "sudo zypper clean",
+        system::Manager::Flatpak => "flatpak uninstall --unused",
+        system::Manager::Snap => "sudo snap remove NAME --revision=REV",
+        system::Manager::Homebrew => "brew cleanup",
+        system::Manager::Journal => "sudo journalctl --vacuum-time=2weeks",
+    }
+}
+
+/// The line under the system caches that says how to clean them, with the commands for the
+/// tools this scan found.
+fn system_hint(report: &Report) -> String {
+    let mut managers: Vec<system::Manager> =
+        report.system.iter().map(|(item, _)| item.manager).collect();
+    managers.sort_unstable();
+    managers.dedup();
+    let commands: Vec<&str> = managers.into_iter().map(clean_command).collect();
+    if commands.is_empty() {
+        "kuizer only lists system caches. Each package tool cleans its own cache from a terminal"
+            .to_owned()
+    } else {
+        format!(
+            "kuizer only lists system caches. Clean them from a terminal: {}",
+            commands.join(", ")
+        )
+    }
+}
+
 fn list_len(report: &Report, tab: Tab) -> usize {
     match tab {
         Tab::Overview | Tab::Artifacts => 0,
@@ -187,9 +222,14 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
         }
         Tab::AppCaches => {
             for (at, (cache, candidate)) in report.caches.iter().enumerate() {
-                if !developer(cache) && cache_matches(needle, cache, candidate) {
+                if !developer(cache) && graded(candidate) && cache_matches(needle, cache, candidate)
+                {
                     slots.push((at, 0));
-                    targets.push(Target::Row(Tab::AppCaches, candidate.path.clone()));
+                    targets.push(Target::Item(
+                        Source::Cache,
+                        candidate.id,
+                        candidate.path.clone(),
+                    ));
                     bytes += candidate.usage.allocated;
                 }
             }
@@ -198,7 +238,11 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
             for (at, (_, candidate)) in report.trash.iter().enumerate() {
                 if found_path(needle, &candidate.path) {
                     slots.push((at, 0));
-                    targets.push(Target::Row(Tab::Trash, candidate.path.clone()));
+                    targets.push(Target::Item(
+                        Source::Trash,
+                        candidate.id,
+                        candidate.path.clone(),
+                    ));
                     bytes += candidate.usage.allocated;
                 }
             }
@@ -217,7 +261,11 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
                 let path = candidate.path.to_string_lossy();
                 if found(needle, &[path.as_ref(), large_kind(candidate)]) {
                     slots.push((at, 0));
-                    targets.push(Target::Row(Tab::LargeFiles, candidate.path.clone()));
+                    targets.push(Target::Item(
+                        Source::Big,
+                        candidate.id,
+                        candidate.path.clone(),
+                    ));
                     bytes += candidate.usage.allocated;
                 }
             }
@@ -427,6 +475,18 @@ impl Kuizer {
                     list.into_any_element()
                 },
             ))
+            .when_some(page.footer, |this, text| {
+                this.child(
+                    div()
+                        .debug_selector(move || format!("{selector}-footer"))
+                        .flex_none()
+                        .px(unit(space::GUTTER))
+                        .py(unit(space::S))
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::muted())
+                        .child(text),
+                )
+            })
             .into_any_element()
     }
 
@@ -436,7 +496,7 @@ impl Kuizer {
         };
         let tab = if apps { Tab::AppCaches } else { Tab::Caches };
         let header = table_header()
-            .when(!apps, |this| this.child(div().w(unit(size::CHECK))))
+            .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(head(col::M, "Tool", Term::Tool))
@@ -461,6 +521,7 @@ impl Kuizer {
                 selector: if apps { "app-cache-list" } else { "cache-list" },
                 total,
                 banner: None,
+                footer: None,
                 empty: empty.into(),
                 filtered: "No caches match these filters",
             },
@@ -527,12 +588,21 @@ impl Kuizer {
         cursor: Option<&Target>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let row = table_row(("app-cache", candidate.id), false)
+        let id = candidate.id;
+        let checked = self.list.selection.contains(&(Source::Cache, id));
+        let row = table_row(("app-cache", id), checked)
             .debug_selector(move || format!("app-cache-row-{index}"));
-        let target = Target::Row(Tab::AppCaches, candidate.path.clone());
-        let row = self.menu_row(row, target, cursor, cx);
+        let target = Target::Item(Source::Cache, id, candidate.path.clone());
+        let look = self.look(Source::Cache, id, &candidate.path);
+        let row = self
+            .menu_row(row, target, cursor, cx)
+            .child(ui::check_mark(look.checked));
         let ids = ["app-cache-size", "app-cache-safety", "app-cache-path"];
-        cache_cells(row, ids, cache, candidate, Some(cache.group))
+        cache_cells(row, ids, cache, candidate, Some(cache.group)).on_click(cx.listener(
+            move |app, event: &ClickEvent, _, cx| {
+                app.click_row(Source::Cache, id, event, cx);
+            },
+        ))
     }
 
     pub(super) fn render_trash(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -540,6 +610,7 @@ impl Kuizer {
             return div().into_any_element();
         };
         let header = table_header()
+            .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(column(col::M).text_right().child("ITEMS"))
             .child(div().flex_1().child("PATH"));
@@ -555,6 +626,7 @@ impl Kuizer {
                 selector: "trash-list",
                 total: report.trash.len(),
                 banner: None,
+                footer: None,
                 empty: empty.into(),
                 filtered: "No trash folders match this filter",
             },
@@ -574,11 +646,14 @@ impl Kuizer {
             .filter_map(|row| {
                 let (folder, candidate) = report.trash.get(listed.slots.get(row)?.0)?;
                 let id = candidate.id;
-                let line = table_row(("trash", id), false)
+                let checked = self.list.selection.contains(&(Source::Trash, id));
+                let line = table_row(("trash", id), checked)
                     .debug_selector(move || format!("trash-row-{row}"));
-                let target = Target::Row(Tab::Trash, candidate.path.clone());
+                let target = Target::Item(Source::Trash, id, candidate.path.clone());
+                let look = self.look(Source::Trash, id, &candidate.path);
                 Some(
                     self.menu_row(line, target, cursor.as_ref(), cx)
+                        .child(ui::check_mark(look.checked))
                         .child(size_cell(("trash-size", id), candidate))
                         .child(
                             column(col::M)
@@ -586,7 +661,10 @@ impl Kuizer {
                                 .text_color(theme::muted())
                                 .child(plural(folder.items, "item")),
                         )
-                        .child(path_cell(("trash-path", id), &candidate.path)),
+                        .child(path_cell(("trash-path", id), &candidate.path))
+                        .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
+                            app.click_row(Source::Trash, id, event, cx);
+                        })),
                 )
             })
             .collect()
@@ -618,6 +696,7 @@ impl Kuizer {
                 selector: "system-list",
                 total: report.system.len(),
                 banner,
+                footer: Some(system_hint(report)),
                 empty: empty.into(),
                 filtered: "No system caches match this filter",
             },
@@ -701,6 +780,7 @@ impl Kuizer {
             return div().into_any_element();
         };
         let header = table_header()
+            .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(column(col::XS).text_right().child("MODIFIED"))
             .child(column(col::S).child("KIND"))
@@ -717,6 +797,7 @@ impl Kuizer {
                 selector: "large-list",
                 total: report.big.len(),
                 banner: None,
+                footer: None,
                 empty: empty.into(),
                 filtered: "No large files match this filter",
             },
@@ -736,11 +817,14 @@ impl Kuizer {
             .filter_map(|row| {
                 let candidate = report.big.get(listed.slots.get(row)?.0)?;
                 let id = candidate.id;
-                let line = table_row(("large", id), false)
+                let checked = self.list.selection.contains(&(Source::Big, id));
+                let line = table_row(("large", id), checked)
                     .debug_selector(move || format!("large-row-{row}"));
-                let target = Target::Row(Tab::LargeFiles, candidate.path.clone());
+                let target = Target::Item(Source::Big, id, candidate.path.clone());
+                let look = self.look(Source::Big, id, &candidate.path);
                 Some(
                     self.menu_row(line, target, cursor.as_ref(), cx)
+                        .child(ui::check_mark(look.checked))
                         .child(size_cell(("large-size", id), candidate))
                         .child(
                             column(col::XS)
@@ -753,7 +837,10 @@ impl Kuizer {
                                 .text_color(theme::muted())
                                 .child(large_kind(candidate)),
                         )
-                        .child(path_cell(("large-path", id), &candidate.path)),
+                        .child(path_cell(("large-path", id), &candidate.path))
+                        .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
+                            app.click_row(Source::Big, id, event, cx);
+                        })),
                 )
             })
             .collect()
@@ -782,6 +869,7 @@ impl Kuizer {
                 selector: "toolchain-list",
                 total: report.toolchains.len(),
                 banner: None,
+                footer: None,
                 empty: empty.into(),
                 filtered: "No toolchain versions match these filters",
             },
@@ -906,6 +994,7 @@ impl Kuizer {
                 selector: "docker-list",
                 total: report.docker.len(),
                 banner,
+                footer: None,
                 empty: empty.into(),
                 filtered: "No Docker or Podman objects match these filters",
             },
@@ -1251,7 +1340,11 @@ mod tests {
             assert_eq!(app.counts(Tab::AppCaches), (1, 1));
             assert_eq!(
                 &*app.targets(Tab::AppCaches),
-                [Target::Row(Tab::AppCaches, PathBuf::from("/c/thumbnails"))]
+                [Target::Item(
+                    Source::Cache,
+                    2,
+                    PathBuf::from("/c/thumbnails")
+                )]
             );
             app.list.filters.insert(Tab::AppCaches, "apps".to_owned());
             assert_eq!(app.counts(Tab::AppCaches), (1, 1), "the group is matched");
@@ -1302,14 +1395,111 @@ mod tests {
             });
             draw(cx);
             assert!(cx.debug_bounds(row).is_some(), "{row} is not shown");
-            assert!(!tab.selects(), "{tab:?} rows are read-only for now");
+            assert_eq!(tab.selects(), tab != Tab::System, "{tab:?}");
         }
         cx.simulate_keystrokes("j");
         view.read_with(cx, |app, _| {
             assert_eq!(
                 app.cursor_target(),
-                Some(Target::Row(Tab::LargeFiles, PathBuf::from("/p/video.mkv"))),
+                Some(Target::Item(Source::Big, 2, PathBuf::from("/p/video.mkv"))),
                 "the list motions move through the new lists"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn read_only_sections_cannot_select(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = open(cx, dir.path().join("recent"));
+        let mut report = empty_report(&view, cx);
+        let item = system::Item {
+            manager: system::Manager::Pacman,
+            id: "pkg".to_owned(),
+            label: "Package cache".to_owned(),
+            bytes: 4096,
+            size_known: true,
+            safety: Safety::Safe,
+            needs_root: true,
+            note: String::new(),
+        };
+        let candidate = item.candidate(1);
+        report.system = vec![(item, candidate)];
+        show(&view, cx, report, Tab::System);
+        assert!(
+            cx.debug_bounds("system-list-footer").is_some(),
+            "the terminal hint under the system caches"
+        );
+        cx.simulate_keystrokes("space ctrl-a enter");
+        view.read_with(cx, |app, _| {
+            assert!(app.list.selection.is_empty(), "system rows stay read-only");
+            assert!(app.overlays.dialog.is_none());
+            assert_eq!(
+                app.cursor_target(),
+                Some(Target::Row(Tab::System, PathBuf::from("system:pacman/pkg")))
+            );
+            assert!(system_hint(app.report().unwrap()).contains("sudo paccache -rk2"));
+        });
+    }
+
+    #[gpui::test]
+    fn app_caches_selection_stays_on_app_caches_tab(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = open(cx, dir.path().join("recent"));
+        let mut report = empty_report(&view, cx);
+        report.caches = vec![
+            (
+                cache("npm", Group::Developer),
+                artifact(1, Path::new("/c/npm")),
+            ),
+            (
+                cache("thumbnails", Group::Apps),
+                artifact(2, Path::new("/c/thumbnails")),
+            ),
+            (
+                cache("firefox", Group::Browsers),
+                artifact(3, Path::new("/c/firefox")),
+            ),
+        ];
+        show(&view, cx, report, Tab::AppCaches);
+        cx.simulate_keystrokes("space");
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.list.tab, Tab::AppCaches);
+            assert!(app.list.selection.contains(&(Source::Cache, 2)));
+            assert!(
+                !app.list.cursors.contains_key(&Tab::Caches),
+                "the cursor never lands in Developer caches"
+            );
+            assert!(matches!(
+                app.list.cursors.get(&Tab::AppCaches),
+                Some(Target::Item(Source::Cache, 3, _))
+            ));
+            assert_eq!(
+                app.target_tab(&Target::Item(Source::Cache, 3, PathBuf::from("/c/firefox"))),
+                Tab::AppCaches
+            );
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("summary-bar").is_some());
+
+        cx.simulate_keystrokes("ctrl-a");
+        view.read_with(cx, |app, _| {
+            assert_eq!(
+                app.list.selection,
+                HashSet::from([(Source::Cache, 2), (Source::Cache, 3)]),
+                "Select all on App caches leaves developer caches alone"
+            );
+        });
+        view.update(cx, |app, cx| {
+            app.toggle(Source::Cache, 1, cx);
+            app.list.tab = Tab::Caches;
+            cx.notify();
+        });
+        cx.simulate_keystrokes("ctrl-shift-a");
+        view.read_with(cx, |app, _| {
+            assert_eq!(
+                app.list.selection,
+                HashSet::from([(Source::Cache, 2), (Source::Cache, 3)]),
+                "Select none on Developer caches keeps the app caches"
             );
         });
     }

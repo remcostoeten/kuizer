@@ -990,7 +990,7 @@ fn isolated_deletion_cases() {
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let expected = if cfg!(unix) { 8 } else { 7 };
+    let expected = if cfg!(unix) { 10 } else { 9 };
     assert!(
         output.status.success() && stdout.contains(&format!("{expected} passed")),
         "{stdout}\n{}",
@@ -1121,6 +1121,208 @@ fn trash_mode_moves_the_selection_to_the_trash_inside(cx: &mut TestAppContext) {
     );
     let path = kuizer::history::default_path().unwrap();
     let runs = kuizer::history::load(&path).unwrap().runs;
+    assert_eq!(runs[0].deleted[0].mode, kuizer::delete::Mode::Trash);
+}
+
+#[gpui::test]
+#[ignore = "runs inside isolated_deletion_cases"]
+fn empties_a_fake_trash_from_the_gui_inside(cx: &mut TestAppContext) {
+    let Some(base) = isolated_base() else {
+        return;
+    };
+    cx.update(bind_keys);
+    let trash = base.join("home/.local/share/Trash");
+    let files = trash.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::create_dir_all(trash.join("info")).unwrap();
+    std::fs::write(files.join("old.txt"), vec![b'x'; 8192]).unwrap();
+    std::fs::write(
+        trash.join("info/old.txt.trashinfo"),
+        "[Trash Info]\nPath=/nowhere/old.txt\nDeletionDate=2026-01-01T00:00:00\n",
+    )
+    .unwrap();
+    let root = project(&base.join("work"));
+    let (view, cx) = open(cx, base.join("recent"));
+    view.update(cx, |app, _| app.session.options.trash = true);
+    type_text(cx, &root.display().to_string());
+    cx.simulate_keystrokes("enter");
+    wait_for_refresh(&view, cx);
+    let (id, listed) = view.read_with(cx, |app, _| {
+        let (_, candidate) = &app.report().unwrap().trash[0];
+        (candidate.id, candidate.path.clone())
+    });
+    assert!(listed.starts_with(&base), "only the fake trash is touched");
+    view.update(cx, |app, cx| {
+        app.list.tab = Tab::Trash;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("space");
+    view.read_with(cx, |app, _| {
+        assert!(app.list.selection.contains(&(Source::Trash, id)));
+    });
+
+    cx.simulate_keystrokes("enter");
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("remove-confirm").is_some());
+    assert!(cx.debug_bounds("trash-warning").is_some());
+    view.read_with(cx, |app, _| {
+        assert!(matches!(
+            &app.overlays.dialog,
+            Some(Dialog::Remove(ask)) if ask.cancel && !ask.counted()
+        ));
+        assert_eq!(app.mode(), keys::Mode::Confirm);
+        assert!(app.session.cleaning.is_none(), "Enter only asks");
+    });
+    cx.simulate_keystrokes("enter");
+    view.read_with(cx, |app, _| {
+        assert!(app.overlays.dialog.is_none(), "Enter on Cancel closes");
+        assert!(app.session.cleaning.is_none());
+    });
+    assert!(files.join("old.txt").exists());
+
+    cx.simulate_keystrokes("enter right");
+    cx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+        is_held: true,
+    });
+    view.read_with(cx, |app, _| {
+        assert!(
+            app.session.cleaning.is_none(),
+            "a held Enter empties nothing"
+        );
+        assert!(matches!(&app.overlays.dialog, Some(Dialog::Remove(_))));
+    });
+    cx.simulate_keystrokes("enter");
+    wait_until(&view, cx, "the emptying", |app| {
+        app.session.cleaning.is_none()
+            && matches!(
+                &app.overlays.toast,
+                Some(Toast {
+                    notice: Notice::Info(_),
+                    ..
+                })
+            )
+    });
+    cx.executor().advance_clock(motion::STEP);
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_dir(&files).unwrap().count(), 0);
+    assert!(files.is_dir(), "the trash folder itself stays");
+    view.read_with(cx, |app, _| {
+        let report = app.report().unwrap();
+        assert!(report.trash.is_empty(), "the row leaves the report");
+        assert!(app.list.selection.is_empty());
+        let shown = &report.history.as_ref().unwrap().history.runs;
+        assert!(
+            shown
+                .iter()
+                .any(|run| run.deleted.iter().any(|entry| entry.path == listed)),
+            "History shows the emptied trash"
+        );
+    });
+    let path = kuizer::history::default_path().unwrap();
+    let runs = kuizer::history::load(&path).unwrap().runs;
+    let entry = runs
+        .iter()
+        .flat_map(|run| &run.deleted)
+        .find(|entry| entry.path == listed)
+        .expect("the emptied trash is recorded");
+    assert_eq!(entry.mode, kuizer::delete::Mode::Permanent);
+}
+
+#[gpui::test]
+#[ignore = "runs inside isolated_deletion_cases"]
+fn large_files_need_the_typed_count_inside(cx: &mut TestAppContext) {
+    let Some(base) = isolated_base() else {
+        return;
+    };
+    cx.update(bind_keys);
+    let root = project(&base.join("work"));
+    let video = root.join("video.mkv");
+    std::fs::write(&video, vec![2u8; 120_000]).unwrap();
+    let video = std::fs::canonicalize(video).unwrap();
+    let (view, cx) = open(cx, base.join("recent"));
+    view.update(cx, |app, _| {
+        app.session.options.big = true;
+        app.config.big.min_size = kuizer::units::ByteSize(100_000);
+        app.config.big.downloads = false;
+    });
+    type_text(cx, &root.display().to_string());
+    cx.simulate_keystrokes("enter");
+    wait_for_refresh(&view, cx);
+    let id = view.read_with(cx, |app, _| {
+        let big = &app.report().unwrap().big;
+        assert_eq!(big.len(), 1);
+        assert_eq!(big[0].path, video);
+        big[0].id
+    });
+    view.update(cx, |app, cx| {
+        app.list.tab = Tab::LargeFiles;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("ctrl-a");
+    view.update(cx, |app, cx| {
+        assert!(
+            app.list.selection.is_empty(),
+            "Select all never picks large files"
+        );
+        app.select_step(cx);
+        assert!(app.list.selection.is_empty(), "not even on a second press");
+    });
+
+    cx.simulate_keystrokes("space");
+    view.read_with(cx, |app, _| {
+        assert!(app.list.selection.contains(&(Source::Big, id)));
+    });
+    cx.simulate_keystrokes("delete");
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("remove-confirm").is_some());
+    assert!(cx.debug_bounds("large-files-note").is_some());
+    view.read_with(cx, |app, _| {
+        assert!(matches!(
+            &app.overlays.dialog,
+            Some(Dialog::Remove(ask)) if ask.counted() && ask.typed.is_empty()
+        ));
+    });
+    type_text(cx, "2");
+    cx.simulate_keystrokes("j enter");
+    view.read_with(cx, |app, _| {
+        assert!(
+            app.session.cleaning.is_none(),
+            "a wrong count removes nothing"
+        );
+        assert!(matches!(
+            &app.overlays.dialog,
+            Some(Dialog::Remove(ask)) if ask.typed == "2"
+        ));
+    });
+    assert!(video.exists());
+
+    cx.simulate_keystrokes("backspace");
+    type_text(cx, "1");
+    cx.simulate_keystrokes("enter");
+    wait_until(&view, cx, "the removal", |app| {
+        app.session.cleaning.is_none()
+            && matches!(
+                &app.overlays.toast,
+                Some(Toast {
+                    notice: Notice::Info(text),
+                    ..
+                }) if text.contains("moved to the trash")
+            )
+    });
+    cx.executor().advance_clock(motion::STEP);
+    cx.run_until_parked();
+    assert!(!video.exists());
+    assert!(
+        kuizer::history::trashed_paths().is_some_and(|trashed| trashed.contains(&video)),
+        "the file is in the fake trash"
+    );
+    view.read_with(cx, |app, _| {
+        assert!(app.report().unwrap().big.is_empty());
+    });
+    let path = kuizer::history::default_path().unwrap();
+    let runs = kuizer::history::load(&path).unwrap().runs;
+    assert_eq!(runs[0].deleted[0].path, video);
     assert_eq!(runs[0].deleted[0].mode, kuizer::delete::Mode::Trash);
 }
 

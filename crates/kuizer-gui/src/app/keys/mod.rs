@@ -15,8 +15,8 @@ const START_FIRST: &str = "Start a scan first";
 const NEEDS_SCAN: &str = "Available once a scan is shown";
 const WAIT_FOR_SCAN: &str = "Available once the scan finishes";
 pub(super) const WAIT_FOR_CLEANUP: &str = "Available once the cleanup finishes";
-const SELECT_LISTS: &str =
-    "Available in Project artifacts, Developer caches, Toolchains and Docker";
+const SELECT_LISTS: &str = "Available in Project artifacts, Developer caches, Toolchains, Docker, App caches, Trash and Large files";
+const ONE_AT_A_TIME: &str = "Large files are personal files, select them one at a time";
 const LISTS_ONLY: &str = "Available in a list section";
 const NO_ROWS: &str = "This list has no rows";
 
@@ -135,6 +135,11 @@ pub(super) fn contains(field: &str, needle: &str) -> bool {
             field[start].to_ascii_lowercase() == first
                 && field[start + 1..start + needle.len()].eq_ignore_ascii_case(rest)
         })
+}
+
+/// Whether a bulk selection may pick this item. Large files never are.
+pub(super) fn bulk(key: (Source, u64)) -> bool {
+    key.0 != Source::Big
 }
 
 pub(super) fn found_path(needle: Option<&str>, path: &Path) -> bool {
@@ -256,7 +261,7 @@ impl Kuizer {
             Mode::Menu
         } else if matches!(
             self.overlays.dialog,
-            Some(Dialog::Branches { .. } | Dialog::Exclude { .. })
+            Some(Dialog::Branches { .. } | Dialog::Exclude { .. } | Dialog::Remove(_))
         ) {
             Mode::Confirm
         } else if self.overlays.settings.is_some() {
@@ -446,7 +451,7 @@ impl Kuizer {
             return;
         };
         let mut added = HashSet::new();
-        if let Some(key) = self.listed_key(listed, row)
+        if let Some(key) = self.listed_key(listed, row).filter(|key| bulk(*key))
             && self.select(key)
         {
             added.insert(key);
@@ -488,6 +493,10 @@ impl Kuizer {
     }
 
     fn dialog_key(&mut self, keystroke: &Keystroke, repeat: bool, cx: &mut Context<Self>) {
+        if matches!(self.overlays.dialog, Some(Dialog::Remove(_))) {
+            self.remove_confirm_key(keystroke, repeat, cx);
+            return;
+        }
         let action = self
             .keymap
             .lookup(Scope::Dialog, commands::stroke(keystroke));
@@ -897,12 +906,17 @@ impl Kuizer {
             Command::ExtendDown | Command::ExtendUp | Command::Visual => {
                 if !self.list.tab.selects() {
                     Some(SELECT_LISTS)
+                } else if !self.list.tab.bulk() {
+                    Some(ONE_AT_A_TIME)
                 } else if self.map_active() {
                     Some(LISTS_ONLY)
                 } else {
                     self.hold()
                         .or_else(|| cursor().is_none().then_some(NO_ROWS))
                 }
+            }
+            Command::SelectAll if self.list.tab.selects() && !self.list.tab.bulk() => {
+                Some(ONE_AT_A_TIME)
             }
             Command::SelectAll | Command::SelectNone | Command::Toggle => {
                 if self.list.tab.selects() {
@@ -1238,7 +1252,7 @@ impl Kuizer {
         if self.report().is_none() {
             return false;
         }
-        let tab = target.tab();
+        let tab = self.target_tab(target);
         let hint = self.row_hint(tab);
         match target {
             Target::Item(Source::Artifact, id, _) => self.artifact_row(*id, hint).is_some(),
@@ -1370,7 +1384,7 @@ impl Kuizer {
 
     /// Selects every row from the cursor row to this one, as a Shift+click does.
     pub(super) fn select_to(&mut self, target: &Target) {
-        let listed = self.listing(target.tab());
+        let listed = self.listing(self.target_tab(target));
         let listed = listed.as_deref();
         let rows = (
             self.cursor_target()
@@ -1381,7 +1395,7 @@ impl Kuizer {
             return;
         };
         for row in from.min(to)..=from.max(to) {
-            if let Some(key) = self.listed_key(listed, row) {
+            if let Some(key) = self.listed_key(listed, row).filter(|key| bulk(*key)) {
                 self.select(key);
             }
         }
@@ -1478,7 +1492,7 @@ impl Kuizer {
         self.place_cursor(listed, current, next);
         let spans = |end: usize, index: usize| anchor.min(end) <= index && index <= anchor.max(end);
         for index in current.min(next)..=current.max(next) {
-            let Some(key) = self.listed_key(listed, index) else {
+            let Some(key) = self.listed_key(listed, index).filter(|key| bulk(*key)) else {
                 continue;
             };
             if spans(next, index) {
@@ -1574,6 +1588,27 @@ impl Kuizer {
                 .filter_map(|&(at, _)| report.docker.get(at))
                 .map(|(_, candidate)| item(Source::Docker, candidate))
                 .collect(),
+            Tab::AppCaches => self
+                .listed(Tab::AppCaches)
+                .slots
+                .iter()
+                .filter_map(|&(at, _)| report.caches.get(at))
+                .map(|(_, candidate)| item(Source::Cache, candidate))
+                .collect(),
+            Tab::Trash => self
+                .listed(Tab::Trash)
+                .slots
+                .iter()
+                .filter_map(|&(at, _)| report.trash.get(at))
+                .map(|(_, candidate)| item(Source::Trash, candidate))
+                .collect(),
+            Tab::LargeFiles => self
+                .listed(Tab::LargeFiles)
+                .slots
+                .iter()
+                .filter_map(|&(at, _)| report.big.get(at))
+                .map(|candidate| item(Source::Big, candidate))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -1594,7 +1629,8 @@ impl Kuizer {
     }
 
     pub(super) fn select_step(&mut self, cx: &mut Context<Self>) {
-        let items = self.list_items();
+        let mut items = self.list_items();
+        items.retain(|(key, _)| bulk(*key));
         let asked = self.list.asked.take().is_some_and(|asked| {
             self.asked_holds(&asked) && items.iter().map(|(key, _)| key).eq(&asked.keys)
         });

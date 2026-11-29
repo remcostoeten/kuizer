@@ -84,18 +84,39 @@ impl Kuizer {
     }
 
     /// Starts deleting the specified `(Source, id)` items unless something stands in the way.
+    /// Emptying the trash and moving large files away wait for the inline confirmation first.
     pub(super) fn delete_keys(&mut self, keys: &[(Source, u64)], cx: &mut Context<Self>) {
-        let Some(report) = self.report() else {
+        if !self.removable(keys) {
             return;
-        };
+        }
+        if keys.iter().any(|(source, _)| confirm::asks(*source)) {
+            self.ask_remove(keys, cx);
+        } else {
+            self.clean_keys(keys, cx);
+        }
+    }
+
+    /// Whether these items can be removed right now: they are in the report and nothing runs
+    /// that their removal would have to wait for.
+    pub(super) fn removable(&self, keys: &[(Source, u64)]) -> bool {
         let items: Vec<(Source, &Candidate)> =
             keys.iter().filter_map(|&key| self.item(key)).collect();
         let locked = self
             .locked(items.iter().map(|(source, _)| *source))
             .is_some();
-        if items.is_empty() || self.busy() || locked || self.saving_protected_paths() {
+        !items.is_empty() && !self.busy() && !locked && !self.saving_protected_paths()
+    }
+
+    /// Removes the items through the shared executor, one batch per source with its own guard.
+    pub(super) fn clean_keys(&mut self, keys: &[(Source, u64)], cx: &mut Context<Self>) {
+        if !self.removable(keys) {
             return;
         }
+        let Some(report) = self.report() else {
+            return;
+        };
+        let items: Vec<(Source, &Candidate)> =
+            keys.iter().filter_map(|&key| self.item(key)).collect();
         let mut paths: HashMap<Source, HashSet<PathBuf>> = HashMap::new();
         for (source, candidate) in &items {
             paths
@@ -108,13 +129,16 @@ impl Kuizer {
         let mut caches = Vec::new();
         let mut toolchains = Vec::new();
         let mut docker = Vec::new();
+        let mut trash = Vec::new();
+        let mut big = Vec::new();
         for (source, candidate) in items {
             match source {
                 Source::Artifact => artifacts.push(candidate.clone()),
                 Source::Cache => caches.push(candidate.clone()),
                 Source::Toolchain => toolchains.push(candidate.clone()),
                 Source::Docker => docker.push(candidate.clone()),
-                Source::Trash | Source::Big => {}
+                Source::Trash => trash.push(candidate.clone()),
+                Source::Big => big.push(candidate.clone()),
             }
         }
         let mut batches = Vec::new();
@@ -144,6 +168,30 @@ impl Kuizer {
                 source: Source::Docker,
                 roots: Vec::new(),
                 candidates: docker,
+            });
+        }
+        if !trash.is_empty() {
+            let mut roots: Vec<PathBuf> = report
+                .trash
+                .iter()
+                .filter(|(_, listed)| trash.iter().any(|picked| picked.id == listed.id))
+                .flat_map(|(folder, _)| kuizer::trashcan::roots(folder))
+                .collect();
+            roots.sort();
+            roots.dedup();
+            batches.push(Batch {
+                source: Source::Trash,
+                roots,
+                candidates: trash,
+            });
+        }
+        if !big.is_empty() {
+            let mut roots = report.roots.clone();
+            roots.extend(kuizer::big::downloads_dir().filter(|dir| dir.is_dir()));
+            batches.push(Batch {
+                source: Source::Big,
+                roots,
+                candidates: big,
             });
         }
         let history = report
@@ -435,7 +483,7 @@ impl Kuizer {
             .border_1()
             .border_color(theme::border_strong());
         let body = match dialog {
-            Dialog::Branches { .. } | Dialog::Exclude { .. } => return None,
+            Dialog::Branches { .. } | Dialog::Exclude { .. } | Dialog::Remove(_) => return None,
             Dialog::Finished(finished) => panel
                 .child(
                     div()
@@ -529,7 +577,7 @@ impl Kuizer {
                 plural(
                     lasting,
                     if mode == DeleteMode::Trash {
-                        "toolchain or Docker item"
+                        "toolchain, Docker or trash item"
                     } else {
                         "item"
                     }
@@ -733,6 +781,8 @@ fn selection_details(
             .row("Caches", line(stats.source(Source::Cache).all))
             .row("Toolchains", line(stats.source(Source::Toolchain).all))
             .row("Docker", line(stats.source(Source::Docker).all))
+            .row("Trash", line(stats.source(Source::Trash).all))
+            .row("Large files", line(stats.source(Source::Big).all))
             .build()(window, cx)
     }
 }

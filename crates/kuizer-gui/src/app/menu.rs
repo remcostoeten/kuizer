@@ -36,36 +36,45 @@ impl Kuizer {
             Target::Item(source, id, _) => {
                 let selected = self.list.selection.contains(&(*source, *id));
                 let external = *source == Source::Docker;
-                let remove = MenuItem::new(
-                    Choice::Trash,
-                    if source.trashed(self.config.delete.mode) {
-                        "Move to trash"
-                    } else {
-                        "Delete"
-                    },
-                )
-                .tip("Remove only this item, right away");
+                let trash = *source == Source::Trash;
+                let label = if trash {
+                    "Empty the trash"
+                } else if source.trashed(self.config.delete.mode) {
+                    "Move to trash"
+                } else {
+                    "Delete"
+                };
+                let remove = MenuItem::new(Choice::Trash, label).tip(if confirm::asks(*source) {
+                    "Remove only this item, after a confirmation"
+                } else {
+                    "Remove only this item, right away"
+                });
+                let reveal = if trash {
+                    reveal.tip("Open the trash folder")
+                } else {
+                    reveal.unless(external.then_some(NOT_ON_DISK))
+                };
+                let exclude = if trash {
+                    exclude.unless(Some(
+                        "The trash is measured on its own, not in the scanned folders",
+                    ))
+                } else {
+                    exclude.unless(external.then_some(NOT_ON_DISK))
+                };
                 vec![
-                    reveal.unless(external.then_some(NOT_ON_DISK)),
+                    reveal,
                     copy,
                     MenuItem::new(Choice::Toggle, if selected { "Deselect" } else { "Select" })
                         .divided()
                         .unless(self.restoring().then_some(WAIT_FOR_RESTORE)),
                     remove.unless(self.locked([*source].into_iter())),
-                    exclude.unless(external.then_some(NOT_ON_DISK)),
+                    exclude,
                 ]
             }
             Target::Duplicate(_) | Target::Issue(_) => vec![reveal, copy, exclude],
             Target::Row(Tab::System, _) => vec![
                 reveal.unless(Some(TOOL_MANAGED)),
                 copy.unless(Some(TOOL_MANAGED)),
-            ],
-            Target::Row(Tab::Trash, _) => vec![
-                reveal.tip("Open the trash folder"),
-                copy,
-                exclude.unless(Some(
-                    "The trash is measured on its own, not in the scanned folders",
-                )),
             ],
             Target::Row(..) => vec![reveal, copy, exclude],
             Target::Repo(root) => {
@@ -131,7 +140,9 @@ impl Kuizer {
         } else {
             None
         };
-        self.list.cursors.insert(target.tab(), target.clone());
+        self.list
+            .cursors
+            .insert(self.target_tab(&target), target.clone());
         self.overlays.menu = Some(Menu {
             target,
             position,
@@ -592,7 +603,7 @@ impl Kuizer {
             Target::Item(source, id, path) => Some(self.look(*source, *id, path)),
             _ => None,
         };
-        let tab = target.tab();
+        let tab = self.target_tab(&target);
         let marked = cursor == Some(&target);
         let bounds = marked.then(|| Rc::clone(&self.list.cursor_bounds));
         let clicked = target.clone();

@@ -437,6 +437,7 @@ impl ReportStats {
             + self.app_caches.all.bytes
             + self.toolchains.all.bytes
             + self.docker.all.bytes
+            + self.trash.all.bytes
     }
 
     pub fn charts(&self, report: &Report) -> &Charts {

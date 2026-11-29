@@ -436,6 +436,7 @@ impl Kuizer {
             (Tab::AppCaches, stats.app_caches.all.bytes),
             (Tab::Docker, stats.docker.all.bytes),
             (Tab::Toolchains, stats.toolchains.all.bytes),
+            (Tab::Trash, stats.trash.all.bytes),
         ];
         let split = div()
             .flex()

@@ -53,17 +53,25 @@ impl Tab {
         Self::ALL[(index + Self::ALL.len() - 1) % Self::ALL.len()]
     }
 
-    /// Whether rows in this section can be selected for removal.
+    /// Whether rows in this section can be selected for removal. System caches stay
+    /// read-only: their package tools clean them from a terminal.
     pub fn selects(self) -> bool {
+        self.grades() || matches!(self, Self::Trash | Self::LargeFiles)
+    }
+
+    /// Whether rows in this section carry a mixed safety grade, so the safety segments and
+    /// Select safe apply to it. The trash is always safe and large files always need review.
+    pub fn grades(self) -> bool {
         matches!(
             self,
-            Self::Artifacts | Self::Caches | Self::Toolchains | Self::Docker
+            Self::Artifacts | Self::Caches | Self::Toolchains | Self::Docker | Self::AppCaches
         )
     }
 
-    /// Whether rows in this section carry a safety grade, so the safety segments apply to it.
-    pub fn grades(self) -> bool {
-        self.selects()
+    /// Whether Select all and range selections may pick rows of this section. Large files are
+    /// personal files and are only ever selected one at a time.
+    pub fn bulk(self) -> bool {
+        self.selects() && self != Self::LargeFiles
     }
 
     /// What one row of this section is called, singular and plural.
