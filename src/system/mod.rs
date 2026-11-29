@@ -1,4 +1,5 @@
 mod list;
+mod remove;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -9,8 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::config::ConfigError;
 use crate::detect::{Category, Kind, RuleInfo, Safety};
 use crate::scan::{Candidate, Usage};
+use crate::units::ByteSize;
 
 pub use list::{Listing, Tools, for_user, list};
+pub use remove::{Plan, Session, command_line, plan, preview_command, remove, remove_with};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -138,11 +141,24 @@ pub fn entries(items: Vec<Item>) -> Vec<(Item, Candidate)> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Escalate {
+    #[default]
+    Auto,
+    Sudo,
+    Pkexec,
+    None,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SystemConfig {
     pub managers: Vec<Manager>,
     pub timeout_secs: u64,
+    pub escalate: Escalate,
+    pub journal_keep: ByteSize,
+    pub pacman_keep: u32,
 }
 
 impl Default for SystemConfig {
@@ -150,6 +166,9 @@ impl Default for SystemConfig {
         Self {
             managers: Manager::ALL.to_vec(),
             timeout_secs: 10,
+            escalate: Escalate::Auto,
+            journal_keep: ByteSize(500_000_000),
+            pacman_keep: 2,
         }
     }
 }
@@ -164,6 +183,18 @@ impl SystemConfig {
             return Err(ConfigError::Invalid {
                 key: "system.timeout_secs".to_owned(),
                 message: "must be at least 1".to_owned(),
+            });
+        }
+        if self.pacman_keep == 0 {
+            return Err(ConfigError::Invalid {
+                key: "system.pacman_keep".to_owned(),
+                message: "must be at least 1".to_owned(),
+            });
+        }
+        if self.journal_keep.0 == 0 {
+            return Err(ConfigError::Invalid {
+                key: "system.journal_keep".to_owned(),
+                message: "must be greater than 0".to_owned(),
             });
         }
         Ok(())

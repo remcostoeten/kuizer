@@ -368,6 +368,20 @@ fn settle(
         ));
         config.system.timeout_secs = crate::system::SystemConfig::default().timeout_secs;
     }
+    if config.system.pacman_keep == 0 {
+        warnings.push(ConfigWarning::new(
+            "system.pacman_keep",
+            "must be at least 1, using 2",
+        ));
+        config.system.pacman_keep = crate::system::SystemConfig::default().pacman_keep;
+    }
+    if config.system.journal_keep.0 == 0 {
+        warnings.push(ConfigWarning::new(
+            "system.journal_keep",
+            "must be greater than 0, using 500MB",
+        ));
+        config.system.journal_keep = crate::system::SystemConfig::default().journal_keep;
+    }
     if config.big.min_size.0 == 0 {
         warnings.push(ConfigWarning::new(
             "big.min_size",
@@ -575,6 +589,26 @@ mod tests {
                 "scan.exclude",
                 "scan.min_size",
                 "toolchains.tools[1]",
+            ]
+        );
+    }
+
+    #[test]
+    fn bad_system_cleanup_settings_fall_back() {
+        let text = "[system]\nescalate = \"root\"\npacman_keep = 0\njournal_keep = 0\n";
+        assert!(Config::parse(text, Path::new("test.toml")).is_err());
+        let (config, warnings) = Config::parse_lenient(text);
+        let defaults = crate::system::SystemConfig::default();
+        assert_eq!(config.system, defaults);
+        let mut keys = keys(&warnings);
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "delete",
+                "system.escalate",
+                "system.journal_keep",
+                "system.pacman_keep"
             ]
         );
     }

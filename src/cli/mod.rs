@@ -643,8 +643,41 @@ pub struct TrashArgs {
 #[derive(Debug, Args, Default)]
 #[command(subcommand_precedence_over_arg = true)]
 pub struct SystemArgs {
+    #[arg(long, hide = true, help = "Same as the clean subcommand")]
+    pub clean: bool,
+    #[command(flatten)]
+    pub removal: HiddenRemovalArgs,
     #[command(subcommand)]
-    pub command: Option<NestedCommand>,
+    pub command: Option<SystemAction>,
+}
+
+impl SystemArgs {
+    /// @name SystemArgs::plan
+    /// @description Combines the `clean` subcommand, the hidden `--clean` alias and flags given
+    /// before the subcommand. Only `clean`, `--clean` or `--dry-run` leave the plain listing.
+    ///
+    /// @example
+    /// let plan = args.plan();
+    pub fn plan(&self) -> RemovalPlan {
+        let nested = match &self.command {
+            Some(SystemAction::Clean(removal)) => Some(removal),
+            _ => None,
+        };
+        removal_plan(self.clean, &self.removal, nested)
+    }
+
+    pub fn wants_help(&self) -> bool {
+        self.command == Some(SystemAction::Help)
+    }
+}
+
+#[derive(Debug, Subcommand, Clone, PartialEq, Eq)]
+#[command(disable_help_subcommand = true)]
+pub enum SystemAction {
+    #[command(about = ABOUT_SYSTEM_CLEAN)]
+    Clean(RemovalArgs),
+    #[command(hide = true)]
+    Help,
 }
 
 #[derive(Debug, Args, Default)]
@@ -1064,10 +1097,12 @@ mod tests {
             &["kuizer", "cache", "--select", "npm", "-y"][..],
             &["kuizer", "docker", "--yes"][..],
             &["kuizer", "toolchain", "/tmp/a", "-y"][..],
+            &["kuizer", "system", "--select", "all", "-y"][..],
         ] {
             let plan = match Cli::try_parse_from(argv).expect("parses").command {
                 Some(Command::Cache(args)) => args.plan(),
                 Some(Command::Docker(args)) => args.plan(),
+                Some(Command::System(args)) => args.plan(),
                 Some(Command::Toolchain(args)) => args.plan(),
                 _ => panic!("expected a source command"),
             };

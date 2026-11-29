@@ -95,7 +95,7 @@ pub fn list(config: &SystemConfig, tools: &Tools) -> Listing {
     listing
 }
 
-fn find_program(tools: &Tools, name: &str) -> Option<PathBuf> {
+pub(super) fn find_program(tools: &Tools, name: &str) -> Option<PathBuf> {
     for dir in &tools.path {
         let candidate = dir.join(name);
         if is_executable(&candidate) {
@@ -105,7 +105,7 @@ fn find_program(tools: &Tools, name: &str) -> Option<PathBuf> {
     None
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(super) fn is_executable(path: &Path) -> bool {
     let Ok(metadata) = fs::metadata(path) else {
         return false;
     };

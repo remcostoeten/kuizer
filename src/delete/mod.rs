@@ -14,7 +14,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 pub use confirm::{Confirmation, Risk};
-pub use executor::{Batch, Executor, Job, Report};
+pub use executor::{Batch, Executor, Job, Remover, Report};
 pub use guard::{Guard, Refusal};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

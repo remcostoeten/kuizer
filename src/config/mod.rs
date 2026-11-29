@@ -810,6 +810,7 @@ mod tests {
         assert!(!config.git.aggressive);
         assert!(config.appearance.motion);
         assert!(!config.duplicates.enabled);
+        assert_eq!(config.system, crate::system::SystemConfig::default());
     }
 
     #[test]

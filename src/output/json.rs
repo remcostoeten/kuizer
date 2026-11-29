@@ -70,6 +70,7 @@ pub(crate) enum Source {
     Docker,
     Trash,
     Big,
+    System,
 }
 
 impl Source {
@@ -81,6 +82,7 @@ impl Source {
             Self::Docker => "docker",
             Self::Trash => "trash",
             Self::Big => "big",
+            Self::System => "system",
         }
     }
 
@@ -91,6 +93,7 @@ impl Source {
             "docker" => Self::Docker,
             "trash" => Self::Trash,
             "big" => Self::Big,
+            "system" => Self::System,
             _ => Self::Projects,
         }
     }

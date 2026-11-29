@@ -50,7 +50,7 @@
       ],
       "properties": {
         "id": {"$ref": "#/$defs/count", "description": "Numeric identifier within this report."},
-        "source": {"enum": ["projects", "cache", "toolchain", "docker", "trash", "big"]},
+        "source": {"enum": ["projects", "cache", "toolchain", "docker", "trash", "big", "system"]},
         "path": {"type": "string", "description": "Filesystem path or an engine object locator."},
         "kind": {"enum": ["dir", "file", "symlink", "external"]},
         "rule": {"type": "string"},
@@ -355,7 +355,7 @@
       "required": ["schema_version", "command", "mode", "roots", "items", "issues", "summary"],
       "properties": {
         "schema_version": {"$ref": "#/$defs/version"},
-        "command": {"enum": ["clean", "cache", "toolchain", "docker", "trash", "big"]},
+        "command": {"enum": ["clean", "cache", "toolchain", "docker", "trash", "big", "system"]},
         "mode": {"enum": ["trash", "permanent", "dry-run"]},
         "roots": {"$ref": "#/$defs/paths"},
         "items": {"type": "array", "items": {"$ref": "#/$defs/removalItem"}},

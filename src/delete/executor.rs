@@ -13,6 +13,9 @@ use crate::source::Source;
 
 const CANCELLED: &str = "cancelled";
 
+/// Removes one item in place of its source's own remover.
+pub type Remover = Arc<dyn Fn(&Guard, &Candidate, Mode) -> Result<(), DeleteError> + Send + Sync>;
+
 /// Items of one source, checked against the same guard roots.
 #[derive(Debug, Clone)]
 pub struct Batch {
@@ -61,6 +64,7 @@ pub struct Executor {
     protected: Vec<PathBuf>,
     cross_device: bool,
     engines: Vec<String>,
+    remover: Option<Remover>,
     log: Log,
     recorders: Mutex<Vec<(Mode, Recorder)>>,
     lanes: Lanes,
@@ -83,6 +87,7 @@ impl Executor {
             protected: delete.protected.clone(),
             cross_device: delete.cross_device,
             engines: Vec::new(),
+            remover: None,
             log: Log::User,
             recorders: Mutex::new(Vec::new()),
             lanes: Lanes::default(),
@@ -108,6 +113,17 @@ impl Executor {
     /// let executor = Executor::new(&[], &config.delete).with_engines(&config.docker.engines);
     pub fn with_engines(mut self, engines: &[String]) -> Self {
         self.engines = engines.to_vec();
+        self
+    }
+
+    /// @name Executor::with_remover
+    /// @description Removes every item through `remover` instead of its source's remover, for
+    /// a source that brings its own tool, such as system package caches.
+    ///
+    /// @example
+    /// let executor = Executor::new(&[], &config.delete).with_remover(Arc::new(clean_one));
+    pub fn with_remover(mut self, remover: Remover) -> Self {
+        self.remover = Some(remover);
         self
     }
 
@@ -227,6 +243,9 @@ impl Executor {
         candidate: &Candidate,
         mode: Mode,
     ) -> Result<(), DeleteError> {
+        if let Some(remover) = &self.remover {
+            return remover(guard, candidate, mode);
+        }
         match source {
             Source::Artifact | Source::Cache => {
                 super::delete(guard, &Target::from(candidate), mode)

@@ -21,7 +21,10 @@ pub(super) const ABOUT_CACHE: &str = "List and remove global tool caches";
 pub(super) const ABOUT_TRASH: &str = "Show and empty the trash";
 pub(super) const ABOUT_TOOLCHAIN: &str = "List and remove installed toolchain versions";
 pub(super) const ABOUT_DOCKER: &str = "List and remove unused Docker and Podman objects";
-pub(super) const ABOUT_SYSTEM: &str = "List system package caches, journals and unused runtimes";
+pub(super) const ABOUT_SYSTEM: &str =
+    "List and clean system package caches, journals and unused runtimes";
+pub(super) const ABOUT_SYSTEM_CLEAN: &str =
+    "Run the selected tools' cleanup after a preview, always for good";
 pub(super) const ABOUT_CACHE_CLEAN: &str = "Remove the selected caches after a preview";
 pub(super) const ABOUT_TOOLCHAIN_CLEAN: &str =
     "Remove the selected versions after a preview, always permanently";
@@ -497,14 +500,27 @@ pub(super) fn trash_help() -> String {
 }
 
 pub(super) fn system_help() -> String {
-    examples(&[
-        (
-            "kuizer system",
-            "",
-            "List package caches, journals and unused runtimes",
-        ),
-        ("kuizer system", "--json", "The same as JSON"),
-    ])
+    format!(
+        "Cleaning never deletes files itself: it runs each tool's own command (paccache or pacman -Sc, apt-get clean, dnf clean packages, zypper clean, flatpak uninstall --unused, snap remove --revision, brew cleanup, journalctl --vacuum-size). Commands that need root ask for administrator rights per command, with sudo in a terminal or pkexec in a graphical session (system.escalate), and run only from /usr/bin, /usr/sbin, /bin and /sbin. When neither works, kuizer prints the command to run yourself. Snap revisions and the journal are marked review.\n\n{}",
+        examples(&[
+            (
+                "kuizer system",
+                "",
+                "List package caches, journals and unused runtimes",
+            ),
+            ("kuizer system", "--json", "The same as JSON"),
+            (
+                "kuizer system clean",
+                "--dry-run",
+                "Show which cleanups would run",
+            ),
+            (
+                "kuizer system clean",
+                "",
+                "Run them, asking for administrator rights where needed",
+            ),
+        ])
+    )
 }
 
 pub(super) fn big_help() -> String {

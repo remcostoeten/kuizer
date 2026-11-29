@@ -1,7 +1,7 @@
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ pub(crate) const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const MUTATION_TIMEOUT: Duration = Duration::from_secs(300);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(2);
 const SPAWN_RETRY_DELAY: Duration = Duration::from_millis(20);
+const ATTACHED_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// @name run
 /// @description Runs a noninteractive command, captures both output streams and kills the
@@ -36,6 +37,41 @@ pub(crate) fn run(command: &mut Command, timeout: Duration) -> io::Result<Output
         let _ = child.wait();
     }
     result
+}
+
+/// @name run_attached
+/// @description Runs `argv` without a shell, sharing this process's terminal for input and
+/// output so a wrapper like `sudo` can ask for a password, and kills it if it does not finish in
+/// time. The child stays in the foreground process group so it may read the terminal.
+///
+/// @example
+/// let status = run_attached(&["/usr/bin/sudo".into(), "--".into(), "/usr/bin/apt-get".into(), "clean".into()], timeout)?;
+pub(crate) fn run_attached(argv: &[String], timeout: Duration) -> io::Result<ExitStatus> {
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty command line"))?;
+    let start = Instant::now();
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+    let mut child = spawn(&mut command, start, timeout)?;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        match remaining(start, timeout) {
+            Ok(left) => thread::sleep(left.min(ATTACHED_POLL_INTERVAL)),
+            Err(error) => {
+                if child.kill().is_ok() {
+                    let _ = child.wait();
+                }
+                return Err(error);
+            }
+        }
+    }
 }
 
 /// @name git

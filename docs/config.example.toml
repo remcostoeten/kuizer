@@ -127,11 +127,21 @@ platforms = []
 processes = []
 note = "Example custom catalog entry."
 
-# System package caches and logs. They are listed read-only; kuizer never cleans them.
+# System package caches and logs. `kuizer system clean` runs each tool's own cleanup command
+# after a preview; kuizer never deletes these files itself.
 [system]
 managers = ["pacman", "apt", "dnf", "zypper", "flatpak", "snap", "homebrew", "journal"]
 # Per-command timeout for snap, brew and journalctl, at least 1.
 timeout_secs = 10
+# How to get administrator rights for cleanups that need root: "auto" uses sudo in a terminal
+# and pkexec in a graphical session, "sudo" or "pkexec" use only that one, "none" never asks
+# and prints the command to run yourself. The GUI only ever uses pkexec.
+escalate = "auto"
+# Journal size to keep when vacuuming the systemd journal, greater than 0.
+journal_keep = "500MB"
+# Versions of each package paccache keeps in the pacman cache, at least 1. Without paccache
+# (pacman-contrib), `pacman -Sc` keeps only installed versions.
+pacman_keep = 2
 
 # Large files, and old files and folders directly inside Downloads. They are all `review`:
 # `kuizer big --clean` removes only what --select names, asks for the item count to be typed

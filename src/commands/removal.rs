@@ -7,7 +7,7 @@ use super::interrupt::Interrupt;
 use super::sort_candidates;
 use crate::cli::{Format, RemovalArgs, Selection, SortKey};
 use crate::config::{Config, DeleteConfig};
-use crate::delete::{Batch, Confirmation, Executor, Mode, Removal, Risk, Status, confirm};
+use crate::delete::{Batch, Confirmation, Executor, Mode, Removal, Remover, Risk, Status, confirm};
 use crate::detect::Safety;
 use crate::output;
 use crate::scan::{Candidate, Issue};
@@ -160,6 +160,21 @@ pub fn run(
     candidates: Vec<Candidate>,
     issues: &[Issue],
 ) -> Result<(), AppError> {
+    run_with(request, candidates, issues, None)
+}
+
+/// @name run_with
+/// @description Runs `run`, removing each item through `remover` instead of the request
+/// source's own remover when one is given.
+///
+/// @example
+/// removal::run_with(&request, selected, &issues, Some(remover))?;
+pub fn run_with(
+    request: &Request,
+    candidates: Vec<Candidate>,
+    issues: &[Issue],
+    remover: Option<Remover>,
+) -> Result<(), AppError> {
     let mode = request.mode;
     let text = request.format == Format::Text;
     if text {
@@ -198,9 +213,12 @@ pub fn run(
         return print_untouched(request, mode, candidates, issues);
     }
 
-    let executor = Executor::new(request.roots, request.delete)
+    let mut executor = Executor::new(request.roots, request.delete)
         .with_engines(request.engines)
         .with_policy(request.policy.map(str::to_owned));
+    if let Some(remover) = remover {
+        executor = executor.with_remover(remover);
+    }
     let interrupt = Interrupt::catch();
     let batch = Batch {
         source: request.source,
