@@ -31,8 +31,12 @@ It ships as a terminal tool with an interactive list, and as a desktop app built
 
 - **Each artifact is checked against its project.** A `dist` folder counts only next to a `package.json`, and a `target` folder only next to a `Cargo.toml` with Cargo's cache tag inside. Every result is marked `safe` or `review`.
 - **Every item is checked again right before removal.** kuizer confirms the item is the directory it scanned, not a symlink or mount point, inside a scanned root, and not your home or a system directory.
-- **Profiles and secrets are never entered.** Chrome, Brave, Firefox, Edge and Electron apps such as Discord, Slack and VS Code, plus `~/.ssh`, `~/.gnupg`, the keyrings and global tool installs are skipped. Anything else in a hidden home folder is `review`, never `safe`.
+- **Profiles and secrets are never scanned.** The scan skips Chrome, Brave, Firefox, Edge and Electron apps such as Discord, Slack and VS Code, plus `~/.ssh`, `~/.gnupg`, the keyrings and global tool installs. `kuizer cache` reaches only named disk cache folders inside a browser or app profile, such as `GPUCache`. Project artifacts elsewhere in a hidden home folder are `review`, never `safe`.
 - **Beyond project folders** it lists global caches (npm, pnpm, yarn, bun, cargo, pip, uv, Go, Gradle, Maven, Playwright and more), installed toolchain versions (rustup, nvm, fnm, volta, pyenv, uv, SDKMAN, Go), Docker and Podman leftovers, git repositories that `git gc` would shrink, and duplicate files by size and BLAKE3 hash.
+- **App, browser and system caches.** `kuizer cache` lists them next to the tool caches, and `--group developer`, `apps`, `browsers` or `system` narrows the list. A cache whose app is running is `review`.
+- **Trash.** `kuizer trash` shows the size of your trash, and `kuizer trash --clean` empties it for good.
+- **System package caches, read-only.** `kuizer system` lists the pacman, APT, DNF and Zypper caches, disabled snap revisions, unused Flatpak runtimes, Homebrew cleanup and the systemd journal. It removes nothing.
+- **Large files and old downloads.** `kuizer big` lists files of 500 MB and more in your home folder, and downloads of 10 MB and more that are older than 90 days. All are `review`. `--clean` with `--select` moves them to the trash after you type the item count, and refuses a file whose size or modification time changed.
 - **Idle projects only, if you want.** `--idle 60d` keeps the dependencies of what you work on today; a project's activity is its newest source file or last commit, so a stray `npm install` does not count.
 - **Every deletion is logged.** `kuizer history` lists past runs with ids like `s4`. In trash mode, `kuizer restore s4` puts a run back from the trash without overwriting anything.
 - **Reports stay on your machine.** `kuizer scan --report` writes one HTML file with a zoomable treemap, and `kuizer dashboard` one page with charts and drill-downs. Neither loads anything from the network.
@@ -53,7 +57,13 @@ kuizer clean ~/projects --select all       # remove safe and review items, after
 kuizer clean --policy stale-deps --dry-run # preview a named policy from config.toml
 kuizer policy list                         # list configured cleanup policies
 kuizer policy show stale-deps              # show effective filters and selection of a policy
+kuizer cache --group apps --group browsers # list app and browser caches
 kuizer cache clean --select npm            # remove the npm cache
+kuizer trash                               # show what the trash holds
+kuizer trash --clean                       # empty the trash for good, after a confirmation
+kuizer system                              # list package caches and the journal, read-only
+kuizer big                                 # list large files and old downloads
+kuizer big --clean --select old-download   # move old downloads to the trash, after typing the count
 kuizer toolchain clean ~/projects          # remove toolchain versions no project pins
 kuizer docker clean                        # remove dangling images, stopped containers and build cache
 kuizer git ~/apps --gc --branches          # pack loose objects, delete merged branches
@@ -62,7 +72,7 @@ kuizer duplicates ~/Downloads --verify     # duplicate files, compared byte by b
 kuizer --json scan ~/projects              # every command prints JSON with --json
 ```
 
-Deletion is permanent by default: nothing goes to the trash. Set `delete.mode = "trash"` in the config, or turn on "Move to the trash" in the desktop app settings, to move project artifacts and caches to the trash instead. Every command shows what it will remove and asks first. With `delete.confirm = false` the CLI only asks for `review` items and projects with uncommitted changes. A tool downloads a toolchain version again when needed, and a merged branch's commits stay in the default branch.
+Deletion is permanent by default. Set `delete.mode = "trash"` in the config, or turn on "Move to the trash" in the desktop app settings, to move project artifacts and caches to the trash instead. `kuizer big --clean` always moves to the trash, and `kuizer trash --clean` is always permanent. Every command shows what it will remove and asks first. With `delete.confirm = false` the CLI only asks for `review` items and projects with uncommitted changes. A tool downloads a toolchain version again when needed, and a merged branch's commits stay in the default branch.
 
 ### Policies and scheduled cleanups
 
@@ -104,7 +114,7 @@ The sidebar lists the sections: Overview, Project artifacts, Global caches, Tool
   <img src="docs/gui/artifacts.png" width="100%" alt="The project artifacts list with several rows selected and the inline confirmation showing the item count and total size before they are deleted" />
 </p>
 
-In a list, `j`/`k` or the arrow keys move the cursor, Space selects a row, Shift-click selects a range, and `/` filters by path or name. Enter, Delete or `d` deletes the selection for good after an inline confirmation that shows the item count, total size and how many items are marked `review`. Right-click a row, or press the Menu key or Shift+F10, to reveal it in the file manager, copy its path, delete only that item, or exclude it from every later scan.
+In a list, `j`/`k` or the arrow keys move the cursor, Space selects a row, Shift-click selects a range, and `/` filters by path or name. While anything is selected, a bar above the status bar shows the item count, total size, how many items are marked `review` and whether they are deleted for good or moved to the trash. Enter, Delete or `d` deletes the selection at once, without a confirmation step; a held key never deletes. Right-click a row, or press the Menu key or Shift+F10, to reveal it in the file manager, copy its path, delete only that item, or exclude it from every later scan.
 
 Ctrl+K (Cmd+K on macOS) opens a command palette with every action, section and recent folder, and `?` lists all shortcuts. Settings sit in the sidebar footer and behind Ctrl+, (Cmd+,): a dark or light theme, motion on or off, how the sidebar opens and whether the section keys show. They write to the same config file the CLI reads. Ctrl+B collapses the sidebar to a strip of icons. Tab and Shift+Tab move a focus ring through every button, toggle and sidebar item, Enter or Space presses it and Esc goes back to the list.
 

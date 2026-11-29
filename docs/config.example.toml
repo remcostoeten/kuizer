@@ -48,10 +48,10 @@ verify = false
 include_hidden = false
 
 # mode = "permanent" deletes for good. mode = "trash" moves project artifacts and caches to
-# the trash, where `kuizer restore` can bring them back; toolchains, Docker objects and git
-# branches are always removed for good, and large files and old downloads always go to the
-# trash, whatever the mode. With confirm = false the TUI deletes safe items straight away;
-# review items and projects with uncommitted changes still ask.
+# the trash, where `kuizer restore` can bring them back; toolchains, Docker objects, git
+# branches and emptying the trash are always permanent, and large files and old downloads
+# always go to the trash, whatever the mode. With confirm = false the CLI and TUI delete safe
+# items straight away; review items and projects with uncommitted changes still ask.
 [delete]
 mode = "permanent"
 confirm = true
@@ -103,9 +103,17 @@ recent_hours = 24
 
 # Locations outside your projects that kuizer knows: app, browser and system caches and logs.
 [catalog]
+# Names of catalog entries to leave out.
 disabled = []
+# List unclaimed folders in the user cache directory as `other:<folder>`, marked review.
 unknown_caches = true
 
+# Your own entry. name, app, group, base and path are required. group is developer, apps,
+# browsers or system; category is cache, logs or temp; kind is dir or file; safety is safe or
+# review. base is home, cache, config, data, state, library, cargo, go-modules, gradle, bun,
+# android, android-avd, hugging-face or ollama. path is relative to base and may use * as a
+# whole component. An empty platforms list means linux and macos. While a program in
+# processes runs, the entry is review.
 [[catalog.locations]]
 name = "custom-app-cache"
 app = "CustomApp"
@@ -119,16 +127,19 @@ platforms = []
 processes = []
 note = "Example custom catalog entry."
 
-# System package caches and logs, inspected read-only through each tool.
+# System package caches and logs. They are listed read-only; kuizer never cleans them.
 [system]
 managers = ["pacman", "apt", "dnf", "zypper", "flatpak", "snap", "homebrew", "journal"]
+# Per-command timeout for snap, brew and journalctl, at least 1.
 timeout_secs = 10
 
-# Large files anywhere under the scanned folders, and old files in Downloads. They are all
-# `review`: `kuizer big --clean` removes only what --select names, asks for the item count to
-# be typed (or --count N in a script) and moves it to the trash. Only the first `limit` files
-# can be selected.
+# Large files, and old files and folders directly inside Downloads. They are all `review`:
+# `kuizer big --clean` removes only what --select names, asks for the item count to be typed
+# (or --count N in a script) and moves it to the trash. Only the first `limit` files can be
+# selected.
 [big]
+# Folders `kuizer big` searches when no path is given; empty means the home folder. The GUI
+# searches the scanned folders.
 roots = []
 min_size = "500MB"
 limit = 50
@@ -155,6 +166,7 @@ downloads_min_size = "10MB"
 # paths = ["~/apps"]
 # category = ["dependencies", "build"]
 # rule = []
+# project = []
 # idle = "60d"
 # min_size = "50MB"
 # exclude = []

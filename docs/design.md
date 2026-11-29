@@ -1,16 +1,18 @@
 # kuizer design
 
-Status: CLI, Ratatui TUI and GPUI desktop app (`kuizer-gui`) are shipped on Linux and macOS: project artifacts, global caches, toolchains, Docker/Podman, git repositories, duplicates, `--idle`, HTML reports and dashboard, guarded deletion (permanent by default, opt-in trash), deletion history with ids, and `restore`. Still open from this spec: `big`, policies, `--idle` on non-project sources, `cache`/`toolchain`/`docker` `clean` subcommands, a JSON schema file, exclusion from the UI, and the toolchain, Docker and git views in the TUI.
+Status: the CLI, the Ratatui TUI and the GPUI desktop app (`kuizer-gui`) are shipped on Linux and macOS: project artifacts, tool, app, browser and system caches, toolchains, Docker/Podman, git repositories, duplicates and `duplicates link`, the trash, the read-only `system` listing, large files and old downloads, `--idle`, policies, HTML reports and dashboard, guarded deletion (permanent by default, opt-in trash), deletion history with ids, `restore`, a shared `[keys]` table and a JSON schema file. `trash`, `system` and `big` have no TUI view. Still open from this spec: `--idle` on non-project sources.
 
 ## 1. Product specification
 
-kuizer finds files and directories on a developer machine that can be removed and regenerated: dependency folders, build output, tool caches, temporary files and duplicate files. It shows them in a full-screen terminal UI or prints them for scripts, and deletes only what the user selects, after a preview.
+kuizer finds files and directories on a developer machine that can be removed and regenerated: dependency folders, build output, tool caches and temporary files. It also finds duplicate files, app, browser and system caches, the trash, system package caches, and large files and old downloads. It shows them in a desktop app or a full-screen terminal UI, or prints them for scripts, and deletes only what the user selects, after a preview.
 
 Principles:
 
 - Scanning never deletes. Deletion is a separate, explicit step with its own validation.
 - A candidate needs evidence, not just a name. `dist` is only a candidate next to a `package.json`; `target` only next to a `Cargo.toml` and with Cargo's own `CACHEDIR.TAG` or `.rustc_info.json` inside.
-- Every candidate carries a safety level. `safe` means a tool regenerates it from project files. `review` means it is probably generated but a person should look first. Bulk actions select `safe` only unless the user widens them.
+- Every candidate carries a safety level. A regenerable item can be `safe`: the tool or app that owns it recreates it. `review` means a person should look first. Bulk actions select `safe` only unless the user widens them.
+- Personal files (`big`: large files and old downloads) cannot be regenerated. They are always `review`, so no default or safe selection includes them: `kuizer big --clean` removes nothing without `--select`. Removing them needs the item count typed at the prompt or passed as `--count N`, the core checks size and modification time again, and they always move to the trash.
+- The trash is listed as `safe` although its contents cannot be regenerated. Emptying it is a separate command and is always permanent.
 - The UI stays responsive while the filesystem is slow. Results stream in as they are found and sized.
 - Defaults are conservative: no symlink following, no crossing filesystems, virtual and network filesystems skipped.
 
@@ -18,44 +20,55 @@ Every item comes from a source, and every source has the same verbs, filters, se
 
 | Source | Items | Removable |
 | --- | --- | --- |
-| projects (default) | dependency folders, build output, project caches, temp files | yes |
-| `cache` | global tool caches: npm, pnpm, cargo, pip, uv and others | yes |
+| projects (default) | dependency folders, build output, project caches, temp files | yes, trash mode applies |
+| `cache` | tool, app, browser and system caches and logs from the location catalog, in the groups `developer`, `apps`, `browsers` and `system`; a cache whose app is running is `review` | yes, trash mode applies |
 | `toolchain` | rustup toolchains, nvm, fnm and volta Node versions, pyenv and uv Python versions, SDKMAN candidates, Go SDKs in `~/sdk` | yes, always permanently |
 | `docker` | Docker and Podman dangling images, build cache, stopped containers, orphaned volumes | yes, through the engine's CLI, always permanently |
 | `git` | git repositories with loose objects to pack and local branches already merged | yes, through the `git` CLI, merged branches permanently |
-| `duplicates` | groups of files with identical contents | no, report only |
-| `big` | large files and directories that match no artifact rule | no, report only |
+| `duplicates` | groups of files with identical contents | no deletion; `duplicates link` replaces copies with reflinks or hard links |
+| `trash` | the user's home trash folder | yes, `trash --clean` empties it, always permanently |
+| `system` | package manager caches, disabled snap revisions, unused Flatpak runtimes, the systemd journal | no, read-only listing |
+| `big` | large files, and old files and folders in Downloads, all `review` | yes, `big --clean`, always to the trash |
 
 Non-goals for 1.0: a daemon, cloud storage, Windows-specific caches before the platform layer exists. Scheduled cleanup is out of scope; run `kuizer clean --policy NAME --yes` from cron or a timer you manage.
 
 ## 2. Architecture and module boundaries
 
 ```text
-              ┌──────────┐
-  cli ───────►│ commands │──────────────► output (text, json)
-              └────┬─────┘                tui (phase 2)
-                   │ Config
-         ┌─────────┼───────────┬──────────────┐
-         ▼         ▼           ▼              ▼
-      config     scan ──────► detect       delete (phase 4)
-                   │  walk      rules         guard, trash
-                   │  size                    
-                   ▼                       dupes (phase 5)
-                platform                     size groups, blake3
-                  mounts, inode, blocks
+  kuizer (CLI) ──► commands ──► output (text, JSON, HTML)
+  kuizer (TUI) ──► tui ───────┐
+  kuizer-gui ─────────────────┤ config, keymap
+                              ▼
+  scan ──► detect       dupes       repos
+  caches ──► catalog    toolchains  docker    trashcan    system    big
+                              │
+  delete (guard, executor) ──► history
+  protect, platform
 ```
 
 | Module | Owns | Knows nothing about |
 | --- | --- | --- |
-| `config` | TOML schema, defaults, `~` expansion, validation, exclusion globs | the walker, output |
+| `config` | TOML schema, defaults, `~` expansion, validation, exclusion globs, rule packs and `.kuizer.toml` | the walker, output |
+| `keymap` | action names, default bindings, `[keys]` overrides and conflicts for the GUI and TUI | rendering, what an action does |
 | `detect` | rule specs, built-in rules, `Detector` (name, marker and content matching) | threads, I/O beyond `CACHEDIR.TAG` verification |
 | `scan` | discovery walk, sizing workers, cancellation, events, progress counters | how results are shown |
-| `platform` | mount table, device ids, allocated blocks, hard link identity | rules |
-| `output` | text table and the versioned JSON report | scanning |
-| `commands` | one function per CLI command, wiring the above | rendering details |
-| `tui` (phase 2) | Ratatui app state, key handling, rendering | filesystem calls; it reads `scan::Event` and calls `delete` |
-| `delete` (phase 4) | revalidation, trash or unlink, the shared executor (per-item results, history, nested paths never at once), when to ask before deleting | detection, prompts and rendering |
-| `dupes` (phase 5) | size grouping, partial and full BLAKE3 hashing, byte compare | artifact rules |
+| `platform` | mount table, device ids, allocated blocks, hard link identity, running program names | rules |
+| `protect` | system paths, browser, credential and tool folders, the profile cache allowlist | sources, output |
+| `source` | removal sources and which of them can go to the trash | listing, rendering |
+| `catalog` | the location catalog: built-in TOML data, user locations, path resolution | sizing, deletion |
+| `caches` | cache listing from the catalog, unknown cache folders, running apps, measuring | deletion |
+| `toolchains` | installed versions, version pins, removal through each tool | project rules |
+| `docker` | engine listings and removal through the engine CLI | engine storage on disk |
+| `trashcan` | finding, measuring and emptying the home trash | other sources |
+| `system` | read-only listing of package caches, snap revisions, Flatpak, Homebrew and the journal | deletion, root escalation |
+| `big` | large file search, old downloads, the size and modification time recheck, removal to the trash | artifact rules |
+| `output` | text tables, HTML pages and the versioned JSON reports | scanning |
+| `commands` | one entry point per CLI command, wiring the above | rendering details |
+| `cli` | clap definitions and help text | execution |
+| `tui` | Ratatui app state, key handling, rendering | filesystem calls; it reads results and sends deletions to `delete` |
+| `delete` | revalidation, trash or unlink, the shared executor (per-item results, history, nested paths never at once), when to ask before deleting | detection, prompts and rendering |
+| `history` | recorded sessions, ids, restore from the trash | detection |
+| `dupes` | size grouping, partial and full BLAKE3 hashing, byte compare, linking | artifact rules |
 | `repos` | git repositories noted during the walk, `count-objects` estimates, merged branches, busy checks, `git gc` and branch deletion with revalidation | artifact rules, the trash |
 
 Scan pipeline (`src/scan/mod.rs`, `src/scan/pool.rs`, `src/scan/size.rs`):
@@ -82,29 +95,41 @@ coordinator ──seeds──► N worker threads (local LIFO stacks + shared sp
 
 ```text
 kuizer/
-├─ Cargo.toml
+├─ Cargo.toml            workspace and the kuizer crate
 ├─ src/
-│  ├─ main.rs            exit codes, top-level error print
-│  ├─ lib.rs
-│  ├─ cli.rs             clap definitions
-│  ├─ units.rs           ByteSize parse and display, shared item ages
-│  ├─ source.rs          removal sources and which of them can go to the trash
-│  ├─ commands/          scan, config, rules (clean, duplicates, cache later)
-│  ├─ config/            schema, defaults, exclusions
+│  ├─ main.rs            binary entry point
+│  ├─ lib.rs             public modules and run_cli
+│  ├─ cli/               clap definitions and help text
+│  ├─ commands/          one file per CLI command
+│  ├─ output/            text, JSON, HTML
+│  ├─ tui/               Ratatui interface
+│  ├─ config/            schema, defaults, exclusions, policies
 │  ├─ detect/            rule types, built-ins, detector
 │  ├─ scan/              walk, size, cancel, events
-│  ├─ platform/          mount table (Linux), metadata helpers
-│  ├─ output/            text, json
-│  ├─ tui/               phase 2
-│  ├─ delete/            phase 4
-│  └─ dupes/             phase 5
+│  ├─ platform/          mount table (Linux), metadata, running programs
+│  ├─ catalog/           location catalog and its data/*.toml files
+│  ├─ delete/            guard, executor, confirmation
+│  ├─ history/           sessions, ids, restore
+│  ├─ dupes/             duplicate search and linking
+│  ├─ repos/             git repositories
+│  ├─ docker/            Docker and Podman
+│  ├─ toolchains/        installed toolchain versions
+│  ├─ system/            package caches and journal listing
+│  ├─ caches.rs          cache source
+│  ├─ trashcan.rs        trash source
+│  ├─ big.rs             large files and old downloads
+│  ├─ keymap.rs          shared keymap
+│  ├─ protect.rs         protected paths
+│  └─ source.rs          removal sources
+├─ crates/kuizer-gui/    GPUI desktop app
 ├─ tests/                integration tests on temporary trees
 ├─ examples/synth.rs     synthetic tree generator for benchmarks
-├─ benches/              phase 7
+├─ benchmarks/           CI benchmark baseline
+├─ fuzz/                 cargo-fuzz targets
 └─ docs/                 design, config example, JSON schema
 ```
 
-It stays one crate until compile times or reuse justify a workspace split (`kuizer-core` and `kuizer`).
+The workspace has two crates: `kuizer` (the core, the CLI and the TUI) at the root and `kuizer-gui`. The `kuizer` crate builds without GPUI.
 
 ## 4. Dependencies
 
@@ -126,7 +151,7 @@ It stays one crate until compile times or reuse justify a workspace split (`kuiz
 
 ## 5. Configuration
 
-File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is optional. Normal runs use the lenient loader (`src/config/lenient.rs`): unknown or invalid keys are warned and ignored, each bad setting falls back to its default (and list entries are dropped one by one), and the app keeps running. When a rejected setting could widen what gets removed (`scan.*`, `detect.*`, `delete.*`, `git.*`, `toolchains.*`, `docker.*`, or an unknown section), `delete.confirm` is forced on and unattended `--yes` removal is refused until fixed; an unreadable or unparseable file, or an invalid `delete.mode`, also falls back to `delete.mode = "trash"`. `kuizer config show` prints the effective config, `kuizer config check` validates strictly and fails on any warning (including unknown keys), `kuizer config check --fix` rewrites deprecated keys and removes or corrects invalid settings while printing every change, and `kuizer config init` writes the defaults. A full example is in [`config.example.toml`](config.example.toml).
+File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is optional. Normal runs use the lenient loader (`src/config/lenient.rs`): unknown or invalid keys are warned and ignored, each bad setting falls back to its default (and list entries are dropped one by one), and the app keeps running. When a rejected setting could widen what gets removed (any rejected setting outside `appearance`, `route_shortcuts`, `[[rules]]` and `[keys]`, including an unknown section), `delete.confirm` is forced on and unattended removal (`--yes`, or `big --count`) is refused until fixed; an unreadable or unparseable file, or an invalid `delete.mode`, also falls back to `delete.mode = "trash"`. `kuizer config show` prints the effective config, `kuizer config check` validates strictly and fails on any warning (including unknown keys), `kuizer config check --fix` rewrites deprecated keys and removes or corrects invalid settings while printing every change, and `kuizer config init` writes the defaults. A full example is in [`config.example.toml`](config.example.toml).
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -150,8 +175,10 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `duplicates.threads` | `0` | Hashing threads (`0` = automatic) |
 | `duplicates.verify` | `false` | Compare matched files byte by byte after hashing |
 | `duplicates.include_hidden` | `false` | Look inside hidden home folders and tool-managed cache and toolchain folders |
-| `delete.mode` | `permanent` | `permanent` deletes for good, `trash` moves project artifacts and caches to the trash. Toolchains, Docker objects and git branches are always removed for good |
+| `delete.mode` | `permanent` | `permanent` deletes for good, `trash` moves project artifacts and caches to the trash. Toolchains, Docker objects, git branches and emptying the trash are always permanent. Large files and old downloads always go to the trash |
 | `delete.confirm` | `true` | Ask before deleting in the CLI and the TUI. `review` items and projects with uncommitted changes always ask |
+| `delete.protected` | `[]` | Extra directories the deletion guard refuses, with everything under them; `~` expands. An entry that is not an existing absolute directory is warned and skipped. Built-in protections cannot be removed |
+| `delete.cross_device` | `false` | Allow deleting a selected directory across a filesystem boundary, including a mount point |
 | `git.min_gain` | `1MiB` | Minimum estimated `git gc` savings before a repository is listed |
 | `git.aggressive` | `false` | Pass `--aggressive` to `git gc` |
 | `git.keep_branches` | `["main", "master", "develop", "trunk"]` | Branch names never offered for merged-branch deletion |
@@ -162,6 +189,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `appearance.accent` | `purple` | `purple`, `blue`, `teal` or `pink`: the color of the selection, the focus outline and the bars in the GUI |
 | `appearance.density` | `comfortable` | `comfortable` or `compact`: `compact` uses shorter list rows and less vertical padding |
 | `appearance.zoom` | `100` | GUI interface size in percent, 50 to 200, rounded to steps of ten. The zoom shortcuts change it and save it here |
+| `appearance.update_check` | `false` | Check GitHub releases for a newer version and show a notice; never installs it |
 | `route_shortcuts.enabled` | `true` | Whether `Shift+1` to `Shift+9` switch GUI sidebar sections |
 | `route_shortcuts.hints` | `true` | Whether key badges appear in the GUI sidebar and section tooltips |
 | `toolchains.tools` | `["rustup", "nvm", "fnm", "volta", "pyenv", "uv", "sdkman", "go"]` | Toolchain managers to inspect |
@@ -169,6 +197,30 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `docker.engines` | `["docker", "podman"]` | Container engine CLIs to inspect |
 | `docker.timeout_secs` | `10` | Per-command timeout in seconds for engine CLI calls (minimum 1) |
 | `docker.recent_hours` | `24` | Containers stopped within this window are marked `review` |
+| `catalog.disabled` | `[]` | Names of catalog entries to leave out; unknown names are warned on load and rejected by `config check` |
+| `catalog.unknown_caches` | `true` | List each direct subfolder of the user cache directory that no entry claims as `other:<folder>`, marked `review`, in the `apps` group |
+| `[[catalog.locations]]` | none | Your own catalog entries, in addition to the built-in ones |
+| `catalog.locations.name` | required | Unique name of lowercase letters, digits and hyphens, not used by a built-in entry; usable with `--rule` and `--select` |
+| `catalog.locations.app` | required | Program that owns the location |
+| `catalog.locations.group` | required | `developer`, `apps`, `browsers` or `system` |
+| `catalog.locations.category` | `cache` | `cache`, `logs` or `temp` |
+| `catalog.locations.kind` | `dir` | `dir` or `file` |
+| `catalog.locations.base` | required | Folder `path` starts from: `home`, `cache`, `config`, `data`, `state` (Linux), `library` (macOS), `cargo`, `go-modules`, `gradle`, `bun`, `android`, `android-avd`, `hugging-face` or `ollama` |
+| `catalog.locations.path` | required | Path relative to `base`, without `.` or `..`; a component that is only `*` matches every directory at that level; empty means `base` itself |
+| `catalog.locations.safety` | `review` | `safe` or `review` |
+| `catalog.locations.platforms` | `[]` (all) | `linux`, `macos` |
+| `catalog.locations.processes` | `[]` | Program names; while one is running the entry is `review` |
+| `catalog.locations.note` | empty | Text shown with the entry |
+| `system.managers` | `["pacman", "apt", "dnf", "zypper", "flatpak", "snap", "homebrew", "journal"]` | Sources `kuizer system` and the GUI scan inspect; one whose program is not installed is skipped |
+| `system.timeout_secs` | `10` | Per-command timeout in seconds for `snap`, `brew` and `journalctl` (minimum 1) |
+| `big.roots` | `[]` (home folder) | Folders `kuizer big` searches when no path is given; `~` expands. The GUI searches the scanned folders |
+| `big.min_size` | `500MB` | Smallest file listed as large; greater than 0 |
+| `big.limit` | `50` | Files `kuizer big` prints, and the only ones `--clean` can select (minimum 1). A `--json` listing without `--clean` holds all of them |
+| `big.downloads` | `true` | Also list old files and folders directly inside the Downloads folder |
+| `big.downloads_age` | `90d` | Age of the newest modification before a download is old; `d`, `w`, `mo` or `y` |
+| `big.downloads_min_size` | `10MB` | Smallest old download listed |
+| `[keys]` | none | Shortcut overrides by action name, one key or a list; each replaces that action's defaults. Invalid or conflicting overrides are warned and the defaults stay. Actions are listed in `src/keymap.rs` |
+| `[policy.NAME]` | none | Named cleanup policies, described below |
 
 A rule:
 
@@ -194,6 +246,7 @@ source = "projects"       # projects, cache, toolchain or docker
 paths = ["~/apps"]        # projects only; defaults to scan.roots
 category = ["dependencies", "build"]
 rule = []                 # rule names, empty means all
+project = []              # globs on the project path or a folder above it
 idle = "60d"
 min_size = "50MB"
 exclude = []              # globs, added to scan.exclude
@@ -219,8 +272,9 @@ kuizer clean [PATHS...] [FILTERS] [REMOVAL]
     --policy NAME                         filters and selection from the config; flags only narrow
     --permanent                           skip the trash (refused with --policy unless permanent = true)
 
-kuizer cache            [FILTERS]                  list global tool caches
-kuizer cache clean      [FILTERS] [REMOVAL]        (`--clean` is a hidden alias per D8)
+kuizer cache            [FILTERS] [--group GROUP]  list tool, app, browser and system caches
+kuizer cache clean      [FILTERS] [--group GROUP] [REMOVAL]   (`--clean` is a hidden alias per D8)
+    --group developer|apps|browsers|system         repeatable
 kuizer toolchain        [PATHS...] [FILTERS]       list installed toolchain versions; `toolchains` is an alias
 kuizer toolchain clean  [PATHS...] [FILTERS] [REMOVAL] (`--clean` is a hidden alias per D8)
 kuizer docker           [FILTERS]                  list Docker/Podman images, build cache, containers, volumes; `podman` is an alias
@@ -231,36 +285,51 @@ kuizer git              [PATHS...]                 list git repos with loose obj
     --dry-run                                      print what would run, touch nothing
     -y, --yes                                      skip the confirmation
 
+kuizer trash                                       list the home trash and its size
+kuizer trash --clean    [REMOVAL]                  empty it, always permanently
+kuizer system                                      list package caches, snaps, Flatpak runtimes and the journal; read-only
+kuizer big              [PATHS...]                 list large files and old downloads
+    --min-size SIZE                                smallest large file [big.min_size]
+    --limit N                                      [big.limit]
+    --clean [REMOVAL]                              move selected files to the trash; selects nothing without --select
+    --count N                                      confirm with the exact selected count instead of the prompt
+
 kuizer duplicates [PATHS...] --min-size SIZE --verify --limit N    report only; `deduplicate` is an alias
-kuizer big        [PATHS...] --min-size SIZE --limit N             report only (planned)
+kuizer duplicates link [PATHS...]         replace copies with reflinks
+    --hardlink --dry-run -y --min-size SIZE --limit N
 
 kuizer dashboard [PATHS...]               offline HTML overview (or `--json`); `web` is an alias
     --no-duplicates                       skip the duplicate search
     --min-size SIZE                       minimum duplicate size
     --out=FILE [--no-open] [--force]      write to FILE instead of the cache directory
 
+kuizer explain PATH                       why a path is or is not a candidate
+kuizer watch [PATHS...] [FILTERS]         rescan on a timer and show what grew, without deleting
+    --interval DURATION --count N         takes the filters except --idle
+
 kuizer history                            sessions with their ids; `insight` is an alias
 kuizer history show SESSION               every item of one session
-kuizer history prune [OPTIONS]            trim old runs and compact the history file
+kuizer history prune [--keep N] [--older-than AGE] [--max-size SIZE] [--dry-run]
 kuizer restore ID... | --last [--dry-run] put trashed items back
 
-kuizer policy list | show NAME            list or inspect configured cleanup policies
+kuizer policy list | show NAME            list or inspect configured cleanup policies; `policies` is an alias
 
 kuizer rules                              active detection rules
 kuizer config show | path | init | check [--fix]
+kuizer generate completions SHELL | man [--out DIR]    hidden, for packagers
 
 FILTERS
     --category NAME                      repeatable: dependencies, build, cache, temp
     --rule NAME                          repeatable, a name --select takes
     --min-size SIZE                      10MB, 1.5GiB
-    --idle DURATION                      30d, 2w, 6mo, 1y; `--older-than` is an alias
+    --idle DURATION                      30d, 2w, 6mo, 1y; `--older-than` is an alias; scan and clean only
     --project GLOB                       repeatable, matched on the project path or a folder above it
     --exclude GLOB                       repeatable, added to scan.exclude
 
 REMOVAL
-    --select safe|all|RULE               repeatable, default safe
+    --select safe|all|RULE               repeatable, default safe (`big` has no default)
     --dry-run                            print the selection, touch nothing
-    -y, --yes                            skip the confirmation
+    -y, --yes                            skip the confirmation (ignored by `big`)
 ```
 
 ### 6.1 Filters and selection
@@ -271,9 +340,17 @@ Flags narrow the config and never widen it. `--project` and `--exclude` globs us
 
 ### 6.2 Sources
 
-A source other than projects is a subcommand whose bare form lists and whose `clean` sub-verb removes: `cache clean`, `toolchain clean`, and `docker clean`. Per decision D8, `--clean` stays as a hidden alias for one minor release. A listing never gains a flag that turns it into a deletion.
+A source other than projects is a subcommand whose bare form lists. `cache`, `toolchain` and `docker` remove with the `clean` sub-verb; per decision D8, `--clean` stays as a hidden alias for one minor release. `trash` and `big` remove with the `--clean` flag. `--dry-run` previews a removal on each of these and touches nothing. `system` has no removal.
 
-`duplicates` and `big` have no `clean`: removing the wrong copy of a file cannot be regenerated. Duplicate handling, when it comes, is `duplicates link`, which replaces copies with hard links or reflinks and deletes no content.
+`cache` lists the entries of the location catalog that exist on disk: the built-in files in `src/catalog/data/` and `[[catalog.locations]]`. With `catalog.unknown_caches` it also lists unclaimed folders in the user cache directory as `review`. `--group` narrows the listing and the removal to `developer`, `apps`, `browsers` or `system`. An entry whose `processes` include a running program is `review`, and its note says to close the program first. `scan.exclude` applies.
+
+`trash` inspects the home trash: `Trash` in the user data directory on Linux (`~/.local/share/Trash` by default) and `~/.Trash` on macOS. Trash folders on other mounts are not listed. `trash --clean` empties the folder permanently through the guard and keeps the folder structure. A symlink directly inside it stays and is reported. Emptied items can no longer be restored.
+
+`system` reports the pacman, APT, DNF and Zypper package caches, disabled snap revisions, unused Flatpak runtimes (without a size), what `brew cleanup --dry-run` would free and the journal's disk usage. It changes nothing and never asks for root.
+
+`big` searches the given paths, else `big.roots`, else the home folder, for files of at least `big.min_size` outside project artifacts, excluded paths and protected app data. With `big.downloads` it adds files and folders directly inside the Downloads folder that are older than `big.downloads_age` and at least `big.downloads_min_size`; a path found both ways is listed once as `old-download`. `big --clean` selects from the first `limit` results with `--select large-file`, `old-download` or `all`. It asks for the item count to be typed, also with `delete.confirm = false`; `--yes` does not skip this, and without a terminal `--count N` has to match the selection. Right before each removal the core refuses an item whose size or modification time changed since it was listed, then moves it to the trash whatever `delete.mode` says.
+
+`duplicates` has no `clean`: removing the wrong copy of a file cannot be regenerated. `duplicates link` replaces copies with reflinks, or hard links with `--hardlink`, and deletes no content.
 
 `docker clean` removes through `docker image rm`, `docker builder prune`, `docker container rm` and `docker volume rm` (and the equivalent `podman` commands), never by deleting files under `/var/lib/docker`. Without an engine binary the source lists nothing and reports one issue.
 
@@ -281,7 +358,7 @@ A source other than projects is a subcommand whose bare form lists and whose `cl
 
 ### 6.3 Idle time
 
-`--idle 60d` keeps items whose project has had no activity for 60 days. Project activity is the later of the newest modification time outside the project's artifacts, the activity of its nested projects and the last commit in its git repository. An artifact's own modification time is not used, because `npm install` and `cargo build` refresh it in a project that is otherwise abandoned. Activity only counts what the scan itself would enter: `scan.exclude`, `scan.exclude_extensions`, skipped folders, ignore files, excluded mounts and `scan.one_file_system` apply to it the same way. Other sources use their own signal: a toolchain's last use from its shims or tool metadata, a cache's newest entry, an image's last use by a container. An item whose activity cannot be determined never matches `--idle`.
+`--idle 60d` keeps items whose project has had no activity for 60 days. Project activity is the later of the newest modification time outside the project's artifacts, the activity of its nested projects and the last commit in its git repository. An artifact's own modification time is not used, because `npm install` and `cargo build` refresh it in a project that is otherwise abandoned. Activity only counts what the scan itself would enter: `scan.exclude`, `scan.exclude_extensions`, skipped folders, ignore files, excluded mounts and `scan.one_file_system` apply to it the same way. `--idle` is not available on other sources yet. An item whose activity cannot be determined never matches `--idle`.
 
 Durations accept `d`, `w`, `mo` (30 days) and `y` (365 days).
 
@@ -289,7 +366,7 @@ Durations accept `d`, `w`, `mo` (30 days) and `y` (365 days).
 
 Each session in the history file gets an id `s<N>`, and each item in it `s<N>.<M>`, numbered in order and never reused. Existing history files get ids assigned in file order on first load. `kuizer history` lists sessions newest first with id, time, command, item count, freed bytes and how much is still in the trash. `kuizer insight` stays as an alias.
 
-`kuizer restore s42` restores every item of a session that is still in the trash, `restore s42.3` one item, `restore --last` the latest session. A restore refuses an item when something now exists at its original path, or when the trash no longer holds it, and reports each refusal. It never overwrites. Every restore is appended to the history as its own session.
+Large files moved to the trash and emptied trash folders are recorded like other removals. `kuizer restore s42` restores every item of a session that is still in the trash, `restore s42.3` one item, `restore --last` the latest session. A restore refuses an item when something now exists at its original path, or when the trash no longer holds it, and reports each refusal. It never overwrites. Every restore is appended to the history as its own session.
 
 ### 6.5 Policies
 
@@ -297,7 +374,7 @@ Each session in the history file gets an id `s<N>`, and each item in it `s<N>.<M
 
 Exit codes: `0` success, `1` error, `2` usage error. Unreadable paths are reported as issues and do not change the exit code; scripts read `issues` in the JSON.
 
-Versioned JSON reports use `schema_version: 2`. Scan, cache, toolchain and Docker listings use `candidates`. Their rows include `source` and the same candidate fields. Removal reports use `items` with the candidate fields and a removal outcome. [JSON Schema for versioned reports](report.schema.json)
+Versioned JSON reports use `schema_version: 2`. Scan, cache, toolchain, Docker and `big` listings use `candidates`. Their rows include `source` and the same candidate fields. The `trash` listing uses `folders` and the `system` listing uses `items`, each with its own fields. Removal reports use `items` with the candidate fields and a removal outcome. [JSON Schema for versioned reports](report.schema.json); it does not describe the `trash`, `system` and `big` reports.
 
 Scripts migrating from version 1 can read `candidates` in place of `caches`, `toolchains` and `objects`. The Docker row's numeric `id` identifies the candidate in the report. The engine's object ID is in `object_id`, and Docker issues have `path`, `kind` and `message` fields.
 
@@ -325,7 +402,7 @@ Fields are only added within a schema version; renames or removals bump it. `--j
 
 The TUI shows project artifacts, scan progress, the focused item's details, and selection totals. It draws on input or at most every 50 ms while scanning. A worker streams results and the UI processes a bounded number of events per frame.
 
-Eight views sit on `1` to `8`: artifacts, caches, duplicates, issues, toolchains, Docker, git and history. Caches, toolchains and Docker objects are listed, duplicates searched, and deletion history read the first time their view opens, on their own threads: each cache and toolchain appears once it is sized, Docker objects appear once Docker and Podman answer, and duplicates appear when the search finishes, with its progress in the header. Toolchains wait for the pin search under the scan roots when `toolchains.pins` is on, so a pinned version is never shown as safe. Artifacts, caches, toolchains and Docker objects are lists you select from and delete; each keeps its own selection and cursor, and a delete removes only what the open view selected, through the same core executor as the CLI. Caches are revalidated against their parent folders, as `kuizer cache clean` does. Toolchains and Docker objects are always removed for good, whatever `delete.mode` says, and the confirmation says so. Duplicates and issues are reports: selection and deletion keys say so and do nothing, and `/` searches their paths.
+Eight views sit on `1` to `8`: artifacts, caches, duplicates, issues, toolchains, Docker, git and history. Caches, toolchains and Docker objects are listed, duplicates searched, and deletion history read the first time their view opens, on their own threads: each cache and toolchain appears once it is sized, Docker objects appear once Docker and Podman answer, and duplicates appear when the search finishes, with its progress in the header. Toolchains wait for the pin search under the scan roots when `toolchains.pins` is on, so a pinned version is never shown as safe. Artifacts, caches, toolchains and Docker objects are lists you select from and delete; each keeps its own selection and cursor, and a delete removes only what the open view selected, through the same core executor as the CLI. The caches view lists every catalog group, and caches are revalidated against their parent folders, as `kuizer cache clean` does. Toolchains and Docker objects are always removed for good, whatever `delete.mode` says, and the confirmation says so. Duplicates and issues are reports: selection and deletion keys say so and do nothing, and `/` searches their paths.
 
 The git view lists the repositories the scan walked through that are worth cleaning: what `git gc` would free and the local branches already merged into the default branch. They are read once the scan finishes and the view is open. `c` runs `git gc` in the repository under the cursor and `C` in every repository shown, without asking, since gc only packs what git would pack on its own. `b` and `B` delete merged branches after a confirmation that lists them, opens with the focus on Cancel and takes Tab, Left, Right, `h` and `l` to move it, so an Enter right after asking deletes nothing. Each branch is checked again before it goes, through the same core functions as the GUI and `kuizer git`. Busy repositories and repositories still running git are skipped.
 
@@ -376,12 +453,15 @@ Assets: user source code, personal files, application data. Attacker: anything t
 | Deleting a root or important parent | Phase 4 guard refuses `/`, home, any scan root, any mount point, any ancestor of the current directory, and system prefixes (`/usr`, `/etc`, `/bin`, `/boot`, `/var/lib`), regardless of selection. |
 | Mislabelled user data (`dist` with handwritten files) | Context markers, content checks, `review` level for ambiguous names, no bulk selection of `review` by default. |
 | Persistent data marked as cache | `CACHEDIR.TAG` only means "do not back up". uv, for example, tags its installed tool environments under `~/.local/share/uv/tools`. The generic tag rule is therefore `review`. Found on a real machine during Phase 1. |
-| Browser and app profiles (cookies, sessions, saved logins) | Directories holding Chromium `Local State`, Firefox `profiles.ini` or a profile cookie store, and known browser, keyring and credential paths, are never entered by the scanner or the duplicate finder and are refused by the delete guard. Electron apps such as Discord ship `node_modules` with a `package.json` beside them, which the rules alone would mark `safe`. Found on a real machine. |
+| Browser and app profiles (cookies, sessions, saved logins) | Directories holding Chromium `Local State`, Firefox `profiles.ini` or a profile cookie store, and known browser, keyring and credential paths, are never entered by the scanner or the duplicate finder and are refused by the delete guard. The one exception is a folder named in the `PROFILE_CACHES` allowlist (`src/protect.rs`), such as `Cache`, `GPUCache` or `cache2`: it may be removed, and only through a catalog entry. It has to be a real directory without profile markers or cookie and login files of its own, and nothing inside credential folders, tool install folders or `delete.protected` qualifies. Electron apps such as Discord ship `node_modules` with a `package.json` beside them, which the rules alone would mark `safe`. Found on a real machine. |
+| Cache removed while its app runs | A catalog entry whose program is running at listing time is `review`, so the default selection skips it. |
+| Personal file changed between listing and removal | `big` compares size and modification time again right before removal, refuses a changed item and only ever moves to the trash. |
+| Link inside the trash points elsewhere | Emptying never removes or follows a symlink directly in the trash; it stays and is reported. |
 | Virtual or network filesystems | Excluded mounts and filesystem types, no crossing by default. |
 | Hostile names (newlines, escape sequences) | Text output and TUI escape control characters (phase 2); JSON is always escaped. |
 | Huge trees or deep nesting | Iterative walks, bounded channels, cancellation. |
 | Permission errors, vanishing files | Reported as issues, never fatal. Tested, including deletion mid-scan. |
-| Partial deletion | Each item reports success or failure; trash is preferred so mistakes are recoverable. |
+| Partial deletion | Each item reports success or failure. `delete.mode = "trash"` makes artifact and cache removal recoverable. |
 
 ## 9. Benchmarking strategy
 
