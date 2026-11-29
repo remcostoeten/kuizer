@@ -112,6 +112,7 @@ struct Shared {
     events: Sender<Event>,
     next_id: AtomicU64,
     min_size: u64,
+    sizes: bool,
 }
 
 impl Shared {
@@ -294,6 +295,9 @@ fn work<C: Companion>(
                     local.push(Task::Walk(child));
                 }
                 let mut flow = flow;
+                if !shared.sizes {
+                    sink.found.clear();
+                }
                 for found in std::mem::take(&mut sink.found) {
                     let path = found.path.clone();
                     match start_measure(found, &path) {
@@ -412,7 +416,24 @@ pub(crate) fn start_with<C: Companion>(
     cancel: Cancel,
     companion: C,
 ) -> Result<(Scan, Receiver<C>), ConfigError> {
-    start_on(config, roots, cancel, companion, spawn_coordinator)
+    start_on(config, roots, cancel, companion, true, spawn_coordinator)
+}
+
+/// @name walk_with
+/// @description Walks `roots` in parallel with the same rules as a scan (excludes, protected
+/// paths, mounts, artifacts left unopened) but never sizes or reports the artifacts it passes,
+/// so `companion` sees every folder and file outside them at the cost of listing alone. The
+/// events carry only issues and the final summary.
+///
+/// @example
+/// let (walk, large) = scan::walk_with(&config, &roots, cancel, Large::new(min_size))?;
+pub(crate) fn walk_with<C: Companion>(
+    config: &Config,
+    roots: &[PathBuf],
+    cancel: Cancel,
+    companion: C,
+) -> Result<(Scan, Receiver<C>), ConfigError> {
+    start_on(config, roots, cancel, companion, false, spawn_coordinator)
 }
 
 fn start_on<C: Companion>(
@@ -420,6 +441,7 @@ fn start_on<C: Companion>(
     roots: &[PathBuf],
     cancel: Cancel,
     companion: C,
+    sizes: bool,
     spawn: SpawnCoordinator,
 ) -> Result<(Scan, Receiver<C>), ConfigError> {
     let detector = config.detector()?;
@@ -438,6 +460,7 @@ fn start_on<C: Companion>(
             events: event_tx,
             next_id: AtomicU64::new(1),
             min_size: config.scan.min_size.0,
+            sizes,
         },
         scan: config.scan.clone(),
         detector,
@@ -847,7 +870,7 @@ mod tests {
             write(&root.join(format!("{index}/node_modules/a.js")), 1);
         }
         let (handle, companion) =
-            start_on(&Config::default(), &[root], Cancel::new(), (), refuse).unwrap();
+            start_on(&Config::default(), &[root], Cancel::new(), (), true, refuse).unwrap();
         assert!(companion.recv().is_ok());
         assert_eq!(collect(&handle, |_| {}).candidates.len(), projects);
     }

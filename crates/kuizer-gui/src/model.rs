@@ -561,8 +561,9 @@ pub fn short_path(path: &Path, roots: &[PathBuf]) -> String {
 /// disk space.
 /// The start screen's options decide which of these run. History, caches, toolchains, Docker,
 /// the trash, system caches and old downloads start with the walk and run beside it;
-/// repositories start when it ends, toolchains wait for its pins before they are delivered,
-/// because a pinned version is never safe to remove, and large files wait for the files it saw.
+/// repositories and the large-file search start when it ends, so neither slows the walk, and
+/// toolchains wait for its pins before they are delivered, because a pinned version is never
+/// safe to remove.
 /// Artifacts go to `emit` in batches while the walk runs, and every part goes to `emit` the
 /// moment it is done. Progress goes through `tracker`, and the work stops once `cancel` is set.
 ///
@@ -580,17 +581,11 @@ pub fn load(
     let config = &options.apply(config);
     let pin_search = options.toolchains && config.toolchains.pins;
     let started = Instant::now();
-    let large_files = options.big.then(|| Options {
-        min_size: config.big.min_size.0,
-        include_hidden: true,
-        ..Options::from_config(config)
-    });
-    let (handle, walked) =
-        repos::start_scan(config, roots, cancel.clone(), large_files, pin_search)
-            .map_err(|error| error.to_string())?;
+    let (handle, walked) = repos::start_scan(config, roots, cancel.clone(), None, pin_search)
+        .map_err(|error| error.to_string())?;
     tracker.update_now(|activity| {
         for step in Step::ALL {
-            if step.enabled(options) && step != Step::Repos {
+            if step.enabled(options) && !matches!(step, Step::Repos | Step::Big) {
                 activity.begin(step, None);
             }
         }
@@ -704,7 +699,7 @@ pub fn load(
             ticker.thread().unpark();
             return Err("the scan stopped before finishing".to_owned());
         };
-        let (pins, found_repos, files) = (walked.pins, walked.repositories, walked.files);
+        let (pins, found_repos) = (walked.pins, walked.repositories);
         let (issues, summary, found, artifact_bytes) = collected;
         let dirs = summary.progress.dirs;
         emit(Loaded::ArtifactsDone {
@@ -725,6 +720,9 @@ pub fn load(
             );
             if options.repos {
                 activity.begin(Step::Repos, Some(found_repos.len()));
+            }
+            if options.big {
+                activity.begin(Step::Big, None);
             }
         });
 
@@ -761,9 +759,7 @@ pub fn load(
         }
         if options.big {
             spawn_part(scope, "big", move || {
-                let large = files
-                    .map(|files| files.at_least(config.big.min_size.0))
-                    .unwrap_or_default();
+                let large = large_files(config, roots, cancel);
                 let old = downloads
                     .and_then(|downloads| downloads.join().ok())
                     .unwrap_or_default();
@@ -945,6 +941,12 @@ fn measure_trash(
         Ok(_) => (Vec::new(), Vec::new()),
         Err(issue) => (Vec::new(), vec![issue]),
     }
+}
+
+fn large_files(config: &Config, roots: &[PathBuf], cancel: &Cancel) -> Vec<LargeFile> {
+    big::find_cancellable(config, roots, config.big.min_size.0, cancel, |_| {})
+        .map(|found| found.files)
+        .unwrap_or_default()
 }
 
 fn old_downloads(config: &Config) -> Vec<LargeFile> {

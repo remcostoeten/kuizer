@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::config::{Config, ConfigError};
 use crate::delete::{self, DeleteError, Guard, Mode, Target};
 use crate::detect::{Category, Kind, RuleInfo, Safety};
-use crate::platform::{self, MountTable, dir::EntryKind};
+use crate::platform::{self, dir::EntryKind};
 use crate::protect::Protected;
-use crate::scan::walk::{FileEntry, Flow, Visitor, Walker};
+use crate::scan::walk::{Companion, FileEntry, Flow, Visitor};
 use crate::scan::{self, Cancel, Candidate, Issue, Usage};
 use crate::source::Source;
 use crate::units::{ByteSize, Idle};
@@ -73,15 +73,12 @@ pub struct Found {
     pub issues: Vec<Issue>,
 }
 
-struct Large<'a> {
+struct Large {
     min_size: u64,
     found: Vec<LargeFile>,
-    issues: Vec<Issue>,
-    files: u64,
-    on_progress: &'a mut dyn FnMut(u64),
 }
 
-impl Visitor for Large<'_> {
+impl Visitor for Large {
     fn wants_files(&self) -> bool {
         true
     }
@@ -90,18 +87,8 @@ impl Visitor for Large<'_> {
         true
     }
 
-    fn issue(&mut self, issue: Issue) -> Flow {
-        self.issues.push(issue);
+    fn issue(&mut self, _issue: Issue) -> Flow {
         Flow::Continue
-    }
-
-    fn counted(&mut self, kind: EntryKind) {
-        if kind == EntryKind::File {
-            self.files += 1;
-            if self.files.is_multiple_of(4096) {
-                (self.on_progress)(self.files);
-            }
-        }
     }
 
     fn entry(&mut self, entry: &FileEntry<'_>) -> Flow {
@@ -125,9 +112,23 @@ impl Visitor for Large<'_> {
     }
 }
 
+impl Companion for Large {
+    fn fork(&self) -> Self {
+        Self {
+            min_size: self.min_size,
+            found: Vec::new(),
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        self.found.extend(other.found);
+    }
+}
+
 /// @name find
 /// @description Walks `roots` outside artifacts, excludes, and protected app data, returning
-/// every regular file of at least `min_size` apparent bytes, largest first.
+/// every regular file of at least `min_size` apparent bytes, largest first. `on_progress` gets
+/// the number of files seen so far about every 100ms.
 ///
 /// @example
 /// let found = big::find(&config, &roots, 500_000_000, |_| {})?;
@@ -135,35 +136,35 @@ pub fn find(
     config: &Config,
     roots: &[PathBuf],
     min_size: u64,
+    on_progress: impl FnMut(u64),
+) -> Result<Found, ConfigError> {
+    find_cancellable(config, roots, min_size, &Cancel::new(), on_progress)
+}
+
+/// @name find_cancellable
+/// @description Like `find`, on a parallel walk with the scan's rules that lists folders without
+/// sizing the artifacts it passes, and stops within one folder once `cancel` is set, returning
+/// what it found so far.
+///
+/// @example
+/// let found = big::find_cancellable(&config, &roots, min_size, &cancel, |files| show(files))?;
+pub fn find_cancellable(
+    config: &Config,
+    roots: &[PathBuf],
+    min_size: u64,
+    cancel: &Cancel,
     mut on_progress: impl FnMut(u64),
 ) -> Result<Found, ConfigError> {
-    let detector = config.detector()?;
-    let excludes = config.excludes()?;
-    let mounts = MountTable::load();
-    let protected = Protected::for_user();
-    let mut walker = Walker {
-        scan: &config.scan,
-        detector: &detector,
-        excludes: &excludes,
-        mounts: &mounts,
-        protected: &protected,
-        visitor: Large {
-            min_size,
-            found: Vec::new(),
-            issues: Vec::new(),
-            files: 0,
-            on_progress: &mut on_progress,
-        },
+    let large = Large {
+        min_size,
+        found: Vec::new(),
     };
-    for root in roots {
-        walker.walk_root(root);
-    }
-    let mut files = walker.visitor.found;
+    let (walk, walked) = scan::walk_with(config, roots, cancel.clone(), large)?;
+    let (issues, _) =
+        scan::collect_streaming(&walk, |progress| on_progress(progress.files), |_| {});
+    let mut files = walked.recv().map(|large| large.found).unwrap_or_default();
     files.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
-    Ok(Found {
-        files,
-        issues: walker.visitor.issues,
-    })
+    Ok(Found { files, issues })
 }
 
 /// @name downloads_dir
