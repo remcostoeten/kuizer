@@ -13,6 +13,7 @@ impl Kuizer {
         }
         let figures = &self.session.report_stats;
         let caches = figures.caches.all.bytes;
+        let app_caches = figures.app_caches.all.bytes;
         let toolchains = figures.toolchains.all.bytes;
         let containers = figures.docker.all.bytes;
         let space = figures.space();
@@ -60,9 +61,21 @@ impl Kuizer {
                                 .tip(tooltip::term(Term::category(bucket.key)))
                             }))
                             .child(ui::bar_row(
-                                format!("global caches  {}", plural(report.caches.len(), "cache")),
+                                format!(
+                                    "developer caches  {}",
+                                    plural(figures.caches.all.count, "cache")
+                                ),
                                 theme::bytes(caches),
                                 theme::share(caches, space),
+                                theme::faint(),
+                            ))
+                            .child(ui::bar_row(
+                                format!(
+                                    "app caches  {}",
+                                    plural(figures.app_caches.all.count, "cache")
+                                ),
+                                theme::bytes(app_caches),
+                                theme::share(app_caches, space),
                                 theme::faint(),
                             ))
                             .when(report.options.toolchains, |this| {
@@ -121,7 +134,7 @@ impl Kuizer {
                                 )
                             }))
                             .when(report.caches.is_empty(), |this| {
-                                this.child(ui::empty("No global caches found"))
+                                this.child(ui::empty("No caches found"))
                             }),
                     ),
             )
@@ -339,12 +352,16 @@ impl Kuizer {
 
     /// The sections that can free space, largest share first to read, each a way into its list.
     fn overview_sections(&self, cx: &mut Context<Self>) -> Div {
-        const SECTIONS: [Tab; 6] = [
+        const SECTIONS: [Tab; 10] = [
             Tab::Artifacts,
             Tab::Caches,
             Tab::Toolchains,
             Tab::Docker,
             Tab::Repos,
+            Tab::AppCaches,
+            Tab::Trash,
+            Tab::System,
+            Tab::LargeFiles,
             Tab::Duplicates,
         ];
         let largest = SECTIONS
@@ -415,7 +432,11 @@ impl Kuizer {
                         .w(unit(col::M))
                         .when(bytes == 0, |this| this.text_color(theme::faint())),
                 )
-                .children(hints.then(|| ui::kbd(self.hint(&Command::GoTo(tab)))));
+                .children(
+                    Some(self.hint(&Command::GoTo(tab)))
+                        .filter(|key| hints && !key.is_empty())
+                        .map(ui::kbd),
+                );
             self.control(row, cx, move |app, _, cx| app.go_to(tab, cx))
         });
         div()
@@ -477,7 +498,7 @@ fn hero_figure(
 pub(super) fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
     let safe = figures.artifacts.safe.bytes;
     let review = figures.artifacts.review.bytes;
-    let caches = figures.caches.all.bytes;
+    let caches = figures.caches.all.bytes + figures.app_caches.all.bytes;
     let toolchains = figures.toolchains.safe.bytes;
     let containers = figures.docker.safe.bytes;
     let duplicates = report
@@ -497,7 +518,7 @@ pub(super) fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
             fill: theme::review(),
         },
         Segment {
-            label: "Global caches".into(),
+            label: "Caches".into(),
             bytes: caches,
             fill: theme::bar(),
         },

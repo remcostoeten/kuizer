@@ -730,7 +730,7 @@ fn selection_details(
                 "Project artifacts",
                 line(stats.source(Source::Artifact).all),
             )
-            .row("Global caches", line(stats.source(Source::Cache).all))
+            .row("Caches", line(stats.source(Source::Cache).all))
             .row("Toolchains", line(stats.source(Source::Toolchain).all))
             .row("Docker", line(stats.source(Source::Docker).all))
             .build()(window, cx)

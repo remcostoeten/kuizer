@@ -21,7 +21,9 @@ pub enum Term {
     Size,
     Tool,
     ProjectArtifacts,
-    GlobalCaches,
+    DeveloperCaches,
+    AppCaches,
+    SystemCaches,
     Toolchains,
     Docker,
     DuplicateFiles,
@@ -88,7 +90,9 @@ impl Term {
             Self::Size => "Size",
             Self::Tool => "Tool",
             Self::ProjectArtifacts => "Project artifacts",
-            Self::GlobalCaches => "Global caches",
+            Self::DeveloperCaches => "Developer caches",
+            Self::AppCaches => "App caches",
+            Self::SystemCaches => "System caches",
             Self::Toolchains => "Toolchains",
             Self::Docker => "Docker",
             Self::DuplicateFiles => "Duplicate files",
@@ -172,8 +176,14 @@ impl Term {
             Self::ProjectArtifacts => {
                 "Generated folders and files inside your projects, such as dependencies and build output."
             }
-            Self::GlobalCaches => {
+            Self::DeveloperCaches => {
                 "Caches that package managers and tools keep in your home folder, shared by all projects. Safe caches fill up again on the next install or build."
+            }
+            Self::AppCaches => {
+                "Caches that apps, browsers and the desktop keep in your home folder. Safe caches fill up again on their own."
+            }
+            Self::SystemCaches => {
+                "Downloads and logs your package tools keep. Cleaning them runs the tool itself and may ask for your password."
             }
             Self::Toolchains => {
                 "Installed versions of rustup, nvm, fnm, volta, pyenv, uv, SDKMAN and Go. A default version or one a project under the scanned folder pins is marked review. Removing a version deletes it for good, it does not go to the trash, and the tool downloads it again when needed."

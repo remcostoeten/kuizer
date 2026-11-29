@@ -2,8 +2,12 @@ use std::cell::RefCell;
 
 use gpui::UniformList;
 use kuizer::caches::KnownCache;
+use kuizer::catalog::Group;
 use kuizer::docker;
+use kuizer::system;
 use kuizer::toolchains::Toolchain;
+
+use crate::stats::developer;
 
 use super::*;
 
@@ -57,8 +61,49 @@ pub(super) fn cache_matches(
             candidate.path.to_string_lossy().as_ref(),
             &cache.name,
             &cache.tool,
+            group_label(cache.group),
         ],
     )
+}
+
+fn group_label(group: Group) -> &'static str {
+    match group {
+        Group::Developer => "Developer",
+        Group::Apps => "Apps",
+        Group::Browsers => "Browsers",
+        Group::System => "System",
+    }
+}
+
+fn system_matches(needle: Option<&str>, item: &system::Item) -> bool {
+    found(
+        needle,
+        &[
+            item.manager.name(),
+            item.id.as_str(),
+            item.label.as_str(),
+            item.note.as_str(),
+        ],
+    )
+}
+
+fn download(candidate: &Candidate) -> bool {
+    candidate.rule.name == "old-download"
+}
+
+fn large_kind(candidate: &Candidate) -> &'static str {
+    if download(candidate) {
+        "Download"
+    } else {
+        "Large"
+    }
+}
+
+pub(super) fn issue_at(report: &Report, slot: Slot) -> Option<&scan::Issue> {
+    match slot.1 {
+        0 => report.issues.get(slot.0),
+        _ => report.trash_issues.get(slot.0),
+    }
 }
 
 pub(super) fn toolchain_matches(
@@ -97,15 +142,18 @@ pub(super) fn docker_matches(
 fn list_len(report: &Report, tab: Tab) -> usize {
     match tab {
         Tab::Overview | Tab::Artifacts => 0,
-        Tab::Caches => report.caches.len(),
+        Tab::Caches | Tab::AppCaches => report.caches.len(),
         Tab::Toolchains => report.toolchains.len(),
         Tab::Docker => report.docker.len(),
         Tab::Repos => report.repos.len(),
+        Tab::Trash => report.trash.len(),
+        Tab::System => report.system.len(),
+        Tab::LargeFiles => report.big.len(),
         Tab::Duplicates => report
             .duplicates
             .as_ref()
             .map_or(0, |found| found.groups.len()),
-        Tab::Issues => report.issues.len(),
+        Tab::Issues => report.issues.len() + report.trash_issues.len(),
         Tab::History => report
             .history
             .as_ref()
@@ -125,13 +173,51 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
         Tab::Overview | Tab::Artifacts => {}
         Tab::Caches => {
             for (at, (cache, candidate)) in report.caches.iter().enumerate() {
-                if graded(candidate) && cache_matches(needle, cache, candidate) {
+                if developer(cache) && graded(candidate) && cache_matches(needle, cache, candidate)
+                {
                     slots.push((at, 0));
                     targets.push(Target::Item(
                         Source::Cache,
                         candidate.id,
                         candidate.path.clone(),
                     ));
+                    bytes += candidate.usage.allocated;
+                }
+            }
+        }
+        Tab::AppCaches => {
+            for (at, (cache, candidate)) in report.caches.iter().enumerate() {
+                if !developer(cache) && cache_matches(needle, cache, candidate) {
+                    slots.push((at, 0));
+                    targets.push(Target::Row(Tab::AppCaches, candidate.path.clone()));
+                    bytes += candidate.usage.allocated;
+                }
+            }
+        }
+        Tab::Trash => {
+            for (at, (_, candidate)) in report.trash.iter().enumerate() {
+                if found_path(needle, &candidate.path) {
+                    slots.push((at, 0));
+                    targets.push(Target::Row(Tab::Trash, candidate.path.clone()));
+                    bytes += candidate.usage.allocated;
+                }
+            }
+        }
+        Tab::System => {
+            for (at, (item, candidate)) in report.system.iter().enumerate() {
+                if system_matches(needle, item) {
+                    slots.push((at, 0));
+                    targets.push(Target::Row(Tab::System, candidate.path.clone()));
+                    bytes += candidate.usage.allocated;
+                }
+            }
+        }
+        Tab::LargeFiles => {
+            for (at, candidate) in report.big.iter().enumerate() {
+                let path = candidate.path.to_string_lossy();
+                if found(needle, &[path.as_ref(), large_kind(candidate)]) {
+                    slots.push((at, 0));
+                    targets.push(Target::Row(Tab::LargeFiles, candidate.path.clone()));
                     bytes += candidate.usage.allocated;
                 }
             }
@@ -180,10 +266,17 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, safety: Option<Saf
             }
         }
         Tab::Issues => {
-            for (at, issue) in report.issues.iter().enumerate() {
+            let scan = report
+                .issues
+                .iter()
+                .enumerate()
+                .map(|(at, issue)| ((at, 0), issue));
+            let trash =
+                (report.trash_issues.iter().enumerate()).map(|(at, issue)| ((at, 1), issue));
+            for (slot, issue) in scan.chain(trash) {
                 let path = issue.path.to_string_lossy();
                 if found(needle, &[path.as_ref(), issue.message.as_str()]) {
-                    slots.push((at, 0));
+                    slots.push(slot);
                     targets.push(Target::Issue(issue.path.clone()));
                 }
             }
@@ -337,49 +430,66 @@ impl Kuizer {
             .into_any_element()
     }
 
-    pub(super) fn render_caches(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_caches(&self, apps: bool, cx: &mut Context<Self>) -> AnyElement {
         let Some(report) = self.report() else {
             return div().into_any_element();
         };
+        let tab = if apps { Tab::AppCaches } else { Tab::Caches };
         let header = table_header()
-            .child(div().w(unit(size::CHECK)))
+            .when(!apps, |this| this.child(div().w(unit(size::CHECK))))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(head(col::M, "Tool", Term::Tool))
+            .when(apps, |this| this.child(column(col::S).child("GROUP")))
             .child(column(col::XXL).child("CACHE"))
             .child(head(col::XS, "Changed", Term::Changed).text_right())
             .child(div().flex_1().child("PATH"));
-        let empty = if report.options.caches {
-            "No global caches found"
-        } else {
-            "Global caches were skipped for this scan"
+        let total = report
+            .caches
+            .iter()
+            .filter(|(cache, _)| developer(cache) != apps)
+            .count();
+        let empty = match (report.options.caches, apps) {
+            (false, _) => "Caches were skipped for this scan",
+            (true, false) => "No developer caches found",
+            (true, true) => "No app or browser caches found",
         };
         self.section_page(
             SectionPage {
-                tab: Tab::Caches,
-                id: "caches",
-                selector: "cache-list",
-                total: report.caches.len(),
+                tab,
+                id: if apps { "app-caches" } else { "caches" },
+                selector: if apps { "app-cache-list" } else { "cache-list" },
+                total,
                 banner: None,
                 empty: empty.into(),
                 filtered: "No caches match these filters",
             },
             header,
-            |app, range, cx| app.cache_rows(range, cx),
+            move |app, range, cx| app.cache_rows(tab, range, cx),
             cx,
         )
     }
 
-    fn cache_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn cache_rows(
+        &self,
+        tab: Tab,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
         let Some(report) = self.report() else {
             return Vec::new();
         };
-        let listed = self.listed(Tab::Caches);
+        let listed = self.listed(tab);
         let cursor = self.cursor_target();
         range
             .filter_map(|row| {
                 let (cache, candidate) = report.caches.get(listed.slots.get(row)?.0)?;
-                Some(self.cache_row(row, cache, candidate, cursor.as_ref(), cx))
+                Some(match tab {
+                    Tab::AppCaches => {
+                        self.app_cache_row(row, cache, candidate, cursor.as_ref(), cx)
+                    }
+                    _ => self.cache_row(row, cache, candidate, cursor.as_ref(), cx),
+                })
             })
             .collect()
     }
@@ -394,67 +504,259 @@ impl Kuizer {
     ) -> Stateful<Div> {
         let id = candidate.id;
         let checked = self.list.selection.contains(&(Source::Cache, id));
-        let review = candidate.rule.safety == Safety::Review;
         let row =
             table_row(("cache", id), checked).debug_selector(move || format!("cache-row-{index}"));
         let target = Target::Item(Source::Cache, id, candidate.path.clone());
         let look = self.look(Source::Cache, id, &candidate.path);
+        let row = self
+            .menu_row(row, target, cursor, cx)
+            .child(ui::check_mark(look.checked));
+        let ids = ["cache-size", "cache-safety", "cache-path"];
+        cache_cells(row, ids, cache, candidate, None).on_click(cx.listener(
+            move |app, event: &ClickEvent, _, cx| {
+                app.click_row(Source::Cache, id, event, cx);
+            },
+        ))
+    }
+
+    fn app_cache_row(
+        &self,
+        index: usize,
+        cache: &KnownCache,
+        candidate: &Candidate,
+        cursor: Option<&Target>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let row = table_row(("app-cache", candidate.id), false)
+            .debug_selector(move || format!("app-cache-row-{index}"));
+        let target = Target::Row(Tab::AppCaches, candidate.path.clone());
+        let row = self.menu_row(row, target, cursor, cx);
+        let ids = ["app-cache-size", "app-cache-safety", "app-cache-path"];
+        cache_cells(row, ids, cache, candidate, Some(cache.group))
+    }
+
+    pub(super) fn render_trash(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(report) = self.report() else {
+            return div().into_any_element();
+        };
+        let header = table_header()
+            .child(head(col::M, "Size", Term::Size).text_right())
+            .child(column(col::M).text_right().child("ITEMS"))
+            .child(div().flex_1().child("PATH"));
+        let empty = if report.options.trash {
+            "The trash is empty"
+        } else {
+            "The trash was skipped for this scan"
+        };
+        self.section_page(
+            SectionPage {
+                tab: Tab::Trash,
+                id: "trash",
+                selector: "trash-list",
+                total: report.trash.len(),
+                banner: None,
+                empty: empty.into(),
+                filtered: "No trash folders match this filter",
+            },
+            header,
+            |app, range, cx| app.trash_rows(range, cx),
+            cx,
+        )
+    }
+
+    fn trash_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let Some(report) = self.report() else {
+            return Vec::new();
+        };
+        let listed = self.listed(Tab::Trash);
+        let cursor = self.cursor_target();
+        range
+            .filter_map(|row| {
+                let (folder, candidate) = report.trash.get(listed.slots.get(row)?.0)?;
+                let id = candidate.id;
+                let line = table_row(("trash", id), false)
+                    .debug_selector(move || format!("trash-row-{row}"));
+                let target = Target::Row(Tab::Trash, candidate.path.clone());
+                Some(
+                    self.menu_row(line, target, cursor.as_ref(), cx)
+                        .child(size_cell(("trash-size", id), candidate))
+                        .child(
+                            column(col::M)
+                                .text_right()
+                                .text_color(theme::muted())
+                                .child(plural(folder.items, "item")),
+                        )
+                        .child(path_cell(("trash-path", id), &candidate.path)),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn render_system(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(report) = self.report() else {
+            return div().into_any_element();
+        };
+        let header = table_header()
+            .child(head(col::M, "Size", Term::Size).text_right())
+            .child(head(col::S, "Safety", Term::Safety))
+            .child(column(col::M).child("PASSWORD"))
+            .child(column(col::XXL).child("NAME"))
+            .child(div().flex_1().child("NOTE"));
+        let empty = if !report.options.system {
+            "System caches were skipped for this scan".to_owned()
+        } else if report.system_issues.is_empty() {
+            "No system package caches found".to_owned()
+        } else {
+            report.system_issues.join(". ")
+        };
+        let banner = (!report.system.is_empty() && !report.system_issues.is_empty())
+            .then(|| report.system_issues.join(". "));
+        self.section_page(
+            SectionPage {
+                tab: Tab::System,
+                id: "system",
+                selector: "system-list",
+                total: report.system.len(),
+                banner,
+                empty: empty.into(),
+                filtered: "No system caches match this filter",
+            },
+            header,
+            |app, range, cx| app.system_rows(range, cx),
+            cx,
+        )
+    }
+
+    fn system_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let Some(report) = self.report() else {
+            return Vec::new();
+        };
+        let listed = self.listed(Tab::System);
+        let cursor = self.cursor_target();
+        range
+            .filter_map(|row| {
+                let (item, candidate) = report.system.get(listed.slots.get(row)?.0)?;
+                Some(self.system_row(row, item, candidate, cursor.as_ref(), cx))
+            })
+            .collect()
+    }
+
+    fn system_row(
+        &self,
+        index: usize,
+        item: &system::Item,
+        candidate: &Candidate,
+        cursor: Option<&Target>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = candidate.id;
+        let row =
+            table_row(("system", id), false).debug_selector(move || format!("system-row-{index}"));
+        let target = Target::Row(Tab::System, candidate.path.clone());
+        let size = if item.size_known {
+            theme::bytes(item.bytes)
+        } else {
+            "Unknown".to_owned()
+        };
         self.menu_row(row, target, cursor, cx)
-            .child(ui::check_mark(look.checked))
             .child(
                 column(col::M)
-                    .id(("cache-size", id))
                     .text_right()
-                    .tip(size_details(candidate, &[]))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(theme::bytes(candidate.usage.allocated)),
+                    .when(!item.size_known, |this| this.text_color(theme::faint()))
+                    .child(size),
             )
-            .child(
-                column(col::S)
-                    .flex()
-                    .child(ui::safety_label(("cache-safety", id), review)),
-            )
+            .child(column(col::S).flex().child(ui::safety_label(
+                ("system-safety", id),
+                item.safety == Safety::Review,
+            )))
             .child(
                 column(col::M)
                     .text_color(theme::muted())
-                    .child(cache.tool.clone()),
+                    .child(if item.needs_root { "Yes" } else { "No" }),
             )
-            .child(column(col::XXL).truncate().child(cache.name.clone()))
             .child(
-                column(col::XS)
-                    .text_right()
-                    .text_color(theme::muted())
-                    .child(theme::age(candidate.newest)),
+                column(col::XXL)
+                    .id(("system-name", id))
+                    .truncate()
+                    .tip(tooltip::plain(format!(
+                        "{}  {}",
+                        item.manager.name(),
+                        item.id
+                    )))
+                    .child(item.label.clone()),
             )
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .id(("cache-path", id))
-                            .truncate()
-                            .text_color(theme::muted())
-                            .tip(tooltip::path(&candidate.path))
-                            .child(display_path(&candidate.path)),
-                    )
-                    .when(!cache.note.is_empty(), |this| {
-                        this.child(
-                            div()
-                                .truncate()
-                                .text_size(unit(font::SMALL))
-                                .text_color(theme::faint())
-                                .child(cache.note.clone()),
-                        )
-                    }),
+                    .truncate()
+                    .text_color(theme::muted())
+                    .child(item.note.clone()),
             )
-            .h(unit(size::row_tall()))
-            .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
-                app.click_row(Source::Cache, id, event, cx);
-            }))
+    }
+
+    pub(super) fn render_large_files(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(report) = self.report() else {
+            return div().into_any_element();
+        };
+        let header = table_header()
+            .child(head(col::M, "Size", Term::Size).text_right())
+            .child(column(col::XS).text_right().child("MODIFIED"))
+            .child(column(col::S).child("KIND"))
+            .child(div().flex_1().child("PATH"));
+        let empty = if report.options.big {
+            "No large files or old downloads found. The window looks in the scanned folders and Downloads; kuizer big searches the whole home folder"
+        } else {
+            "Large files were skipped for this scan"
+        };
+        self.section_page(
+            SectionPage {
+                tab: Tab::LargeFiles,
+                id: "large-files",
+                selector: "large-list",
+                total: report.big.len(),
+                banner: None,
+                empty: empty.into(),
+                filtered: "No large files match this filter",
+            },
+            header,
+            |app, range, cx| app.large_rows(range, cx),
+            cx,
+        )
+    }
+
+    fn large_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let Some(report) = self.report() else {
+            return Vec::new();
+        };
+        let listed = self.listed(Tab::LargeFiles);
+        let cursor = self.cursor_target();
+        range
+            .filter_map(|row| {
+                let candidate = report.big.get(listed.slots.get(row)?.0)?;
+                let id = candidate.id;
+                let line = table_row(("large", id), false)
+                    .debug_selector(move || format!("large-row-{row}"));
+                let target = Target::Row(Tab::LargeFiles, candidate.path.clone());
+                Some(
+                    self.menu_row(line, target, cursor.as_ref(), cx)
+                        .child(size_cell(("large-size", id), candidate))
+                        .child(
+                            column(col::XS)
+                                .text_right()
+                                .text_color(theme::muted())
+                                .child(theme::age(candidate.newest)),
+                        )
+                        .child(
+                            column(col::S)
+                                .text_color(theme::muted())
+                                .child(large_kind(candidate)),
+                        )
+                        .child(path_cell(("large-path", id), &candidate.path)),
+                )
+            })
+            .collect()
     }
 
     pub(super) fn render_toolchains(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -696,6 +998,96 @@ impl Kuizer {
     }
 }
 
+fn size_cell(id: (&'static str, u64), candidate: &Candidate) -> Stateful<Div> {
+    column(col::M)
+        .id(id)
+        .text_right()
+        .tip(size_details(candidate, &[]))
+        .font_weight(FontWeight::MEDIUM)
+        .child(theme::bytes(candidate.usage.allocated))
+}
+
+fn path_cell(id: (&'static str, u64), path: &Path) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_color(theme::muted())
+        .tip(tooltip::path(path))
+        .child(display_path(path))
+}
+
+fn cache_cells(
+    row: Stateful<Div>,
+    ids: [&'static str; 3],
+    cache: &KnownCache,
+    candidate: &Candidate,
+    group: Option<Group>,
+) -> Stateful<Div> {
+    let id = candidate.id;
+    let review = candidate.rule.safety == Safety::Review;
+    let [size_id, safety_id, path_id] = ids;
+    row.child(
+        column(col::M)
+            .id((size_id, id))
+            .text_right()
+            .tip(size_details(candidate, &[]))
+            .font_weight(FontWeight::MEDIUM)
+            .child(theme::bytes(candidate.usage.allocated)),
+    )
+    .child(
+        column(col::S)
+            .flex()
+            .child(ui::safety_label((safety_id, id), review)),
+    )
+    .child(
+        column(col::M)
+            .text_color(theme::muted())
+            .child(cache.tool.clone()),
+    )
+    .when_some(group, |this, group| {
+        this.child(
+            column(col::S)
+                .text_color(theme::muted())
+                .child(group_label(group)),
+        )
+    })
+    .child(column(col::XXL).truncate().child(cache.name.clone()))
+    .child(
+        column(col::XS)
+            .text_right()
+            .text_color(theme::muted())
+            .child(theme::age(candidate.newest)),
+    )
+    .child(
+        div()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .id((path_id, id))
+                    .truncate()
+                    .text_color(theme::muted())
+                    .tip(tooltip::path(&candidate.path))
+                    .child(display_path(&candidate.path)),
+            )
+            .when(!cache.note.is_empty(), |this| {
+                this.child(
+                    div()
+                        .truncate()
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::faint())
+                        .child(cache.note.clone()),
+                )
+            }),
+    )
+    .h(unit(size::row_tall()))
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
@@ -802,6 +1194,122 @@ mod tests {
             assert!(
                 matches!(app.session.phase, Phase::Start),
                 "Esc backs out of a failed scan to the start screen"
+            );
+        });
+    }
+
+    fn cache(name: &str, group: Group) -> KnownCache {
+        KnownCache {
+            name: name.to_owned(),
+            tool: name.to_owned(),
+            group,
+            category: kuizer::detect::Category::Cache,
+            kind: kuizer::detect::Kind::Dir,
+            path: PathBuf::from(format!("/c/{name}")),
+            safety: Safety::Safe,
+            note: String::new(),
+            processes: Vec::new(),
+        }
+    }
+
+    fn empty_report(view: &Entity<Kuizer>, cx: &mut VisualTestContext) -> Report {
+        view.read_with(cx, |app, _| {
+            Report::empty(&[PathBuf::from("/p")], &app.session.options)
+        })
+    }
+
+    fn show(view: &Entity<Kuizer>, cx: &mut VisualTestContext, report: Report, tab: Tab) {
+        view.update(cx, |app, cx| {
+            app.session.roots = report.roots.clone();
+            app.session.phase = Phase::Ready(Box::new(report));
+            app.refresh_stats();
+            app.list.tab = tab;
+            cx.notify();
+        });
+        draw(cx);
+    }
+
+    #[gpui::test]
+    fn app_caches_and_developer_caches_split_by_group(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = open(cx, dir.path().join("recent"));
+        let mut report = empty_report(&view, cx);
+        report.caches = vec![
+            (
+                cache("npm", Group::Developer),
+                artifact(1, Path::new("/c/npm")),
+            ),
+            (
+                cache("thumbnails", Group::Apps),
+                artifact(2, Path::new("/c/thumbnails")),
+            ),
+        ];
+        show(&view, cx, report, Tab::Caches);
+        assert!(cx.debug_bounds("cache-row-0").is_some());
+        view.update(cx, |app, cx| {
+            assert_eq!(app.counts(Tab::Caches), (1, 1));
+            assert_eq!(app.counts(Tab::AppCaches), (1, 1));
+            assert_eq!(
+                &*app.targets(Tab::AppCaches),
+                [Target::Row(Tab::AppCaches, PathBuf::from("/c/thumbnails"))]
+            );
+            app.list.filters.insert(Tab::AppCaches, "apps".to_owned());
+            assert_eq!(app.counts(Tab::AppCaches), (1, 1), "the group is matched");
+            app.list.filters.clear();
+            app.list.tab = Tab::AppCaches;
+            cx.notify();
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("app-cache-row-0").is_some());
+    }
+
+    #[gpui::test]
+    fn new_sections_list_their_rows(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = open(cx, dir.path().join("recent"));
+        let mut report = empty_report(&view, cx);
+        let folder = kuizer::trashcan::Folder {
+            path: PathBuf::from("/t/Trash"),
+            items: 3,
+            layout: kuizer::trashcan::Layout::Freedesktop,
+        };
+        report.trash = vec![(folder, artifact(1, Path::new("/t/Trash")))];
+        let item = system::Item {
+            manager: system::Manager::Pacman,
+            id: "pkg".to_owned(),
+            label: "Package cache".to_owned(),
+            bytes: 0,
+            size_known: false,
+            safety: Safety::Review,
+            needs_root: true,
+            note: String::new(),
+        };
+        let candidate = item.candidate(1);
+        report.system = vec![(item, candidate)];
+        report.big = vec![
+            artifact(1, Path::new("/p/disk.iso")),
+            artifact(2, Path::new("/p/video.mkv")),
+        ];
+        show(&view, cx, report, Tab::Trash);
+        for (tab, row) in [
+            (Tab::Trash, "trash-row-0"),
+            (Tab::System, "system-row-0"),
+            (Tab::LargeFiles, "large-row-0"),
+        ] {
+            view.update(cx, |app, cx| {
+                app.list.tab = tab;
+                cx.notify();
+            });
+            draw(cx);
+            assert!(cx.debug_bounds(row).is_some(), "{row} is not shown");
+            assert!(!tab.selects(), "{tab:?} rows are read-only for now");
+        }
+        cx.simulate_keystrokes("j");
+        view.read_with(cx, |app, _| {
+            assert_eq!(
+                app.cursor_target(),
+                Some(Target::Row(Tab::LargeFiles, PathBuf::from("/p/video.mkv"))),
+                "the list motions move through the new lists"
             );
         });
     }

@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use kuizer::caches::KnownCache;
+use kuizer::catalog::Group;
 use kuizer::detect::{Category, Safety};
 use kuizer::history::{self, History, TrashSnapshot};
 use kuizer::scan::Candidate;
@@ -309,6 +311,16 @@ fn count(report: &Report, source: Source) -> usize {
     }
 }
 
+/// @name developer
+/// @description Whether a cache belongs to Developer caches rather than App caches: the ones
+/// package managers and build tools keep, as opposed to apps, browsers and the desktop.
+///
+/// @example
+/// let developer = report.caches.iter().filter(|(cache, _)| stats::developer(cache)).count();
+pub fn developer(cache: &KnownCache) -> bool {
+    cache.group == Group::Developer
+}
+
 fn by_category(candidates: &[Candidate]) -> Vec<(Category, u64)> {
     let mut bytes: Vec<(Category, u64)> = Category::ALL.into_iter().map(|key| (key, 0)).collect();
     for candidate in candidates {
@@ -379,8 +391,12 @@ pub struct Charts {
 pub struct ReportStats {
     pub artifacts: Totals,
     pub caches: Totals,
+    pub app_caches: Totals,
     pub toolchains: Totals,
     pub docker: Totals,
+    pub trash: Totals,
+    pub system: Totals,
+    pub big: Totals,
     /// Bytes of the project artifacts per category, largest first.
     pub categories: Vec<(Category, u64)>,
     charts: OnceCell<Charts>,
@@ -390,9 +406,25 @@ impl ReportStats {
     pub fn new(report: &Report) -> Self {
         Self {
             artifacts: Totals::of(report.section(Source::Artifact)),
-            caches: Totals::of(report.section(Source::Cache)),
+            caches: Totals::of(
+                report
+                    .caches
+                    .iter()
+                    .filter(|(cache, _)| developer(cache))
+                    .map(|(_, candidate)| candidate),
+            ),
+            app_caches: Totals::of(
+                report
+                    .caches
+                    .iter()
+                    .filter(|(cache, _)| !developer(cache))
+                    .map(|(_, candidate)| candidate),
+            ),
             toolchains: Totals::of(report.section(Source::Toolchain)),
             docker: Totals::of(report.section(Source::Docker)),
+            trash: Totals::of(report.section(Source::Trash)),
+            system: Totals::of(report.system.iter().map(|(_, candidate)| candidate)),
+            big: Totals::of(report.section(Source::Big)),
             categories: by_category(&report.candidates),
             charts: OnceCell::new(),
         }
@@ -402,6 +434,7 @@ impl ReportStats {
     pub fn space(&self) -> u64 {
         self.artifacts.all.bytes
             + self.caches.all.bytes
+            + self.app_caches.all.bytes
             + self.toolchains.all.bytes
             + self.docker.all.bytes
     }

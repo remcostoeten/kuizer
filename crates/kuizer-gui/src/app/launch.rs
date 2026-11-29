@@ -345,11 +345,35 @@ impl Kuizer {
             )
             .child(
                 ui::option_row(
-                    "Global caches",
-                    "Measure npm, cargo, pip and other caches in your home folder",
+                    "Caches",
+                    "Measure npm, cargo and pip caches, and the caches apps and browsers keep in your home folder",
                 )
                 .child(toggle("opt-caches", options.caches, |options| {
                     options.caches = !options.caches;
+                })),
+            )
+            .child(
+                ui::option_row("Trash", "Measure what is already in the trash")
+                    .child(toggle("opt-trash", options.trash, |options| {
+                        options.trash = !options.trash;
+                    })),
+            )
+            .child(
+                ui::option_row(
+                    "System caches",
+                    "List the downloads and logs your package tools keep, such as pacman, apt and the journal",
+                )
+                .child(toggle("opt-system", options.system, |options| {
+                    options.system = !options.system;
+                })),
+            )
+            .child(
+                ui::option_row(
+                    "Large files",
+                    "Find large files in the scanned folders and old downloads in Downloads",
+                )
+                .child(toggle("opt-big", options.big, |options| {
+                    options.big = !options.big;
                 })),
             )
             .child(

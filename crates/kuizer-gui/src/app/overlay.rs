@@ -341,6 +341,7 @@ impl Kuizer {
         let totals = match self.list.tab {
             Tab::Artifacts => Some(&self.session.report_stats.artifacts),
             Tab::Caches => Some(&self.session.report_stats.caches),
+            Tab::AppCaches => Some(&self.session.report_stats.app_caches),
             Tab::Toolchains => Some(&self.session.report_stats.toolchains),
             Tab::Docker => Some(&self.session.report_stats.docker),
             _ => None,

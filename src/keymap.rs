@@ -97,7 +97,7 @@ impl Scope {
 }
 
 macro_rules! actions {
-    ($($action:ident => $name:literal, $($scope:ident: [$($key:literal),+]),+;)+) => {
+    ($($action:ident => $name:literal, $($scope:ident: [$($key:literal),*]),+;)+) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
         pub enum Action { $($action),+ }
 
@@ -120,7 +120,7 @@ macro_rules! actions {
         }
 
         const DEFAULTS: &[(Action, Scope, &[&str])] = &[
-            $($((Action::$action, Scope::$scope, &[$($key),+])),+),+
+            $($((Action::$action, Scope::$scope, &[$($key),*])),+),+
         ];
     }
 }
@@ -140,9 +140,13 @@ actions! {
     Toolchains => "view.toolchains", Gui: ["shift-4"], Tui: ["5"];
     Docker => "view.docker", Gui: ["shift-5"], Tui: ["6"];
     Repos => "view.repos", Gui: ["shift-6"], Tui: ["7"];
-    Duplicates => "view.duplicates", Gui: ["shift-7"], Tui: ["3"];
-    History => "view.history", Gui: ["shift-8"], Tui: ["8"];
-    Issues => "view.issues", Gui: ["shift-9"], Tui: ["4"];
+    AppCaches => "view.app_caches", Gui: ["shift-7"];
+    Trash => "view.trash", Gui: ["shift-8"];
+    System => "view.system", Gui: ["shift-9"];
+    LargeFiles => "view.large_files", Gui: [];
+    Duplicates => "view.duplicates", Gui: [], Tui: ["3"];
+    History => "view.history", Gui: [], Tui: ["8"];
+    Issues => "view.issues", Gui: [], Tui: ["4"];
     SpaceMap => "map.toggle", Gui: ["m"];
     NextTab => "view.next", Gui: ["ctrl-tab"];
     PreviousTab => "view.previous", Gui: ["ctrl-shift-tab"];

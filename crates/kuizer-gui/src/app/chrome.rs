@@ -320,17 +320,21 @@ impl Kuizer {
         match tab {
             Tab::Overview => None,
             Tab::Artifacts => Some(report.candidates.len()),
-            Tab::Caches => Some(report.caches.len()),
+            Tab::Caches => Some(self.session.report_stats.caches.all.count),
+            Tab::AppCaches => Some(self.session.report_stats.app_caches.all.count),
             Tab::Toolchains => Some(report.toolchains.len()),
             Tab::Docker => Some(report.docker.len()),
             Tab::Repos => Some(report.repos.len()),
+            Tab::Trash => Some(report.trash.len()),
+            Tab::System => Some(report.system.len()),
+            Tab::LargeFiles => Some(report.big.len()),
             Tab::Duplicates => report.duplicates.as_ref().map(|found| found.groups.len()),
             Tab::History => report
                 .history
                 .as_ref()
                 .ok()
                 .map(|view| view.delete_runs().count()),
-            Tab::Issues => Some(report.issues.len()),
+            Tab::Issues => Some(report.issues.len() + report.trash_issues.len()),
         }
     }
 
@@ -341,8 +345,12 @@ impl Kuizer {
             Tab::Overview | Tab::History | Tab::Issues => return None,
             Tab::Artifacts => self.session.report_stats.artifacts.all.bytes,
             Tab::Caches => self.session.report_stats.caches.all.bytes,
+            Tab::AppCaches => self.session.report_stats.app_caches.all.bytes,
             Tab::Toolchains => self.session.report_stats.toolchains.all.bytes,
             Tab::Docker => self.session.report_stats.docker.all.bytes,
+            Tab::Trash => self.session.report_stats.trash.all.bytes,
+            Tab::System => self.session.report_stats.system.all.bytes,
+            Tab::LargeFiles => self.session.report_stats.big.all.bytes,
             Tab::Repos => self.reclaimable(report).repos,
             Tab::Duplicates => self.reclaimable(report).duplicates,
         };
@@ -425,6 +433,7 @@ impl Kuizer {
         let parts = [
             (Tab::Artifacts, stats.artifacts.all.bytes),
             (Tab::Caches, stats.caches.all.bytes),
+            (Tab::AppCaches, stats.app_caches.all.bytes),
             (Tab::Docker, stats.docker.all.bytes),
             (Tab::Toolchains, stats.toolchains.all.bytes),
         ];

@@ -38,7 +38,7 @@ impl Step {
     pub fn label(self) -> &'static str {
         match self {
             Self::Folders => "Scan folders",
-            Self::Caches => "Measure global caches",
+            Self::Caches => "Measure caches",
             Self::Toolchains => "Measure toolchains",
             Self::Trash => "Measure the trash",
             Self::System => "List system package caches",

@@ -56,6 +56,18 @@ impl Kuizer {
                 ]
             }
             Target::Duplicate(_) | Target::Issue(_) => vec![reveal, copy, exclude],
+            Target::Row(Tab::System, _) => vec![
+                reveal.unless(Some(TOOL_MANAGED)),
+                copy.unless(Some(TOOL_MANAGED)),
+            ],
+            Target::Row(Tab::Trash, _) => vec![
+                reveal.tip("Open the trash folder"),
+                copy,
+                exclude.unless(Some(
+                    "The trash is measured on its own, not in the scanned folders",
+                )),
+            ],
+            Target::Row(..) => vec![reveal, copy, exclude],
             Target::Repo(root) => {
                 let scope = GitScope::One(root.clone());
                 vec![

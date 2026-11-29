@@ -178,6 +178,7 @@ enum Dialog {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Target {
     Item(Source, u64, PathBuf),
+    Row(Tab, PathBuf),
     Duplicate(PathBuf),
     Issue(PathBuf),
     Run(u64, String),
@@ -191,7 +192,9 @@ impl Target {
             Self::Item(Source::Cache, ..) => Tab::Caches,
             Self::Item(Source::Toolchain, ..) => Tab::Toolchains,
             Self::Item(Source::Docker, ..) => Tab::Docker,
-            Self::Item(Source::Trash | Source::Big, ..) => Tab::Overview,
+            Self::Item(Source::Trash, ..) => Tab::Trash,
+            Self::Item(Source::Big, ..) => Tab::LargeFiles,
+            Self::Row(tab, _) => *tab,
             Self::Duplicate(_) => Tab::Duplicates,
             Self::Issue(_) => Tab::Issues,
             Self::Run(..) => Tab::History,
@@ -205,7 +208,8 @@ impl Target {
             | Self::Duplicate(path)
             | Self::Issue(path)
             | Self::Repo(path) => Some(path),
-            Self::Run(..) => None,
+            Self::Row(Tab::System, _) | Self::Run(..) => None,
+            Self::Row(_, path) => Some(path),
         }
     }
 }
@@ -295,6 +299,7 @@ struct Menu {
 const WAIT_FOR_REFRESH: &str = "Available once the fresh scan finishes";
 const WAIT_FOR_RESTORE: &str = "Available once the restore finishes";
 const NOT_ON_DISK: &str = "Docker and Podman objects are not files on disk";
+const TOOL_MANAGED: &str = "Package tools keep these caches; they have no single path to open";
 const EXCLUDE_TIP: &str =
     "Skip this path in every future scan. It is added to scan.exclude in the config file";
 
@@ -535,6 +540,10 @@ impl Kuizer {
                     Tab::Toolchains,
                     Tab::Docker,
                     Tab::Repos,
+                    Tab::AppCaches,
+                    Tab::Trash,
+                    Tab::System,
+                    Tab::LargeFiles,
                     Tab::Duplicates,
                     Tab::History,
                     Tab::Issues,
@@ -1032,10 +1041,14 @@ impl Kuizer {
                 let list = match self.list.tab {
                     Tab::Overview => self.render_overview(cx),
                     Tab::Artifacts => self.render_artifacts(cx),
-                    Tab::Caches => self.render_caches(cx),
+                    Tab::Caches => self.render_caches(false, cx),
                     Tab::Toolchains => self.render_toolchains(cx),
                     Tab::Docker => self.render_docker(cx),
                     Tab::Repos => self.render_repos(cx),
+                    Tab::AppCaches => self.render_caches(true, cx),
+                    Tab::Trash => self.render_trash(cx),
+                    Tab::System => self.render_system(cx),
+                    Tab::LargeFiles => self.render_large_files(cx),
                     Tab::Duplicates => self.render_duplicates(cx),
                     Tab::History => self.render_history(cx),
                     Tab::Issues => self.render_issues(cx),
@@ -1517,7 +1530,8 @@ impl Kuizer {
             .list_toolbar(cx)
             .child(div().flex_1())
             .child(self.tally(Tab::Issues, None));
-        if report.issues.is_empty() {
+        let total = report.issues.len() + report.trash_issues.len();
+        if total == 0 {
             return framed(
                 toolbar,
                 empty_list(
@@ -1553,7 +1567,7 @@ impl Kuizer {
                 if count == 0 {
                     empty_list(
                         Tab::Issues,
-                        report.issues.len(),
+                        total,
                         "The scan reported no issues",
                         "No issues match this filter",
                     )
@@ -1572,10 +1586,15 @@ impl Kuizer {
         let cursor = self.cursor_target();
         range
             .filter_map(|row| {
-                let index = listed.slots.get(row)?.0;
-                let issue = report.issues.get(index)?;
+                let slot = *listed.slots.get(row)?;
+                let issue = lists::issue_at(report, slot)?;
+                let (row_id, path_id) = match slot.1 {
+                    0 => ("issue-row", "issue"),
+                    _ => ("trash-issue-row", "trash-issue"),
+                };
+                let index = slot.0;
                 let line = div()
-                    .id(("issue-row", index))
+                    .id((row_id, index))
                     .flex()
                     .flex_col()
                     .justify_center()
@@ -1588,7 +1607,7 @@ impl Kuizer {
                     self.menu_row(line, Target::Issue(issue.path.clone()), cursor.as_ref(), cx)
                         .child(
                             div()
-                                .id(("issue", index))
+                                .id((path_id, index))
                                 .truncate()
                                 .tip(tooltip::path(&issue.path))
                                 .child(display_path(&issue.path)),

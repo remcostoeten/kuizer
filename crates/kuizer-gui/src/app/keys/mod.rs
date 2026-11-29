@@ -8,13 +8,15 @@ use gpui::{Keystroke, ScrollStrategy};
 use super::*;
 use crate::commands::Spec;
 use crate::palette;
+use crate::stats::developer;
 use crate::treemap;
 
 const START_FIRST: &str = "Start a scan first";
 const NEEDS_SCAN: &str = "Available once a scan is shown";
 const WAIT_FOR_SCAN: &str = "Available once the scan finishes";
 pub(super) const WAIT_FOR_CLEANUP: &str = "Available once the cleanup finishes";
-const SELECT_LISTS: &str = "Available in Project artifacts, Global caches, Toolchains and Docker";
+const SELECT_LISTS: &str =
+    "Available in Project artifacts, Developer caches, Toolchains and Docker";
 const LISTS_ONLY: &str = "Available in a list section";
 const NO_ROWS: &str = "This list has no rows";
 
@@ -953,6 +955,11 @@ impl Kuizer {
             Command::Reveal if matches!(cursor(), Some(Target::Item(Source::Docker, ..))) => {
                 Some(NOT_ON_DISK)
             }
+            Command::Reveal | Command::CopyPath
+                if matches!(cursor(), Some(Target::Row(Tab::System, _))) =>
+            {
+                Some(TOOL_MANAGED)
+            }
             Command::Down
             | Command::Up
             | Command::First
@@ -1650,14 +1657,26 @@ impl Kuizer {
         let total = match tab {
             Tab::Overview => 0,
             Tab::Artifacts => report.candidates.len(),
-            Tab::Caches => report.caches.len(),
+            Tab::Caches => report
+                .caches
+                .iter()
+                .filter(|(cache, _)| developer(cache))
+                .count(),
+            Tab::AppCaches => report
+                .caches
+                .iter()
+                .filter(|(cache, _)| !developer(cache))
+                .count(),
             Tab::Toolchains => report.toolchains.len(),
             Tab::Docker => report.docker.len(),
             Tab::Repos => report.repos.len(),
+            Tab::Trash => report.trash.len(),
+            Tab::System => report.system.len(),
+            Tab::LargeFiles => report.big.len(),
             Tab::Duplicates => report.duplicates.as_ref().map_or(0, |found| {
                 found.groups.iter().map(|group| group.members.len()).sum()
             }),
-            Tab::Issues => report.issues.len(),
+            Tab::Issues => report.issues.len() + report.trash_issues.len(),
             Tab::History => report
                 .history
                 .as_ref()

@@ -371,7 +371,7 @@ fn the_sidebar_switches_sections_during_a_scan(cx: &mut TestAppContext) {
         cx.notify();
     });
     for (label, shown) in [
-        ("Global caches", "Global caches are off for this scan"),
+        ("Developer caches", "Caches are off for this scan"),
         ("History", "Reading the cleanup history"),
         ("Duplicates", "Searched on request once the scan is done"),
     ] {

@@ -13,6 +13,10 @@ pub enum Icon {
     Toolchains,
     Docker,
     Repos,
+    AppCaches,
+    Trash,
+    System,
+    LargeFiles,
     Duplicates,
     History,
     Issues,
@@ -24,13 +28,17 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 14] = [
+    pub const ALL: [Icon; 18] = [
         Self::Overview,
         Self::Artifacts,
         Self::Caches,
         Self::Toolchains,
         Self::Docker,
         Self::Repos,
+        Self::AppCaches,
+        Self::Trash,
+        Self::System,
+        Self::LargeFiles,
         Self::Duplicates,
         Self::History,
         Self::Issues,
@@ -49,6 +57,10 @@ impl Icon {
             Self::Toolchains => "toolchains",
             Self::Docker => "docker",
             Self::Repos => "repos",
+            Self::AppCaches => "app-caches",
+            Self::Trash => "trash",
+            Self::System => "system",
+            Self::LargeFiles => "large-files",
             Self::Duplicates => "duplicates",
             Self::History => "history",
             Self::Issues => "issues",
@@ -79,6 +91,18 @@ impl Icon {
             }
             Self::Repos => {
                 r#"<line x1="6" x2="6" y1="3" y2="15"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>"#
+            }
+            Self::AppCaches => {
+                r#"<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M2 9h20"/><path d="M6 4v5"/><path d="M10 4v5"/>"#
+            }
+            Self::Trash => {
+                r#"<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>"#
+            }
+            Self::System => {
+                r#"<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01"/><path d="M10 16h.01"/>"#
+            }
+            Self::LargeFiles => {
+                r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 18v-2"/><path d="M12 18v-4"/><path d="M16 18v-6"/>"#
             }
             Self::Duplicates => {
                 r#"<path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>"#

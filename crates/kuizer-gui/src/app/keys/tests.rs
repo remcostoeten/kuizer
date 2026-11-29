@@ -255,6 +255,19 @@ fn a_blocked_command_is_grey_and_does_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn digits_follow_the_sidebar_order(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    cx.update(bind_keys);
+    let (view, cx) = scanned(cx, dir.path(), Tab::Overview);
+    for (digit, &tab) in Tab::ALL.iter().enumerate().skip(1).take(8) {
+        cx.simulate_keystrokes(&format!("shift-{}", digit + 1));
+        view.read_with(cx, |app, _| {
+            assert_eq!(app.list.tab, tab, "shift-{}", digit + 1)
+        });
+    }
+}
+
+#[gpui::test]
 fn disabled_route_shortcuts_leave_the_section_alone(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     cx.update(bind_keys);
