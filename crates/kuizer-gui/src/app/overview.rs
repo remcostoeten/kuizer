@@ -600,31 +600,61 @@ fn hero_figure(
 }
 
 pub(super) fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
-    let safe = figures.artifacts.safe.bytes;
-    let review = figures.artifacts.review.bytes;
+    let artifact_safe = figures.artifacts.safe.bytes;
+    let artifact_review = figures.artifacts.review.bytes;
     let caches = figures.caches.all.bytes + figures.app_caches.all.bytes;
+    let trash = figures.trash.all.bytes;
+    let system = figures.system.all.bytes;
     let toolchains = figures.toolchains.safe.bytes;
     let containers = figures.docker.safe.bytes;
     let duplicates = report
         .duplicates
         .as_ref()
         .map_or(0, kuizer::dupes::Duplicates::reclaimable);
-    let reclaimable = safe + review + caches + toolchains + containers + duplicates;
+    let safe = artifact_safe
+        + figures.caches.safe.bytes
+        + figures.app_caches.safe.bytes
+        + figures.trash.safe.bytes
+        + figures.system.safe.bytes
+        + toolchains
+        + containers;
+    let review = artifact_review
+        + figures.caches.review.bytes
+        + figures.app_caches.review.bytes
+        + figures.system.review.bytes;
+    let reclaimable = artifact_safe
+        + artifact_review
+        + caches
+        + trash
+        + system
+        + toolchains
+        + containers
+        + duplicates;
     let mut segments = vec![
         Segment {
             label: "Safe artifacts".into(),
-            bytes: safe,
+            bytes: artifact_safe,
             fill: theme::bar_strong(),
         },
         Segment {
             label: "Needs review".into(),
-            bytes: review,
+            bytes: artifact_review,
             fill: theme::review(),
         },
         Segment {
             label: "Caches".into(),
             bytes: caches,
             fill: theme::bar(),
+        },
+        Segment {
+            label: "Trash".into(),
+            bytes: trash,
+            fill: theme::ok(),
+        },
+        Segment {
+            label: "System caches".into(),
+            bytes: system,
+            fill: theme::bar_mid(),
         },
         Segment {
             label: "Unused toolchains".into(),
