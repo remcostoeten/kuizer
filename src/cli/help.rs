@@ -528,7 +528,7 @@ pub(super) fn big_help() -> String {
         (
             "kuizer big",
             "",
-            "List files of 500 MB and more under your home folder",
+            "List files of 250 MB and more under your home folder",
         ),
         (
             "kuizer big",

@@ -180,7 +180,11 @@ impl Scope {
     pub fn matches(&self, candidate: &Candidate) -> bool {
         (self.categories.is_empty() || self.categories.contains(&candidate.rule.category))
             && candidate.usage.allocated >= self.min_size
-            && (self.rules.is_empty() || self.rules.contains(&candidate.rule.name))
+            && (self.rules.is_empty()
+                || self
+                    .rules
+                    .iter()
+                    .any(|rule| crate::caches::matches_rule(rule, &candidate.rule.name)))
             && self.projects.as_ref().is_none_or(|projects| {
                 candidate
                     .project

@@ -58,7 +58,7 @@ pub fn select(mut candidates: Vec<Candidate>, selections: &[Selection]) -> Vec<C
         selections.iter().any(|selection| match selection {
             Selection::Safe => candidate.rule.safety == Safety::Safe,
             Selection::All => true,
-            Selection::Rule(name) => &candidate.rule.name == name,
+            Selection::Rule(name) => crate::caches::matches_rule(name, &candidate.rule.name),
         })
     });
     sort_candidates(&mut candidates, SortKey::Size);

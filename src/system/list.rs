@@ -72,7 +72,7 @@ pub fn list(config: &SystemConfig, tools: &Tools) -> Listing {
 
     for &manager in &config.managers {
         match manager {
-            Manager::Pacman => list_pacman(tools, &mut listing),
+            Manager::Pacman => list_pacman(config, tools, &mut listing),
             Manager::Apt => list_apt(tools, &mut listing),
             Manager::Dnf => list_dnf(tools, &mut listing),
             Manager::Zypper => list_zypper(tools, &mut listing),
@@ -176,12 +176,22 @@ fn pacman_cache_dirs(conf: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-fn list_pacman(tools: &Tools, listing: &mut Listing) {
+fn list_pacman(config: &SystemConfig, tools: &Tools, listing: &mut Listing) {
     if find_program(tools, "pacman").is_none() {
         return;
     }
     let dirs = pacman_cache_dirs(&tools.pacman_conf);
     let bytes = measure_dirs(&dirs);
+    let note = if find_program(tools, "paccache").is_some() {
+        match config.pacman_keep {
+            1 => "Downloaded packages. Cleaning keeps the newest version of each, so you can still downgrade.".to_owned(),
+            keep => format!(
+                "Downloaded packages. Cleaning keeps the {keep} newest versions of each, so you can still downgrade."
+            ),
+        }
+    } else {
+        "Downloaded packages. Cleaning runs pacman -Sc, keeping only installed versions.".to_owned()
+    };
     listing.items.push(Item {
         manager: Manager::Pacman,
         id: "pacman-cache".to_owned(),
@@ -190,7 +200,7 @@ fn list_pacman(tools: &Tools, listing: &mut Listing) {
         size_known: true,
         safety: Safety::Safe,
         needs_root: true,
-        note: "Downloaded packages. Cleaning keeps the two newest versions of each, so you can still downgrade.".to_owned(),
+        note,
     });
 }
 
@@ -462,6 +472,15 @@ mod tests {
         assert!(item.needs_root);
         assert_eq!(item.safety, Safety::Safe);
         assert!(item.bytes >= 2 * 1024 * 1024);
+        assert!(item.note.contains("pacman -Sc"));
+
+        script(tmp.path(), "paccache", "exit 0");
+        let cfg = SystemConfig {
+            pacman_keep: 3,
+            ..SystemConfig::default()
+        };
+        let with_paccache = list(&cfg, &tools_in(tmp.path()));
+        assert!(with_paccache.items[0].note.contains("3 newest versions"));
     }
 
     #[test]

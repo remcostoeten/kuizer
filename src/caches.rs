@@ -13,9 +13,20 @@ use crate::scan::{self, Cancel, Candidate, Usage};
 
 pub use crate::catalog::Locations;
 
-const FLATPAK_ENTRY: &str = "flatpak-app-caches";
+pub const FLATPAK_ENTRY: &str = "flatpak-app-caches";
+pub const FLATPAK_PREFIX: &str = "flatpak:";
 
 const UNKNOWN_CACHE_NOTE: &str = "No catalog entry. Programs keep data they can rebuild in this folder, but check which program owns it first.";
+
+/// @name matches_rule
+/// @description Returns true when `selector` matches `rule_name`, including the legacy
+/// `flatpak-app-caches` selector matching every discovered `flatpak:<app-id>` entry.
+///
+/// @example
+/// assert!(caches::matches_rule("flatpak-app-caches", "flatpak:com.spotify.Client"));
+pub fn matches_rule(selector: &str, rule_name: &str) -> bool {
+    selector == rule_name || (selector == FLATPAK_ENTRY && rule_name.starts_with(FLATPAK_PREFIX))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KnownCache {
@@ -54,10 +65,15 @@ pub fn names(found: &[KnownCache], catalog_config: &CatalogConfig) -> Vec<String
 /// @example
 /// assert_eq!(caches::safety("npm", &CatalogConfig::default()), Some(Safety::Safe));
 pub fn safety(name: &str, catalog_config: &CatalogConfig) -> Option<Safety> {
+    let lookup = if name.starts_with(FLATPAK_PREFIX) {
+        FLATPAK_ENTRY
+    } else {
+        name
+    };
     let mut found = None;
     for entry in catalog::entries(catalog_config)
         .into_iter()
-        .filter(|entry| entry.name == name)
+        .filter(|entry| entry.name == lookup)
     {
         if entry.safety == Safety::Review {
             return Some(Safety::Review);
@@ -573,5 +589,26 @@ mod tests {
         assert_eq!(stopped.len(), 1);
         assert_eq!(stopped[0].safety, Safety::Safe);
         assert_eq!(stopped[0].note, "Rebuilt on startup.");
+    }
+
+    #[test]
+    fn flatpak_alias_matches_individual_app_caches() {
+        assert!(matches_rule(
+            "flatpak-app-caches",
+            "flatpak:com.spotify.Client"
+        ));
+        assert!(matches_rule(
+            "flatpak:com.spotify.Client",
+            "flatpak:com.spotify.Client"
+        ));
+        assert!(!matches_rule("flatpak-app-caches", "npm"));
+        assert!(!matches_rule(
+            "flatpak:com.spotify.Client",
+            "flatpak:org.mozilla.firefox"
+        ));
+        assert_eq!(
+            safety("flatpak:com.spotify.Client", &CatalogConfig::default()),
+            safety("flatpak-app-caches", &CatalogConfig::default()),
+        );
     }
 }

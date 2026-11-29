@@ -151,8 +151,8 @@ pacman_keep = 2
 # Folders `kuizer big` searches when no path is given; empty means the home folder. The GUI
 # searches the scanned folders.
 roots = []
-min_size = "500MB"
-limit = 50
+min_size = "250MB"
+limit = 200
 downloads = true
 downloads_age = "90d"
 downloads_min_size = "10MB"

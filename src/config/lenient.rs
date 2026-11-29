@@ -385,14 +385,14 @@ fn settle(
     if config.big.min_size.0 == 0 {
         warnings.push(ConfigWarning::new(
             "big.min_size",
-            "must be greater than 0, using 500MB",
+            "must be greater than 0, using 250MB",
         ));
         config.big.min_size = crate::big::BigConfig::default().min_size;
     }
     if config.big.limit == 0 {
         warnings.push(ConfigWarning::new(
             "big.limit",
-            "must be at least 1, using 50",
+            "must be at least 1, using 200",
         ));
         config.big.limit = crate::big::BigConfig::default().limit;
     }

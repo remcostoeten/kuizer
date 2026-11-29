@@ -195,8 +195,15 @@ pub(super) fn validate_policy(
         ));
     }
     let known = known_rules(config, policy.source)?;
+    let accepts = |rule: &str| {
+        known.iter().any(|candidate| candidate == rule)
+            || (policy.source == SourceKind::Cache
+                && rule
+                    .strip_prefix(caches::FLATPAK_PREFIX)
+                    .is_some_and(|rest| !rest.is_empty()))
+    };
     for rule in &policy.rule {
-        if !known.iter().any(|candidate| candidate == rule) {
+        if !accepts(rule) {
             return Err(fail("rule", format!("unknown rule \"{rule}\"")));
         }
     }
@@ -208,7 +215,7 @@ pub(super) fn validate_policy(
             ));
         }
         for rule in rules {
-            if !known.iter().any(|candidate| candidate == rule) {
+            if !accepts(rule) {
                 return Err(fail("select", format!("unknown rule \"{rule}\"")));
             }
         }

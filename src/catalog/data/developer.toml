@@ -99,15 +99,6 @@ safety = "safe"
 note = "Packaging tools and Electron downloads fetched again on next build."
 
 [[entry]]
-name = "turbo-global-cache"
-app = "turborepo"
-group = "developer"
-base = "cache"
-path = "turbo"
-safety = "review"
-note = "Turborepo cache shared by projects; tasks run again on a miss."
-
-[[entry]]
 name = "cypress-cache"
 app = "cypress"
 group = "developer"
