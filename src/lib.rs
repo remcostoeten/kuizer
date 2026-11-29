@@ -30,6 +30,7 @@ pub mod trashcan;
 pub(crate) mod tui;
 pub mod units;
 pub mod update;
+pub mod usage;
 
 /// @name run_cli
 /// @description Parses command-line arguments and runs the requested CLI or TUI command.
