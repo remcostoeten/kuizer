@@ -201,9 +201,9 @@ fn rejects_json_lines_and_paths_that_are_not_directories() {
     let fixture = setup();
     let lines = ["--json-lines", "usage", fixture.root_arg()];
     let output = kuizer(&fixture.home, &lines);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("use --json"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--json-lines"));
 
     for path in [
         fixture.tmp.path().join("missing"),

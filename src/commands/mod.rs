@@ -199,12 +199,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
     }
     let format = cli.format();
     if format == Format::JsonLines && !streams_lines(cli.command.as_ref()) {
-        return Err(match cli.command {
-            Some(Command::Usage(_)) => {
-                AppError::Usage("--json-lines is not available for usage; use --json".to_owned())
-            }
-            _ => AppError::JsonLinesUnsupported,
-        });
+        return Err(AppError::JsonLinesUnsupported);
     }
     let json = format != Format::Text;
     let loaded = Config::load(cli.config.as_deref())?;

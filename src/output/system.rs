@@ -72,7 +72,7 @@ pub fn print_system(entries: &[(Item, Candidate)], issues: &[String], quiet: boo
     );
     println!(
         "{}",
-        dim("Read-only report; kuizer does not escalate privileges to clean system caches.")
+        dim("Run `kuizer system clean` to clean selected caches through their own package tools.")
     );
 }
 
