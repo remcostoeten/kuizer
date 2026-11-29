@@ -31,8 +31,8 @@ impl Default for BigConfig {
     fn default() -> Self {
         Self {
             roots: Vec::new(),
-            min_size: ByteSize(500_000_000),
-            limit: 50,
+            min_size: ByteSize(250_000_000),
+            limit: 200,
             downloads: true,
             downloads_age: Idle(Duration::from_secs(90 * 86_400)),
             downloads_min_size: ByteSize(10_000_000),
@@ -55,6 +55,83 @@ impl BigConfig {
             });
         }
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FileKind {
+    Video,
+    Archive,
+    DiskImage,
+    Installer,
+    Audio,
+    Model,
+    Other,
+}
+
+impl FileKind {
+    pub const ALL: [Self; 7] = [
+        Self::Video,
+        Self::Archive,
+        Self::DiskImage,
+        Self::Installer,
+        Self::Audio,
+        Self::Model,
+        Self::Other,
+    ];
+
+    /// @name FileKind::classify
+    /// @description Classifies `path` by its last extension, ignoring ASCII case, without
+    /// reading the file. A compressed tarball such as `.tar.zst` is an archive.
+    ///
+    /// @example
+    /// assert_eq!(FileKind::classify(Path::new("talk.MKV")), FileKind::Video);
+    pub fn classify(path: &Path) -> Self {
+        let Some(extension) = path.extension().and_then(|extension| extension.to_str()) else {
+            return Self::Other;
+        };
+        match extension.to_ascii_lowercase().as_str() {
+            "mp4" | "mkv" | "mov" | "webm" | "avi" | "m4v" | "wmv" | "flv" | "ts" => Self::Video,
+            "zip" | "tar" | "gz" | "tgz" | "xz" | "txz" | "zst" | "bz2" | "7z" | "rar" => {
+                Self::Archive
+            }
+            "iso" | "qcow2" | "img" | "vdi" | "vmdk" | "vhd" | "vhdx" | "dmg" | "raw" => {
+                Self::DiskImage
+            }
+            "deb" | "rpm" | "appimage" | "pkg" | "flatpak" | "snap" | "apk" | "msi" => {
+                Self::Installer
+            }
+            "wav" | "flac" | "mp3" | "aac" | "ogg" | "m4a" | "opus" => Self::Audio,
+            "gguf" | "onnx" | "safetensors" | "pt" | "pth" | "ckpt" | "tflite" | "mlmodel" => {
+                Self::Model
+            }
+            _ => Self::Other,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Video => "Video",
+            Self::Archive => "Archive",
+            Self::DiskImage => "Disk image",
+            Self::Installer => "Installer",
+            Self::Audio => "Audio",
+            Self::Model => "AI model",
+            Self::Other => "Other",
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Video => "video",
+            Self::Archive => "archive",
+            Self::DiskImage => "disk-image",
+            Self::Installer => "installer",
+            Self::Audio => "audio",
+            Self::Model => "model",
+            Self::Other => "other",
+        }
     }
 }
 
@@ -364,6 +441,28 @@ mod tests {
         let file = File::create(path).expect("create");
         file.set_len(size).expect("set_len");
         file
+    }
+
+    #[test]
+    fn classifies_by_extension_ignoring_case() {
+        let cases = [
+            ("Videos/Talk.MKV", FileKind::Video),
+            ("backup.tar.gz", FileKind::Archive),
+            ("backup.TAR.XZ", FileKind::Archive),
+            ("backup.tar.zst", FileKind::Archive),
+            ("backup.tar.bz2", FileKind::Archive),
+            ("disk.img.xz", FileKind::Archive),
+            ("arch.iso", FileKind::DiskImage),
+            ("Tool.AppImage", FileKind::Installer),
+            ("take.Flac", FileKind::Audio),
+            ("llama.GGUF", FileKind::Model),
+            ("core.dump", FileKind::Other),
+            ("zip", FileKind::Other),
+            (".zip", FileKind::Other),
+        ];
+        for (path, kind) in cases {
+            assert_eq!(FileKind::classify(Path::new(path)), kind, "{path}");
+        }
     }
 
     #[test]

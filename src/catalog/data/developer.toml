@@ -90,6 +90,34 @@ path = "electron"
 safety = "safe"
 
 [[entry]]
+name = "electron-builder-cache"
+app = "electron-builder"
+group = "developer"
+base = "cache"
+path = "electron-builder"
+safety = "safe"
+note = "Packaging tools and Electron downloads fetched again on next build."
+
+[[entry]]
+name = "turbo-global-cache"
+app = "turborepo"
+group = "developer"
+base = "cache"
+path = "turbo"
+safety = "review"
+note = "Turborepo cache shared by projects; tasks run again on a miss."
+
+[[entry]]
+name = "cypress-cache"
+app = "cypress"
+group = "developer"
+base = "cache"
+path = "Cypress"
+safety = "review"
+processes = ["Cypress"]
+note = "test runner binaries; `npx cypress install` restores them"
+
+[[entry]]
 name = "playwright"
 app = "playwright"
 group = "developer"
@@ -265,6 +293,16 @@ base = "android-avd"
 path = ""
 safety = "review"
 note = "Android Virtual Device images; deleting removes emulator state and installed apps"
+
+[[entry]]
+name = "android-avd-config"
+app = "android"
+group = "developer"
+base = "config"
+path = ".android/avd"
+safety = "review"
+platforms = ["linux", "macos"]
+note = "Android Virtual Device images in the config folder; deleting removes emulator state and installed apps"
 
 [[entry]]
 name = "android-build-cache"

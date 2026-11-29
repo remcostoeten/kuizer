@@ -13,6 +13,8 @@ use crate::scan::{self, Cancel, Candidate, Usage};
 
 pub use crate::catalog::Locations;
 
+const FLATPAK_ENTRY: &str = "flatpak-app-caches";
+
 const UNKNOWN_CACHE_NOTE: &str = "No catalog entry. Programs keep data they can rebuild in this folder, but check which program owns it first.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +32,7 @@ pub struct KnownCache {
 
 /// @name names
 /// @description Lists every active catalog entry name plus every found cache name, so `--select`
-/// accepts both known catalog names and discovered `other:<dir>` caches.
+/// accepts known catalog names and discovered `other:<dir>` and `flatpak:<app-id>` caches.
 ///
 /// @example
 /// let known = caches::names(&found, &config.catalog);
@@ -151,22 +153,46 @@ fn find_for_platform(
     let resolved = catalog::resolve(&active, locations, platform, protected);
     let mut found: Vec<KnownCache> = resolved
         .into_iter()
-        .map(|item| KnownCache {
-            name: item.entry.name,
-            tool: item.entry.app,
-            group: item.entry.group,
-            category: item.entry.category,
-            kind: item.entry.kind,
-            path: item.path,
-            safety: item.entry.safety,
-            note: item.entry.note,
-            processes: item.entry.processes,
+        .map(|item| {
+            let (name, tool) = (item.entry.name == FLATPAK_ENTRY)
+                .then(|| flatpak_identity(&item.path))
+                .flatten()
+                .unwrap_or((item.entry.name, item.entry.app));
+            KnownCache {
+                name,
+                tool,
+                group: item.entry.group,
+                category: item.entry.category,
+                kind: item.entry.kind,
+                path: item.path,
+                safety: item.entry.safety,
+                note: item.entry.note,
+                processes: item.entry.processes,
+            }
         })
         .collect();
     if catalog_config.unknown_caches {
         append_unknown_caches(&mut found, locations, protected);
     }
     found
+}
+
+fn flatpak_identity(cache: &Path) -> Option<(String, String)> {
+    let id = cache.parent()?.file_name()?.to_str()?;
+    let label = match id {
+        "com.discordapp.Discord" => "Discord",
+        "com.obsproject.Studio" => "OBS Studio",
+        "com.spotify.Client" => "Spotify",
+        "com.valvesoftware.Steam" => "Steam",
+        "org.blender.Blender" => "Blender",
+        "org.gimp.GIMP" => "GIMP",
+        "org.libreoffice.LibreOffice" => "LibreOffice",
+        "org.mozilla.firefox" => "Firefox",
+        "org.telegram.desktop" => "Telegram",
+        "org.videolan.VLC" => "VLC",
+        _ => id,
+    };
+    Some((format!("flatpak:{id}"), format!("{label} (Flatpak)")))
 }
 
 fn append_unknown_caches(
@@ -389,6 +415,33 @@ mod tests {
         assert_eq!(
             names,
             [("pip", Safety::Safe), ("other:someapp", Safety::Review)]
+        );
+    }
+
+    #[test]
+    fn names_each_flatpak_cache_after_its_app() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let home = tmp.path();
+        for id in ["com.spotify.Client", "org.example.Tool"] {
+            fs::create_dir_all(home.join(".var/app").join(id).join("cache")).expect("flatpak");
+        }
+
+        let found = find_for_platform(
+            &Locations::under(home),
+            &Protected::new(Some(home)),
+            &known_only(),
+            Platform::Linux,
+        );
+        let labels: Vec<(&str, &str)> = found
+            .iter()
+            .map(|cache| (cache.name.as_str(), cache.tool.as_str()))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("flatpak:com.spotify.Client", "Spotify (Flatpak)"),
+                ("flatpak:org.example.Tool", "org.example.Tool (Flatpak)"),
+            ]
         );
     }
 

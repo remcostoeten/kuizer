@@ -150,3 +150,25 @@ path = "org.carthage.CarthageKit"
 safety = "safe"
 platforms = ["macos"]
 note = "Downloaded Carthage build caches fetched again on next bootstrap."
+
+[[entry]]
+name = "telegram-cache-macos"
+app = "Telegram"
+group = "apps"
+base = "cache"
+path = "ru.keepcoder.Telegram"
+safety = "review"
+platforms = ["macos"]
+processes = ["Telegram"]
+note = "App cache of Telegram for macOS; media is downloaded again when opened."
+
+[[entry]]
+name = "homebrew-logs"
+app = "Homebrew"
+group = "system"
+category = "logs"
+base = "library"
+path = "Logs/Homebrew"
+safety = "safe"
+platforms = ["macos"]
+note = "Build logs of installed formulae."

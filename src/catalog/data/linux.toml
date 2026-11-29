@@ -318,3 +318,45 @@ path = "pipewire"
 safety = "safe"
 platforms = ["linux"]
 note = "Audio graph cache rebuilt by the session daemon."
+
+[[entry]]
+name = "debuginfod-cache"
+app = "debuginfod"
+group = "system"
+base = "cache"
+path = "debuginfod_client"
+safety = "safe"
+platforms = ["linux"]
+note = "Debug symbols GDB and perf downloaded; fetched again on demand."
+
+[[entry]]
+name = "chrome-headless-cache"
+app = "Headless Chrome"
+group = "browsers"
+base = "cache"
+path = "google-chrome-headless"
+safety = "safe"
+platforms = ["linux"]
+processes = ["chrome"]
+note = "Temporary profiles and disk caches left behind by headless Chrome runs."
+
+[[entry]]
+name = "dotslash-cache"
+app = "DotSlash"
+group = "apps"
+base = "cache"
+path = "dotslash"
+safety = "safe"
+platforms = ["linux"]
+note = "Executables DotSlash downloaded; fetched again on next run."
+
+[[entry]]
+name = "codex-runtimes"
+app = "Codex"
+group = "developer"
+base = "cache"
+path = "codex-runtimes"
+safety = "review"
+platforms = ["linux"]
+processes = ["codex"]
+note = "Tool runtimes Codex downloaded; they must be downloaded again."
