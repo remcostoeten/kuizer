@@ -1,14 +1,19 @@
 # Flatpak manifest for kuizer (desktop GUI + CLI).
 #
-# Note for Flathub review: kuizer is a developer disk cleaner that scans
-# arbitrary project directories and inspects git / docker / podman / toolchains.
-# As a result, a Flatpak build requires `--filesystem=home` and host tool access
-# (`--talk-name=org.freedesktop.Flatpak` for `flatpak-spawn --host`).
+# Built automatically on tagged releases into distributable .flatpak bundles
+# (x86_64 and aarch64) attached to the GitHub Release.
+#
+# Note for Flathub review: kuizer scans user-selected directories and optionally
+# inspects host developer tools (git / docker / podman / toolchains), so it
+# requests `--filesystem=home` and `--talk-name=org.freedesktop.Flatpak`.
+# For Flathub submission, replace `--share=network` with vendored Cargo sources
+# generated via `flatpak-cargo-generator`.
+#
 # Build locally with:
 #   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/com.remcostoeten.kuizer.yml
 id: com.remcostoeten.kuizer
 runtime: org.freedesktop.Platform
-runtime-version: "24.08"
+runtime-version: "25.08"
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
@@ -22,18 +27,31 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
+  build-args:
+    - --share=network
   env:
     CARGO_HOME: /run/build/kuizer/cargo
 modules:
   - name: kuizer
     buildsystem: simple
     build-commands:
-      - cargo build --release --locked -p kuizer -p kuizer-gui
+      - cargo build --release --locked -p kuizer -p kuizer-gui -j 2
       - install -Dm755 target/release/kuizer /app/bin/kuizer
       - install -Dm755 target/release/kuizer-gui /app/bin/kuizer-gui
       - install -Dm644 packaging/kuizer-gui.desktop /app/share/applications/com.remcostoeten.kuizer.desktop
-      - install -Dm644 packaging/kuizer-gui.svg /app/share/icons/hicolor/scalable/apps/com.remcostoeten.kuizer.svg
       - sed -i 's/^Icon=kuizer-gui$/Icon=com.remcostoeten.kuizer/' /app/share/applications/com.remcostoeten.kuizer.desktop
+      - install -Dm644 packaging/kuizer-gui.svg /app/share/icons/hicolor/scalable/apps/com.remcostoeten.kuizer.svg
+      - install -Dm644 packaging/icons/com.remcostoeten.kuizer-symbolic.svg /app/share/icons/hicolor/symbolic/apps/com.remcostoeten.kuizer-symbolic.svg
+      - |
+        for size in 32 128 256 512; do
+          install -Dm644 "packaging/icons/${size}x${size}.png" \
+            "/app/share/icons/hicolor/${size}x${size}/apps/com.remcostoeten.kuizer.png"
+        done
+      - install -Dm644 packaging/flatpak/com.remcostoeten.kuizer.metainfo.xml /app/share/metainfo/com.remcostoeten.kuizer.metainfo.xml
     sources:
       - type: dir
         path: ../..
+        skip:
+          - .git
+          - target
+          - site

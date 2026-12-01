@@ -305,6 +305,49 @@ jobs:
             target/macos-packages/*.dmg.sha256
           if-no-files-found: error
 
+  flatpak-packages:
+    if: startsWith(github.ref, 'refs/tags/')
+    strategy:
+      fail-fast: false
+      matrix:
+        variant:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.variant.runner }}
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Build Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: packaging/flatpak/com.remcostoeten.kuizer.yml
+          bundle: kuizer-${{ matrix.variant.arch }}.flatpak
+          arch: ${{ matrix.variant.arch }}
+          branch: stable
+          upload-artifact: false
+      - name: Stage bundle and checksum
+        run: |
+          mkdir -p target/flatpak-packages
+          mv "kuizer-${{ matrix.variant.arch }}.flatpak" target/flatpak-packages/
+          (
+            cd target/flatpak-packages
+            sha256sum "kuizer-${{ matrix.variant.arch }}.flatpak" > "kuizer-${{ matrix.variant.arch }}.flatpak.sha256"
+          )
+      - uses: actions/upload-artifact@v7
+        with:
+          name: artifacts-flatpak-packages-${{ matrix.variant.arch }}
+          path: |
+            target/flatpak-packages/*.flatpak
+            target/flatpak-packages/*.flatpak.sha256
+          if-no-files-found: error
+
   # Determines if we should publish/announce
   host:
     needs:
@@ -313,8 +356,9 @@ jobs:
       - build-global-artifacts
       - linux-packages
       - macos-packages
+      - flatpak-packages
     # Only run if we're "publishing", and only if plan, local and global didn't fail (skipped is fine)
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') && (needs.linux-packages.result == 'skipped' || needs.linux-packages.result == 'success') && (needs.macos-packages.result == 'skipped' || needs.macos-packages.result == 'success') }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.publishing == 'true' && (needs.build-global-artifacts.result == 'skipped' || needs.build-global-artifacts.result == 'success') && (needs.build-local-artifacts.result == 'skipped' || needs.build-local-artifacts.result == 'success') && (needs.linux-packages.result == 'skipped' || needs.linux-packages.result == 'success') && (needs.macos-packages.result == 'skipped' || needs.macos-packages.result == 'success') && (needs.flatpak-packages.result == 'skipped' || needs.flatpak-packages.result == 'success') }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: "ubuntu-22.04"
@@ -440,6 +484,15 @@ jobs:
       - plan
       - announce
     uses: ./.github/workflows/publish-homebrew.yml
+    with:
+      plan: ${{ needs.plan.outputs.val }}
+    secrets: inherit
+
+  custom-publish-aur:
+    needs:
+      - plan
+      - announce
+    uses: ./.github/workflows/publish-aur.yml
     with:
       plan: ${{ needs.plan.outputs.val }}
     secrets: inherit
