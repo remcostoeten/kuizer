@@ -30,7 +30,7 @@ tempfile = "3.27.0"
 
 [package.metadata.dist]
 installers = ["shell"]
-include = ["../../packaging/kuizer-gui.desktop", "../../packaging/kuizer-gui.svg"]
+include = ["../../packaging/kuizer-gui.desktop", "../../packaging/kuizer-gui.svg", "../../packaging/icons/com.remcostoeten.kuizer-symbolic.svg"]
 
 [[package.metadata.dist.extra-artifacts]]
 artifacts = ["../../target/extra-artifacts/kuizer-gui-linux-installer.sh"]
@@ -61,6 +61,7 @@ assets = [
     { source = "target/release/kuizer-gui", dest = "/usr/bin/kuizer-gui", mode = "755" },
     { source = "packaging/kuizer-gui.desktop", dest = "/usr/share/applications/kuizer-gui.desktop", mode = "644" },
     { source = "packaging/kuizer-gui.svg", dest = "/usr/share/icons/hicolor/scalable/apps/kuizer-gui.svg", mode = "644" },
+    { source = "packaging/icons/com.remcostoeten.kuizer-symbolic.svg", dest = "/usr/share/icons/hicolor/symbolic/apps/kuizer-gui-symbolic.svg", mode = "644" },
 ]
 
 [package.metadata.generate-rpm.requires]

@@ -25,6 +25,18 @@ if [ ! -f "$binary" ]; then
   exit 1
 fi
 
+python=
+for candidate in "${PYTHON:-python3}" python3.14 python3.13 python3.12 python3.11 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+  if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    python=$candidate
+    break
+  fi
+done
+if [ -z "$python" ]; then
+  printf '%s\n' 'Python 3.11 or newer is required to build the DMG. Install it or set PYTHON.' >&2
+  exit 1
+fi
+
 mkdir -p "$out_dir"
 work=$(mktemp -d "${TMPDIR:-/tmp}/kuizer-macos-bundle.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -69,9 +81,10 @@ background="$work/dmg-background.tiff"
 sips -z 400 660 "$background_2x" --out "$background_1x" >/dev/null
 tiffutil -cathidpicheck "$background_1x" "$background_2x" -out "$background"
 
-python3 -m venv "$work/venv"
+"$python" -m venv "$work/venv"
 "$work/venv/bin/python" -m pip install --quiet --disable-pip-version-check \
-  dmgbuild==1.6.7 ds_store==1.3.4 mac_alias==2.2.4
+  --no-index --find-links "$repo_root/packaging/macos/wheels" --require-hashes \
+  -r "$repo_root/packaging/macos/requirements.txt"
 
 dmg_name="kuizer-gui-${target}.dmg"
 dmg_path="$out_dir/$dmg_name"

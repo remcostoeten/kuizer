@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { buildSocial } from './brand-social.mjs'
+import { buildTray } from './brand-tray.mjs'
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const brand = join(site, 'public/brand')
@@ -35,9 +37,9 @@ function distance(point, first, last) {
   )
 }
 
-function simplify(points) {
+function simplify(points, tolerance = 0.65) {
   let furthest = 0
-  let maximum = 0.65
+  let maximum = tolerance
   for (let index = 1; index < points.length - 1; index++) {
     const value = distance(points[index], points[0], points.at(-1))
     if (value > maximum) {
@@ -46,16 +48,13 @@ function simplify(points) {
     }
   }
   if (furthest === 0) return [points[0], points.at(-1)]
-  return [...simplify(points.slice(0, furthest + 1)).slice(0, -1), ...simplify(points.slice(furthest))]
+  return [
+    ...simplify(points.slice(0, furthest + 1), tolerance).slice(0, -1),
+    ...simplify(points.slice(furthest), tolerance),
+  ]
 }
 
-async function traceMark() {
-  const width = 512
-  const alpha = await sharp(join(source, 'mono.png'))
-    .resize(width, width)
-    .extractChannel('alpha')
-    .raw()
-    .toBuffer()
+function traceContours(alpha, width, minimum, shape, tolerance) {
   const stride = width + 1
   const edges = new Map()
 
@@ -93,17 +92,31 @@ async function traceMark() {
       if (ends.length === 0) edges.delete(current)
       current = next
     } while (current !== start)
-    if (points.length < 20) continue
-    const midpoint = Math.floor(points.length / 2)
-    const outline = [
-      ...simplify(points.slice(0, midpoint + 1)).slice(0, -1),
-      ...simplify([...points.slice(midpoint), points[0]]),
-    ]
-    paths.push(`M${outline.map((point) => point.join(',')).join('L')}Z`)
+    if (points.length < minimum) continue
+    const outline = shape(points)
+    const midpoint = Math.floor(outline.length / 2)
+    paths.push([
+      ...simplify(outline.slice(0, midpoint + 1), tolerance).slice(0, -1),
+      ...simplify([...outline.slice(midpoint), outline[0]], tolerance).slice(0, -1),
+    ])
   }
   if (paths.length !== 4)
     throw new Error(`Expected a ribbon and three blocks, found ${paths.length} contours.`)
-  return `<path fill-rule="evenodd" d="${paths.join('')}"/>`
+  return paths
+}
+
+async function traceMark() {
+  const width = 512
+  const alpha = await sharp(join(source, 'mono.png'))
+    .resize(width, width)
+    .extractChannel('alpha')
+    .raw()
+    .toBuffer()
+  const paths = traceContours(alpha, width, 20, (points) => points, 0.65)
+  const outline = paths.map(
+    (points) => `M${[...points, points[0]].map((point) => point.join(',')).join('L')}Z`,
+  )
+  return `<path fill-rule="evenodd" d="${outline.join('')}"/>`
 }
 
 function wordmarkAt(wordmark, x, y, width, height, color) {
@@ -227,36 +240,8 @@ async function main() {
     await save(`favicons/favicon-${theme}.svg`, svg(512, 512, `<g fill="${color}">${outline}</g>`))
   }
 
-  for (const [name, width, height] of [
-    ['opengraph', 1200, 630],
-    ['square', 1200, 1200],
-    ['github', 1280, 640],
-    ['banner', 1500, 500],
-    ['readme', 1280, 320],
-  ]) {
-    for (const theme of ['light', 'dark']) {
-      const background = theme === 'light' ? '#fff8ef' : '#111111'
-      const foreground = theme === 'light' ? '#171717' : '#fafafa'
-      const muted = theme === 'light' ? '#65564d' : '#b9aaa0'
-      const square = name === 'square'
-      const compact = height <= 500
-      const iconSize = square ? 620 : compact ? height * 0.72 : 370
-      const iconX = square ? (width - iconSize) / 2 : width - iconSize - 52
-      const iconY = square ? 64 : (height - iconSize) / 2
-      const wordX = square ? 280 : 64
-      const wordY = square ? 768 : compact ? 72 : 80
-      const wordWidth = square ? 640 : compact ? 380 : 400
-      const headingY = square ? 1020 : compact ? 208 : 300
-      const headlineSize = square ? 48 : compact ? 48 : 64
-      const body = `<rect width="${width}" height="${height}" fill="${background}"/>${imageAt(master, iconX, iconY, iconSize)}${wordmarkAt(wordmark, wordX, wordY, wordWidth, wordWidth * 0.2, foreground)}<text x="${square ? width / 2 : 64}" y="${headingY}" fill="${foreground}" font-family="Inter, sans-serif" font-weight="600" font-size="${headlineSize}" letter-spacing="-2"${square ? ' text-anchor="middle"' : ''}>Reclaim your disk.</text>${compact || square ? '' : `<text x="64" y="365" fill="${muted}" font-family="IBM Plex Mono, monospace" font-size="21">node_modules, target, .next and caches.</text>`}<text x="${square ? width / 2 : 64}" y="${height - (square ? 62 : 54)}" fill="${muted}" font-family="IBM Plex Mono, monospace" font-size="${name === 'readme' ? 18 : 22}"${square ? ' text-anchor="middle"' : ''}>kuizer.app</text>`
-      const input = Buffer.from(svg(width, height, body))
-      await png(`social/${name}-${theme}.png`, input, width, height)
-      await save(
-        `social/${name}-${theme}.jpg`,
-        await sharp(input).jpeg({ quality: 92, mozjpeg: true }).toBuffer(),
-      )
-    }
-  }
+  await buildSocial({ source, master, wordmark, save })
+  await buildTray({ mono: join(source, 'mono.png'), trace: traceContours, save })
   for (const theme of ['light', 'dark']) {
     await png(`email/signature-${theme}.png`, join(root, `logos/horizontal-${theme}.png`), 600, 180)
   }
@@ -272,6 +257,14 @@ async function main() {
     await copyFile(join(root, `icons/app-${size}.png`), join(packaging, `icons/${size}x${size}.png`))
   }
   await copyFile(join(root, 'marks/mono-orange.svg'), join(packaging, 'kuizer-gui.svg'))
+  await copyFile(join(root, 'social/github-dark.png'), resolve(site, '../.github/social-preview.png'))
+  const symbolic = 'com.remcostoeten.kuizer-symbolic.svg'
+  await copyFile(join(root, 'tray/linux', symbolic), join(packaging, 'icons', symbolic))
+  await cp(join(root, 'tray/macos'), join(packaging, 'macos/tray'), { recursive: true })
+  await cp(join(root, 'tray/linux'), join(packaging, 'icons/tray'), {
+    recursive: true,
+    filter: (path) => !path.endsWith('.svg'),
+  })
 
   const files = []
   async function collect(directory, prefix = '') {
