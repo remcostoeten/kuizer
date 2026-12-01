@@ -1,0 +1,128 @@
+name: publish-aur
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to point packaging/aur PKGBUILDs at, such as v0.3.0
+        required: true
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PLAN: ${{ inputs.plan }}
+      TAG: ${{ inputs.tag }}
+      BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: Render PKGBUILDs
+        id: render
+        run: |
+          if [ -z "$TAG" ]; then
+            if [ "$(jq --raw-output '.announcement_is_prerelease' <<<"$PLAN")" = true ]; then
+              echo "Prerelease: AUR PKGBUILDs stay on the last stable release"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            TAG=$(jq --raw-output '.announcement_tag' <<<"$PLAN")
+          fi
+          version=${TAG#v}
+
+          checksums="$RUNNER_TEMP/checksums"
+          mkdir -p "$checksums"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$checksums" --pattern '*.tar.xz.sha256'
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "https://github.com/$GITHUB_REPOSITORY/archive/$TAG.tar.gz" \
+            -o "$RUNNER_TEMP/source-archive.tar.gz"
+          sha256sum "$RUNNER_TEMP/source-archive.tar.gz" > "$checksums/source-archive.sha256"
+
+          bash packaging/aur/render.sh "$version" "$checksums" .
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Commit to the default branch
+        if: steps.render.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.render.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packaging/aur/kuizer/PKGBUILD packaging/aur/kuizer-bin/PKGBUILD
+          if git diff --cached --quiet; then
+            echo "AUR PKGBUILDs already point at $VERSION"
+            exit 0
+          fi
+          git commit --message "Point the AUR PKGBUILDs at $VERSION [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:$BRANCH"; then
+              exit 0
+            fi
+            echo "Push attempt $attempt failed, rebasing onto $BRANCH"
+            git pull --rebase origin "$BRANCH"
+          done
+          exit 1
+      - name: Push to AUR (optional)
+        if: steps.render.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.render.outputs.version }}
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_GIT_NAME: ${{ vars.AUR_GIT_NAME || 'Remco Stoeten' }}
+          AUR_GIT_EMAIL: ${{ vars.AUR_GIT_EMAIL || 'remcostoeten@hotmail.com' }}
+        run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "AUR_SSH_PRIVATE_KEY secret is not configured; skipping direct push to aur.archlinux.org."
+            echo "Add AUR_SSH_PRIVATE_KEY to repository secrets to push kuizer and kuizer-bin automatically."
+            exit 0
+          fi
+
+          ssh_dir="$RUNNER_TEMP/aur-ssh"
+          mkdir -p "$ssh_dir"
+          chmod 700 "$ssh_dir"
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          chmod 600 "$ssh_dir/id_ed25519"
+          ssh-keyscan -t ed25519,rsa aur.archlinux.org > "$ssh_dir/known_hosts" 2>/dev/null
+
+          work="$RUNNER_TEMP/aur-work"
+          mkdir -p "$work"
+          cp packaging/aur/kuizer/PKGBUILD "$work/kuizer.PKGBUILD"
+          cp packaging/aur/kuizer-bin/PKGBUILD "$work/kuizer-bin.PKGBUILD"
+
+          # Generate .SRCINFO using official makepkg in archlinux:base-devel
+          docker run --rm -v "$work:/work" archlinux:base-devel bash -euo pipefail -c '
+            useradd -m builder
+            for pkg in kuizer kuizer-bin; do
+              mkdir -p "/tmp/$pkg"
+              cp "/work/$pkg.PKGBUILD" "/tmp/$pkg/PKGBUILD"
+              chown -R builder:builder "/tmp/$pkg"
+              su - builder -c "cd /tmp/$pkg && makepkg --printsrcinfo" > "/work/$pkg.SRCINFO"
+            done
+          '
+
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/id_ed25519 -o UserKnownHostsFile=$ssh_dir/known_hosts -o IdentitiesOnly=yes"
+          for pkg in kuizer kuizer-bin; do
+            repo="$RUNNER_TEMP/aur-$pkg"
+            git clone "ssh://aur@aur.archlinux.org/$pkg.git" "$repo"
+            cp "$work/$pkg.PKGBUILD" "$repo/PKGBUILD"
+            cp "$work/$pkg.SRCINFO" "$repo/.SRCINFO"
+            git -C "$repo" config user.name "$AUR_GIT_NAME"
+            git -C "$repo" config user.email "$AUR_GIT_EMAIL"
+            git -C "$repo" add PKGBUILD .SRCINFO
+            if git -C "$repo" diff --cached --quiet; then
+              echo "AUR $pkg already at $VERSION"
+              continue
+            fi
+            git -C "$repo" commit -m "Release $VERSION"
+            git -C "$repo" push origin HEAD:master
+          done

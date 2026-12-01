@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.remcostoeten.kuizer</id>
+  <name>kuizer</name>
+  <summary>Keyboard-driven PC cleaner with deep cleanup of developer files</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.remcostoeten">
+    <name>Remco Stoeten</name>
+  </developer>
+  <url type="homepage">https://kuizer.app</url>
+  <url type="bugtracker">https://github.com/remcostoeten/kuizer/issues</url>
+  <url type="vcs-browser">https://github.com/remcostoeten/kuizer</url>
+  <launchable type="desktop-id">com.remcostoeten.kuizer.desktop</launchable>
+  <description>
+    <p>
+      kuizer is a fast, keyboard-driven computer cleaner that finds large files,
+      heavy folders, disk usage, app and browser caches, system package caches,
+      trash, and duplicate files — with opt-in cleanup for developer build
+      artifacts, caches, toolchains, Docker/Podman, and Git repositories.
+    </p>
+  </description>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+</component>
