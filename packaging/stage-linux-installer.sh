@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-mkdir -p target/distrib
-install -m 755 packaging/install-linux.sh target/distrib/kuizer-gui-linux-installer.sh
+root="$(cd "$(dirname "$0")/.." && pwd)"
+mkdir -p "$root/target/extra-artifacts"
+install -m 755 "$root/packaging/install-linux.sh" "$root/target/extra-artifacts/kuizer-gui-linux-installer.sh"
