@@ -6,6 +6,30 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- **Diagnostics (`kuizer doctor` / `kuizer diagnostics` and GUI Diagnostics panel)**: Fast, zero-subprocess system and scan diagnostics covering per-mount disk health and SSD/HDD storage detection, configuration & safety checks, trash and privilege tool availability, issue breakdowns, and live walk telemetry (folders/sec, files/sec, hardlinks deduplicated, symlinks skipped). Supports `kuizer doctor [PATH]...`, `--scan`, `--json`, and `--quiet` in the CLI, and renders a live Diagnostics panel at the top of the **Issues** view in the desktop app.
+- **Large folder discovery (`large-folder`)**: `kuizer big --folders` and the desktop app's **Large files** section now surface heavy folders composed of smaller files alongside large single files and old downloads — skipping wrapper folders dominated by already-reported subfolders or files. Heavy folders are tagged `Folder` with a dedicated **Folders** filter chip in the GUI, re-measured safely before removal, and always move to the trash as `review` items via the core delete guard.
+- **Opt-in developer mode (`[developer]` config)**: `kuizer` now acts as a general computer cleaner out of the box (`developer.enabled = false` by default). Enabling `[developer]` (or toggling **Developer items** on the start screen or in **Settings → Scanning**) unlocks granular toggles for `artifacts`, `caches`, `toolchains`, `docker`, and `repos`. `kuizer big --include-artifacts` opts into scanning inside project artifact directories even when developer mode is enabled.
+- **GUI Scanning settings & general-mode Overview**: Added persistent **Developer items**, **Old downloads**, and **Unknown app caches** toggles under **Settings → Scanning**. In general mode, the sidebar and keyboard tab cycling hide developer sections, the Overview highlights **Largest folders**, and the scan footer displays single-pass walk throughput.
+
+### Performance
+
+- **Single-pass unified scan engine**: Rebuilt the disk-usage walker with a work-stealing directory queue, per-directory inode sorting prior to `stat_at`, a 64-shard hardlink deduplication table, and a lock-free leaf-directory fast path. `usage::measure_report` now computes the disk usage tree, large files, large folders, and walk diagnostics in a **single filesystem walk** (~1.6× faster standalone `usage`, ~3.4× faster combined `usage + big`, and ~4.3× faster general-mode GUI scans by eliminating redundant walks).
+- **Concurrent Downloads inspection**: `kuizer big` now scans old downloads in `~/Downloads` in parallel with the main large-items walk.
+
+### Changed
+
+- App and browser caches remain enabled by default in general mode, while developer package caches (`npm`, `cargo`, `pip`, etc.) follow `[developer].caches` in GUI/general scans.
+- `docs/config.example.toml` documents the new `[developer]` section and all six keys.
+
+### Fixed
+
+- Emptying a Freedesktop trash folder now keeps the `.trashinfo` metadata file for any item that could not be removed (such as skipped symlinks), so it remains restorable.
+- Recursive deletion now reports the foreign owner with a `sudo` hint when `PermissionDenied` occurs on a file or parent directory owned by another user.
+
 ## [0.2.0] - 2026-11-29
 
 - kuizer is now a general PC cleaner that also deeply cleans developer artifacts, caches, toolchains, Docker and duplicates, and the package descriptions say so.
