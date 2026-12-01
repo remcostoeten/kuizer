@@ -63,20 +63,38 @@ else
 fi
 codesign --verify --deep --strict "$app"
 
-dmg_stage="$work/dmg"
-mkdir -p "$dmg_stage"
-cp -R "$app" "$dmg_stage/Kuizer.app"
-ln -s /Applications "$dmg_stage/Applications"
+background_2x="$repo_root/packaging/macos/dmg-background.png"
+background_1x="$work/dmg-background-1x.png"
+background="$work/dmg-background.tiff"
+sips -z 400 660 "$background_2x" --out "$background_1x" >/dev/null
+tiffutil -cathidpicheck "$background_1x" "$background_2x" -out "$background"
+
+python3 -m venv "$work/venv"
+"$work/venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+  dmgbuild==1.6.7 ds_store==1.3.4 mac_alias==2.2.4
 
 dmg_name="kuizer-gui-${target}.dmg"
 dmg_path="$out_dir/$dmg_name"
 rm -f "$dmg_path"
-hdiutil create \
-  -volname "Kuizer ${version}" \
-  -srcfolder "$dmg_stage" \
-  -ov \
-  -format UDZO \
-  "$dmg_path" >/dev/null
+"$work/venv/bin/dmgbuild" \
+  -s "$repo_root/packaging/macos/dmg-settings.py" \
+  -D app="$app" \
+  -D background="$background" \
+  "Kuizer ${version}" "$dmg_path" >/dev/null
+
+mount_point="$work/mount"
+mkdir -p "$mount_point"
+hdiutil attach "$dmg_path" -readonly -nobrowse -noautoopen -mountpoint "$mount_point" >/dev/null
+dmg_ok=true
+codesign --verify --deep --strict "$mount_point/Kuizer.app" || dmg_ok=false
+test -L "$mount_point/Applications" || dmg_ok=false
+test -s "$mount_point/.background.tiff" || dmg_ok=false
+test -s "$mount_point/.DS_Store" || dmg_ok=false
+hdiutil detach "$mount_point" >/dev/null || hdiutil detach -force "$mount_point" >/dev/null
+if [ "$dmg_ok" != true ]; then
+  printf 'DMG contents are incomplete: %s\n' "$dmg_path" >&2
+  exit 1
+fi
 
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
   codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg_path"
