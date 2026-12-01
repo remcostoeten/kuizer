@@ -40,6 +40,7 @@ pub const DEFAULT_ZOOM: u16 = 100;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub developer: DeveloperConfig,
     pub scan: ScanConfig,
     pub detect: DetectConfig,
     pub rules: Vec<RuleSpec>,
@@ -55,6 +56,55 @@ pub struct Config {
     pub system: crate::system::SystemConfig,
     pub big: crate::big::BigConfig,
     pub policy: BTreeMap<String, Policy>,
+}
+
+/// Optional developer-focused cleanup sections (project artifacts, developer caches,
+/// toolchains, Docker/Podman and Git repositories). Disabled by default so kuizer acts as a
+/// general-purpose computer cleaner unless enabled in config or per scan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeveloperConfig {
+    pub enabled: bool,
+    pub artifacts: bool,
+    pub caches: bool,
+    pub toolchains: bool,
+    pub docker: bool,
+    pub repos: bool,
+}
+
+impl Default for DeveloperConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            artifacts: true,
+            caches: true,
+            toolchains: true,
+            docker: true,
+            repos: true,
+        }
+    }
+}
+
+impl DeveloperConfig {
+    pub const fn scans_artifacts(&self) -> bool {
+        self.enabled && self.artifacts
+    }
+
+    pub const fn scans_caches(&self) -> bool {
+        self.enabled && self.caches
+    }
+
+    pub const fn scans_toolchains(&self) -> bool {
+        self.enabled && self.toolchains
+    }
+
+    pub const fn scans_docker(&self) -> bool {
+        self.enabled && self.docker
+    }
+
+    pub const fn scans_repos(&self) -> bool {
+        self.enabled && self.repos
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

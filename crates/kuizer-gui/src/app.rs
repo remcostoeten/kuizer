@@ -24,7 +24,7 @@ use kuizer::keymap::{Action as Key, Keymap, Scope};
 use kuizer::platform::{self, display_path};
 use kuizer::scan::{self, Cancel, Candidate};
 
-use crate::activity::{self, Activity, State, Step, Tracker, plural};
+use crate::activity::{self, Activity, State, Step, Tracker, grouped, plural};
 use crate::chart::{self, Measure, Segment};
 use crate::commands::{self, Command, Quit, ResetZoom, TogglePalette, ZoomIn, ZoomOut};
 use crate::field;
@@ -1555,6 +1555,171 @@ impl Kuizer {
             .into_any_element()
     }
 
+    fn render_diagnostics_panel(&self, report: &Report) -> Div {
+        let issues = kuizer::diagnostics::IssueBreakdown::from_issues(
+            &report.issues,
+            &report.trash_issues,
+            &report.docker_issues,
+            &report.system_issues,
+        );
+        let diag = kuizer::diagnostics::collect(
+            &self.config,
+            self.config_path.as_deref(),
+            &[],
+            &report.roots,
+            report.walk_diagnostics.clone(),
+            issues,
+        );
+        let (health_label, health_tone) = match diag.overall_health() {
+            kuizer::diagnostics::Health::Ok => ("Healthy", ui::Tone::Safe),
+            kuizer::diagnostics::Health::Warning => ("Attention", ui::Tone::Review),
+            kuizer::diagnostics::Health::Critical => ("Critical", ui::Tone::Danger),
+        };
+        let mode_label = if report.options.developer {
+            "Developer items: on"
+        } else {
+            "Developer items: off"
+        };
+        let delete_label = match diag.config.delete_mode {
+            DeleteMode::Trash => "Delete mode: Trash",
+            DeleteMode::Permanent => "Delete mode: Permanent",
+        };
+        let telemetry = diag.walk.as_ref().map(|walk| {
+            let mut summary = format!(
+                "{} folders, {} files in {:.2}s ({} dirs/s, {} files/s · {} threads)",
+                grouped(walk.dirs_visited),
+                grouped(walk.files_visited),
+                walk.elapsed.as_secs_f32(),
+                grouped(walk.dirs_per_sec()),
+                grouped(walk.files_per_sec()),
+                walk.threads,
+            );
+            if walk.hardlinks_deduped > 0 {
+                summary.push_str(&format!(
+                    "  ·  {} hardlinks deduped ({} saved)",
+                    grouped(walk.hardlinks_deduped),
+                    theme::bytes(walk.hardlinks_saved_bytes),
+                ));
+            }
+            if walk.symlinks_skipped > 0 {
+                summary.push_str(&format!(
+                    "  ·  {} symlinks skipped",
+                    grouped(walk.symlinks_skipped),
+                ));
+            }
+            summary
+        });
+        let disks = diag.disks.iter().enumerate().map(|(index, disk)| {
+            let fill = match disk.health {
+                kuizer::diagnostics::Health::Critical => theme::danger(),
+                kuizer::diagnostics::Health::Warning => theme::review(),
+                kuizer::diagnostics::Health::Ok => theme::bar(),
+            };
+            let label = format!(
+                "{}  {} ({})",
+                display_path(&disk.mount_point),
+                disk.fs_type,
+                disk.storage_kind.label(),
+            );
+            let value = format!(
+                "{} free of {} ({:.0}% used)",
+                theme::bytes(disk.available),
+                theme::bytes(disk.total),
+                disk.used_percent,
+            );
+            ui::bar_row(label, value, theme::share(disk.used, disk.total), fill)
+                .id(("diag-disk", index))
+        });
+        let warnings: Vec<_> = diag
+            .checks
+            .iter()
+            .filter(|check| check.status != kuizer::diagnostics::Health::Ok)
+            .collect();
+        let tools_row = diag.tools.iter().enumerate().map(|(index, tool)| {
+            ui::tag(
+                ("diag-tool", index),
+                if tool.available {
+                    format!("{} ✓", tool.name)
+                } else {
+                    format!("{} —", tool.name)
+                },
+                if tool.available {
+                    ui::Tone::Neutral
+                } else {
+                    ui::Tone::Safe
+                },
+            )
+            .tip(tooltip::plain(tool.note.clone()))
+        });
+        div()
+            .debug_selector(|| "diagnostics-panel".to_owned())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(unit(space::M))
+            .px(unit(space::GUTTER))
+            .py(unit(space::M))
+            .border_b_1()
+            .border_color(theme::border())
+            .bg(theme::panel())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap(unit(space::S))
+                    .child(ui::caption("Diagnostics"))
+                    .child(ui::tag("diag-health", health_label, health_tone))
+                    .child(ui::tag("diag-mode", mode_label, ui::Tone::Neutral))
+                    .child(ui::tag("diag-delete", delete_label, ui::Tone::Neutral))
+                    .when(diag.config.protected_paths > 0, |this| {
+                        this.child(ui::tag(
+                            "diag-protected",
+                            format!("{} protected paths", diag.config.protected_paths),
+                            ui::Tone::Neutral,
+                        ))
+                    }),
+            )
+            .when_some(telemetry, |this, line| {
+                this.child(
+                    div()
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::muted())
+                        .child(line),
+                )
+            })
+            .when(!diag.disks.is_empty(), |this| {
+                this.child(div().flex().flex_col().gap(unit(space::S)).children(disks))
+            })
+            .when(!warnings.is_empty(), |this| {
+                this.child(div().flex().flex_col().gap(unit(space::XS)).children(
+                    warnings.into_iter().map(|check| {
+                        let color = match check.status {
+                            kuizer::diagnostics::Health::Critical => theme::danger(),
+                            kuizer::diagnostics::Health::Warning => theme::review(),
+                            kuizer::diagnostics::Health::Ok => theme::muted(),
+                        };
+                        let text = match &check.hint {
+                            Some(hint) => format!("{}: {} — {hint}", check.name, check.summary),
+                            None => format!("{}: {}", check.name, check.summary),
+                        };
+                        div()
+                            .text_size(unit(font::SMALL))
+                            .text_color(color)
+                            .child(text)
+                    }),
+                ))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .flex_wrap()
+                    .gap(unit(space::XS))
+                    .children(tools_row),
+            )
+    }
+
     fn render_issues(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(report) = self.report() else {
             return div().into_any_element();
@@ -1563,17 +1728,22 @@ impl Kuizer {
             .list_toolbar(cx)
             .child(div().flex_1())
             .child(self.tally(Tab::Issues, None));
+        let diagnostics = self.render_diagnostics_panel(report);
         let total = report.issues.len() + report.trash_issues.len();
         if total == 0 {
-            return framed(
-                toolbar,
-                empty_list(
+            return div()
+                .flex()
+                .flex_col()
+                .size_full()
+                .child(toolbar)
+                .child(diagnostics)
+                .child(empty_list(
                     Tab::Issues,
                     0,
                     "The scan reported no issues",
                     "No issues match this filter",
-                ),
-            );
+                ))
+                .into_any_element();
         }
         let count = self.listed(Tab::Issues).slots.len();
         let header = table_header().child(
@@ -1595,6 +1765,7 @@ impl Kuizer {
             .flex_col()
             .size_full()
             .child(toolbar)
+            .child(diagnostics)
             .child(table(
                 header,
                 if count == 0 {

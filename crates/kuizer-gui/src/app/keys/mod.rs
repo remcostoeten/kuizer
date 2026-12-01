@@ -1135,8 +1135,10 @@ impl Kuizer {
             }
             Command::Settings => self.open_settings(cx),
             Command::GoTo(tab) => self.go_to(tab, cx),
-            Command::NextTab => self.go_to(self.list.tab.next(), cx),
-            Command::PreviousTab => self.go_to(self.list.tab.previous(), cx),
+            Command::NextTab => self.go_to(self.list.tab.next_for(self.developer_mode()), cx),
+            Command::PreviousTab => {
+                self.go_to(self.list.tab.previous_for(self.developer_mode()), cx)
+            }
             Command::Rescan => self.rescan(cx),
             Command::NewScan => self.new_scan(cx),
             Command::StopScan => self.stop_scan(cx),

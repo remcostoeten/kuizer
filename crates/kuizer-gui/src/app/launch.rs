@@ -330,27 +330,61 @@ impl Kuizer {
                 },
             )
         };
+        let developer_toggle = self.control(
+            div()
+                .id("opt-developer")
+                .debug_selector(|| "opt-developer".to_owned())
+                .flex()
+                .items_center()
+                .gap(unit(space::S))
+                .px(unit(space::M))
+                .h(unit(size::SEGMENT))
+                .cursor_pointer()
+                .child(ui::checkbox(options.developer))
+                .child(
+                    div()
+                        .text_color(theme::muted())
+                        .child(if options.developer { "On" } else { "Off" }),
+                ),
+            cx,
+            |app, _, cx| {
+                let next = !app.session.options.developer;
+                app.session.options.set_developer(next, &app.config);
+                cx.notify();
+            },
+        );
+        let caches_hint = if options.developer {
+            "Measure npm, cargo and pip caches, and the caches apps and browsers keep in your home folder"
+        } else {
+            "Measure the caches apps and browsers keep in your home folder"
+        };
         let options_card = ui::card("Scan options")
             .child(
-                ui::option_row("Kinds of artifacts", "Which detected folders to list")
-                    .child(categories),
-            )
-            .child(
-                ui::option_row("Smallest item", "Skip artifacts below this size")
-                    .child(size_segments),
-            )
-            .child(
-                ui::option_row("Folder depth", "How deep to walk below the chosen folder")
-                    .child(depth_segments),
+                ui::option_row(
+                    "Large files and folders",
+                    "Find large files, heavy folders and old downloads in one fast pass",
+                )
+                .child(toggle("opt-big", options.big, |options| {
+                    options.big = !options.big;
+                })),
             )
             .child(
                 ui::option_row(
-                    "Caches",
-                    "Measure npm, cargo and pip caches, and the caches apps and browsers keep in your home folder",
+                    "Disk explorer",
+                    "Measure every folder under the scanned folders to browse them by size",
                 )
-                .child(toggle("opt-caches", options.caches, |options| {
-                    options.caches = !options.caches;
+                .child(toggle("opt-usage", options.usage, |options| {
+                    options.usage = !options.usage;
                 })),
+            )
+            .child(
+                ui::option_row("Caches", caches_hint).child(toggle(
+                    "opt-caches",
+                    options.caches,
+                    |options| {
+                        options.caches = !options.caches;
+                    },
+                )),
             )
             .child(
                 ui::option_row("Trash", "Measure what is already in the trash")
@@ -369,51 +403,6 @@ impl Kuizer {
             )
             .child(
                 ui::option_row(
-                    "Large files",
-                    "Find large files in the scanned folders and old downloads in Downloads",
-                )
-                .child(toggle("opt-big", options.big, |options| {
-                    options.big = !options.big;
-                })),
-            )
-            .child(
-                ui::option_row(
-                    "Disk explorer",
-                    "Measure every folder under the scanned folders to browse them by size",
-                )
-                .child(toggle("opt-usage", options.usage, |options| {
-                    options.usage = !options.usage;
-                })),
-            )
-            .child(
-                ui::option_row(
-                    "Toolchains",
-                    "List rustup, Node, Python, Java and Go versions and the projects that pin them",
-                )
-                .child(toggle("opt-toolchains", options.toolchains, |options| {
-                    options.toolchains = !options.toolchains;
-                })),
-            )
-            .child(
-                ui::option_row(
-                    "Docker and Podman",
-                    "List dangling images, stopped containers, build cache and unused volumes",
-                )
-                .child(toggle("opt-docker", options.docker, |options| {
-                    options.docker = !options.docker;
-                })),
-            )
-            .child(
-                ui::option_row(
-                    "Git repositories",
-                    "Find loose git objects to pack and branches that are already merged",
-                )
-                .child(toggle("opt-repos", options.repos, |options| {
-                    options.repos = !options.repos;
-                })),
-            )
-            .child(
-                ui::option_row(
                     "Duplicate files",
                     "After the scan, hash files to find identical copies. Reads every file, so it is slower",
                 )
@@ -421,6 +410,54 @@ impl Kuizer {
                     options.duplicates = !options.duplicates;
                 })),
             )
+            .child(
+                ui::option_row("Folder depth", "How deep to walk below the chosen folder")
+                    .child(depth_segments),
+            )
+            .child(
+                ui::option_row(
+                    "Developer items",
+                    "Also scan project build artifacts, developer caches, toolchains, Docker/Podman and git repositories",
+                )
+                .child(developer_toggle),
+            )
+            .when(options.developer, |this| {
+                this.child(
+                    ui::option_row("Kinds of artifacts", "Which detected folders to list")
+                        .child(categories),
+                )
+                .child(
+                    ui::option_row("Smallest item", "Skip artifacts below this size")
+                        .child(size_segments),
+                )
+                .child(
+                    ui::option_row(
+                        "Toolchains",
+                        "List rustup, Node, Python, Java and Go versions and the projects that pin them",
+                    )
+                    .child(toggle("opt-toolchains", options.toolchains, |options| {
+                        options.toolchains = !options.toolchains;
+                    })),
+                )
+                .child(
+                    ui::option_row(
+                        "Docker and Podman",
+                        "List dangling images, stopped containers, build cache and unused volumes",
+                    )
+                    .child(toggle("opt-docker", options.docker, |options| {
+                        options.docker = !options.docker;
+                    })),
+                )
+                .child(
+                    ui::option_row(
+                        "Git repositories",
+                        "Find loose git objects to pack and branches that are already merged",
+                    )
+                    .child(toggle("opt-repos", options.repos, |options| {
+                        options.repos = !options.repos;
+                    })),
+                )
+            })
             .child(
                 ui::option_row(
                     "Stay on one file system",
@@ -459,7 +496,7 @@ impl Kuizer {
                                     .child("Start a scan"),
                             )
                             .child(div().text_color(theme::muted()).child(
-                                "kuizer looks for build output, dependencies, caches and duplicate files. Nothing is removed until you select items and confirm.",
+                                "kuizer finds your largest files and folders, app caches, trash, system caches and duplicates — with optional developer cleanup. Nothing is removed until you select items and confirm.",
                             )),
                     )
                     .child(folder_card)

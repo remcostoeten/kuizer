@@ -1,5 +1,17 @@
 # Copy to ~/.config/kuizer/config.toml. Every key is optional.
 
+# Developer-specific cleanup sections (project artifacts, developer caches, toolchains,
+# Docker/Podman and Git repositories). Off by default so kuizer focuses on general disk
+# cleaning (large files & folders, app/browser/system caches, trash, duplicates, diagnostics);
+# set enabled = true to include developer items as well.
+[developer]
+enabled = false
+artifacts = true
+caches = true
+toolchains = true
+docker = true
+repos = true
+
 [scan]
 roots = ["~/projects", "~/work"]
 exclude = ["~/projects/archive/**", "vendor"]

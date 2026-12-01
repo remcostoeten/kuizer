@@ -276,8 +276,32 @@ pub fn find_excluding(
     catalog_config: &CatalogConfig,
     excludes: &Excludes,
 ) -> Vec<KnownCache> {
+    find_excluding_with_developer(locations, protected, catalog_config, excludes, true)
+}
+
+/// @name find_excluding_with_developer
+/// @description Like [`find_excluding`], and omits `Group::Developer` caches when
+/// `include_developer` is false (after unknown-cache claiming, so known developer folders in
+/// `~/.cache` are not surfaced as `other:<dir>`).
+///
+/// @example
+/// let found = caches::find_excluding_with_developer(
+///     &locations,
+///     &Protected::for_user(),
+///     &config.catalog,
+///     &excludes,
+///     config.developer.scans_caches(),
+/// );
+pub fn find_excluding_with_developer(
+    locations: &Locations,
+    protected: &Protected,
+    catalog_config: &CatalogConfig,
+    excludes: &Excludes,
+    include_developer: bool,
+) -> Vec<KnownCache> {
     find(locations, protected, catalog_config)
         .into_iter()
+        .filter(|cache| include_developer || cache.group != Group::Developer)
         .filter(|cache| !cache.path.ancestors().any(|dir| excludes.path(dir)))
         .collect()
 }

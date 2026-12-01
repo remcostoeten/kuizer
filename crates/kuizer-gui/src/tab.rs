@@ -43,16 +43,33 @@ impl Tab {
         Self::Issues,
     ];
 
-    /// The next section in the sidebar, wrapping around.
-    pub fn next(self) -> Self {
-        let index = Self::ALL.iter().position(|&tab| tab == self).unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
+    /// Whether this section is only shown when developer items are enabled.
+    pub fn is_developer(self) -> bool {
+        matches!(
+            self,
+            Self::Artifacts | Self::Caches | Self::Toolchains | Self::Docker | Self::Repos
+        )
     }
 
-    /// The previous section in the sidebar, wrapping around.
-    pub fn previous(self) -> Self {
-        let index = Self::ALL.iter().position(|&tab| tab == self).unwrap_or(0);
-        Self::ALL[(index + Self::ALL.len() - 1) % Self::ALL.len()]
+    /// Sidebar sections visible for the current developer-mode setting.
+    pub fn visible(developer: bool) -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(move |tab| developer || !tab.is_developer())
+    }
+
+    /// The next visible section in the sidebar, wrapping around.
+    pub fn next_for(self, developer: bool) -> Self {
+        let tabs: Vec<Self> = Self::visible(developer).collect();
+        let index = tabs.iter().position(|&tab| tab == self).unwrap_or(0);
+        tabs[(index + 1) % tabs.len()]
+    }
+
+    /// The previous visible section in the sidebar, wrapping around.
+    pub fn previous_for(self, developer: bool) -> Self {
+        let tabs: Vec<Self> = Self::visible(developer).collect();
+        let index = tabs.iter().position(|&tab| tab == self).unwrap_or(0);
+        tabs[(index + tabs.len() - 1) % tabs.len()]
     }
 
     /// Whether rows in this section can be selected for removal. The disk explorer removes

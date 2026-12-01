@@ -32,8 +32,10 @@ pub(super) const ABOUT_DOCKER_CLEAN: &str =
     "Remove the selected objects after a preview, always permanently";
 pub(super) const ABOUT_GIT: &str = "Pack loose git objects and delete merged branches";
 pub(super) const ABOUT_DUPLICATES: &str = "Find files with identical contents";
-pub(super) const ABOUT_BIG: &str = "List large files and old downloads";
+pub(super) const ABOUT_BIG: &str = "List large files, large folders and old downloads";
 pub(super) const ABOUT_USAGE: &str = "Show which folders and files use the disk space";
+pub(super) const ABOUT_DOCTOR: &str =
+    "Check disk health, configuration, cleanup tools and scan performance diagnostics";
 pub(super) const ABOUT_DUPLICATES_LINK: &str =
     "Replace duplicate copies with reflinks or hard links without deleting content";
 pub(super) const ABOUT_HISTORY: &str = "Show what kuizer deleted and the space it freed";
@@ -69,6 +71,7 @@ pub(super) const COMMAND_GROUPS: [(&str, &[(&str, &str)]); 3] = [
             ("dashboard", ABOUT_DASHBOARD),
             ("duplicates", ABOUT_DUPLICATES),
             ("big", ABOUT_BIG),
+            ("doctor", ABOUT_DOCTOR),
             ("explain", ABOUT_EXPLAIN),
             ("history", ABOUT_HISTORY),
             ("watch", ABOUT_WATCH),
@@ -601,4 +604,27 @@ pub(super) fn config_examples() -> String {
             "Use another config file",
         ),
     ])
+}
+
+pub(super) fn doctor_help() -> String {
+    format!(
+        "Checks disk health, storage type (SSD vs HDD), active configuration, safety guards, trash availability, and installed cleanup tools. Pass paths or --scan to run a fast single-pass diagnostic walk with throughput and issue telemetry.\n\n{}",
+        examples(&[
+            (
+                "kuizer doctor",
+                "",
+                "Run fast system and configuration diagnostics"
+            ),
+            (
+                "kuizer diagnostics",
+                "~",
+                "Diagnose disk health and walk performance under ~"
+            ),
+            (
+                "kuizer --json doctor",
+                "~",
+                "Output structured JSON diagnostics"
+            ),
+        ])
+    )
 }

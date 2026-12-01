@@ -3,7 +3,7 @@ mod cancel;
 mod diff;
 mod mount;
 mod options;
-mod pool;
+pub(crate) mod pool;
 mod query;
 mod size;
 mod types;

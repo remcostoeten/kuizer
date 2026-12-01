@@ -12,7 +12,7 @@ use crate::protect::Protected;
 use crate::scan;
 use crate::source::Source;
 
-const KNOWN_RULES: &[&str] = &["large-file", "old-download"];
+const KNOWN_RULES: &[&str] = &["large-file", "large-folder", "old-download"];
 
 pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<(), AppError> {
     let cleaning = args.clean || args.removal.dry_run;
@@ -37,52 +37,86 @@ pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<()
     let limit = args.limit.unwrap_or(config.big.limit);
 
     let show_progress = !json && !quiet && std::io::stderr().is_terminal();
-    let found = big::find(config, &roots, min_size, |files| {
-        if show_progress {
-            output::print_status(&format!("scanning  {files} files"));
-        }
-    })?;
-    if show_progress {
-        output::clear_progress();
-    }
-
+    let use_single_pass =
+        args.folders || args.include_artifacts || !config.developer.scans_artifacts();
     let downloads = if config.big.downloads {
         big::downloads_dir().filter(|dir| dir.is_dir())
     } else {
         None
     };
     let excludes = config.excludes()?;
-    let mut old = downloads
-        .as_deref()
-        .map(|dir| {
-            big::old_downloads(
-                dir,
-                config.big.downloads_age.0,
-                config.big.downloads_min_size.0,
-                SystemTime::now(),
-                &Protected::for_user(),
-            )
-        })
-        .unwrap_or_default();
+    let now = SystemTime::now();
+
+    let (walk_result, mut old) = std::thread::scope(|scope| {
+        let downloads_handle = downloads.as_deref().map(|dir| {
+            scope.spawn(move || {
+                big::old_downloads(
+                    dir,
+                    config.big.downloads_age.0,
+                    config.big.downloads_min_size.0,
+                    now,
+                    &Protected::for_user(),
+                )
+            })
+        });
+
+        let walk_result = if use_single_pass {
+            let cancel = scan::Cancel::new();
+            let report = big::find_all_cancellable(
+                config,
+                &roots,
+                min_size,
+                limit,
+                args.folders,
+                &cancel,
+                |dirs, _| {
+                    if show_progress {
+                        output::print_status(&format!("scanning  {dirs} folders"));
+                    }
+                },
+            );
+            Ok((report.large_files, report.large_folders, report.tree.issues))
+        } else {
+            big::find(config, &roots, min_size, |files| {
+                if show_progress {
+                    output::print_status(&format!("scanning  {files} files"));
+                }
+            })
+            .map(|found| (found.files, Vec::new(), found.issues))
+        };
+
+        let old = downloads_handle
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or_default();
+        (walk_result, old)
+    });
+    let (large_files, large_folders, issues) = walk_result?;
+    if show_progress {
+        output::clear_progress();
+    }
+
     old.retain(|item| !item.path.ancestors().any(|dir| excludes.path(dir)));
 
     let had_old = !old.is_empty();
-    let candidates = big::candidates(found.files, old);
+    let candidates = big::candidates_with_folders(large_files, old, large_folders);
 
     if cleaning {
         if args.removal.select.is_empty() && !json {
             println!(
-                "Nothing selected. Large files are never selected as safe; pass --select large-file, --select old-download or --select all."
+                "Nothing selected. Large items are never selected as safe; pass --select large-file, --select large-folder, --select old-download or --select all."
             );
             return Ok(());
         }
         let mut shown = candidates;
         shown.truncate(limit);
-        let selected = if args.removal.select.is_empty() {
+        let mut selected = if args.removal.select.is_empty() {
             Vec::new()
         } else {
             removal::select(shown, &args.removal.select)
         };
+        for candidate in &mut selected {
+            big::refresh_folder(candidate);
+        }
         let counted = match args.count {
             Some(given) if given != selected.len() => {
                 return Err(AppError::CountMismatch {
@@ -110,20 +144,17 @@ pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<()
             engines: &[],
             delete: &config.delete,
         };
-        return match removal::run(&request, selected, &found.issues) {
+        return match removal::run(&request, selected, &issues) {
             Err(AppError::NeedsConfirmation) => Err(AppError::NeedsCount),
             other => other,
         };
     }
 
     if json {
-        println!(
-            "{}",
-            output::big::big_report(&roots, &candidates, &found.issues)?
-        );
+        println!("{}", output::big::big_report(&roots, &candidates, &issues)?);
     } else {
         let shown = &candidates[..candidates.len().min(limit)];
-        output::big::print_big(shown, &found.issues, quiet);
+        output::big::print_big(shown, &issues, quiet);
     }
     Ok(())
 }

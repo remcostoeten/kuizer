@@ -495,6 +495,13 @@ impl Kuizer {
         )
     }
 
+    pub(super) fn developer_mode(&self) -> bool {
+        self.report()
+            .map_or(self.session.options.developer, |report| {
+                report.options.developer
+            })
+    }
+
     pub(super) fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let collapsed = self.chrome.collapsed;
         let head = self.render_sidebar_head(window, cx);
@@ -506,7 +513,7 @@ impl Kuizer {
         if !collapsed {
             items.extend(self.render_reclaim().map(IntoElement::into_any_element));
         }
-        for tab in Tab::ALL {
+        for tab in Tab::visible(self.developer_mode()) {
             let heading = tab.heading().map(|heading| {
                 if collapsed {
                     ui::divider().mx(unit(space::M)).into_any_element()

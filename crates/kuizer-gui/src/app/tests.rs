@@ -8,9 +8,26 @@ pub(super) fn open(
     cx: &mut TestAppContext,
     recent: PathBuf,
 ) -> (Entity<Kuizer>, &mut VisualTestContext) {
+    let mut config = Config::default();
+    config.developer.enabled = true;
+    open_with(cx, recent, config)
+}
+
+pub(super) fn open_general(
+    cx: &mut TestAppContext,
+    recent: PathBuf,
+) -> (Entity<Kuizer>, &mut VisualTestContext) {
+    open_with(cx, recent, Config::default())
+}
+
+fn open_with(
+    cx: &mut TestAppContext,
+    recent: PathBuf,
+    config: Config,
+) -> (Entity<Kuizer>, &mut VisualTestContext) {
     cx.add_window_view(|window, cx| {
         let mut app = Kuizer::new(
-            Config::default(),
+            config,
             Vec::new(),
             Recent::load(Some(recent.clone())),
             Snapshots::new(recent.parent().map(|dir| dir.join("scans"))),
@@ -2539,4 +2556,105 @@ fn project_view_cleans_only_safe_items_of_that_project(cx: &mut TestAppContext) 
         beta.join("node_modules").exists(),
         "beta's safe artifact must NOT be touched when cleaning alpha"
     );
+}
+
+#[gpui::test]
+fn general_mode_hides_developer_tabs_finds_large_items_and_shows_diagnostics(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("home");
+
+    // A large single file (256 KiB) and a heavy folder of medium files (5 x 64 KiB = 320 KiB),
+    // plus a developer artifact that must NOT be treated as a developer candidate in general mode.
+    let videos = root.join("videos");
+    let media_pack = root.join("media_pack");
+    let dev_proj = root.join("dev_proj");
+    std::fs::create_dir_all(&videos).unwrap();
+    std::fs::create_dir_all(&media_pack).unwrap();
+    std::fs::create_dir_all(dev_proj.join("node_modules").join("pkg")).unwrap();
+
+    std::fs::write(videos.join("movie.mkv"), vec![b'v'; 256 * 1024]).unwrap();
+    for i in 0..5 {
+        std::fs::write(
+            media_pack.join(format!("clip_{i}.bin")),
+            vec![b'm'; 64 * 1024],
+        )
+        .unwrap();
+    }
+    std::fs::write(dev_proj.join("package.json"), "{}").unwrap();
+    std::fs::write(
+        dev_proj.join("node_modules").join("pkg").join("index.js"),
+        vec![b'j'; 16 * 1024],
+    )
+    .unwrap();
+
+    let (view, cx) = open_general(cx, dir.path().join("recent"));
+    view.update(cx, |app, _| {
+        assert!(!app.developer_mode());
+        app.session.options.big = true;
+        app.config.big.min_size = kuizer::units::ByteSize(128 * 1024);
+        app.config.big.downloads = false;
+    });
+
+    type_text(cx, &root.display().to_string());
+    cx.simulate_keystrokes("enter");
+    wait_for_scan(&view, cx);
+
+    cx.update(|window, cx| window.draw(cx).clear());
+
+    // Developer tabs are hidden in general mode; core cleaner tabs remain visible.
+    assert!(cx.debug_bounds("Overview").is_some());
+    assert!(cx.debug_bounds("Large files").is_some());
+    assert!(cx.debug_bounds("Disk explorer").is_some());
+    assert!(cx.debug_bounds("Issues").is_some());
+    assert!(cx.debug_bounds("Project artifacts").is_none());
+    assert!(cx.debug_bounds("Developer caches").is_none());
+    assert!(cx.debug_bounds("Toolchains").is_none());
+    assert!(cx.debug_bounds("Docker").is_none());
+    assert!(cx.debug_bounds("Git repositories").is_none());
+
+    view.read_with(cx, |app, _| {
+        let Phase::Ready(report) = &app.session.phase else {
+            panic!("expected Ready phase");
+        };
+        assert!(
+            report.candidates.is_empty(),
+            "general mode skips developer artifact scanning"
+        );
+        assert!(
+            report
+                .big
+                .iter()
+                .any(|c| c.path.file_name().and_then(|n| n.to_str()) == Some("movie.mkv")),
+            "large file must be found: {:?}",
+            report.big.iter().map(|c| &c.path).collect::<Vec<_>>()
+        );
+        assert!(
+            report.big.iter().any(|c| {
+                c.rule.name == kuizer::big::LARGE_FOLDER_RULE
+                    && c.path.file_name().and_then(|n| n.to_str()) == Some("media_pack")
+            }),
+            "large folder must be found: {:?}",
+            report
+                .big
+                .iter()
+                .map(|c| (&c.rule.name, &c.path))
+                .collect::<Vec<_>>()
+        );
+        let walk = report
+            .walk_diagnostics
+            .as_ref()
+            .expect("single-pass walk diagnostics should be captured");
+        assert!(walk.files_visited >= 6);
+        assert!(walk.dirs_visited >= 4);
+    });
+
+    // Switch to Issues tab and verify the diagnostics panel renders.
+    view.update(cx, |app, cx| {
+        app.list.tab = Tab::Issues;
+        cx.notify();
+    });
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("diagnostics-panel").is_some());
 }

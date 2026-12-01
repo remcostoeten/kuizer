@@ -94,11 +94,16 @@ fn download(candidate: &Candidate) -> bool {
     candidate.rule.name == "old-download"
 }
 
-/// Which large files the list shows: all of them, only old downloads, or one kind of file.
+fn large_folder(candidate: &Candidate) -> bool {
+    candidate.rule.name == kuizer::big::LARGE_FOLDER_RULE
+}
+
+/// Which large items the list shows: all of them, heavy folders, old downloads, or one kind of file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(super) enum LargeFilter {
     #[default]
     All,
+    Folders,
     Downloads,
     Kind(FileKind),
 }
@@ -107,6 +112,7 @@ impl LargeFilter {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::All => "All",
+            Self::Folders => "Folders",
             Self::Downloads => "Downloads",
             Self::Kind(kind) => kind.label(),
         }
@@ -115,27 +121,40 @@ impl LargeFilter {
     pub(super) fn shows(self, candidate: &Candidate) -> bool {
         match self {
             Self::All => true,
+            Self::Folders => large_folder(candidate),
             Self::Downloads => download(candidate),
-            Self::Kind(kind) => FileKind::classify(&candidate.path) == kind,
+            Self::Kind(kind) => {
+                !large_folder(candidate) && FileKind::classify(&candidate.path) == kind
+            }
         }
     }
 }
 
 /// @name large_filters
-/// @description The filter chips the large files toolbar offers for these files: All, then
-/// Downloads when any old download is listed, then each kind of file present, each with how
-/// many files it shows.
+/// @description The filter chips the large files toolbar offers for these items: All, Folders
+/// when any heavy folder is listed, Downloads when any old download is listed, then each kind
+/// of file present, each with how many items it shows.
 ///
 /// @example
 /// let chips = large_filters(&report.big);
 pub(super) fn large_filters(big: &[Candidate]) -> Vec<(LargeFilter, usize)> {
     let mut chips = vec![(LargeFilter::All, big.len())];
+    let folders = big
+        .iter()
+        .filter(|candidate| large_folder(candidate))
+        .count();
+    if folders > 0 {
+        chips.push((LargeFilter::Folders, folders));
+    }
     let downloads = big.iter().filter(|candidate| download(candidate)).count();
     if downloads > 0 {
         chips.push((LargeFilter::Downloads, downloads));
     }
     let mut kinds = [0usize; FileKind::ALL.len()];
     for candidate in big {
+        if large_folder(candidate) {
+            continue;
+        }
         let kind = FileKind::classify(&candidate.path);
         if let Some(at) = FileKind::ALL.iter().position(|known| *known == kind) {
             kinds[at] += 1;
@@ -304,7 +323,11 @@ fn list_rows(report: &Report, tab: Tab, needle: Option<&str>, narrow: &Narrow) -
         Tab::LargeFiles => {
             for (at, candidate) in report.big.iter().enumerate() {
                 let path = candidate.path.to_string_lossy();
-                let kind = FileKind::classify(&candidate.path).label();
+                let kind = if large_folder(candidate) {
+                    "Folder"
+                } else {
+                    FileKind::classify(&candidate.path).label()
+                };
                 let origin = if download(candidate) { "Download" } else { "" };
                 if narrow.large.shows(candidate) && found(needle, &[path.as_ref(), kind, origin]) {
                     slots.push((at, 0));
@@ -1147,18 +1170,19 @@ impl Kuizer {
     }
 }
 
-/// The kind of a large file as a badge, with a second badge for an old download.
+/// The kind of a large file or folder as a badge, with a second badge for an old download.
 fn large_badges(id: u64, candidate: &Candidate) -> Div {
+    let kind_label = if large_folder(candidate) {
+        "Folder"
+    } else {
+        FileKind::classify(&candidate.path).label()
+    };
     column(col::XL)
         .flex()
         .items_center()
         .gap(unit(space::S))
         .overflow_hidden()
-        .child(ui::tag(
-            ("large-kind", id),
-            FileKind::classify(&candidate.path).label(),
-            ui::Tone::Neutral,
-        ))
+        .child(ui::tag(("large-kind", id), kind_label, ui::Tone::Neutral))
         .when(download(candidate), |this| {
             this.child(ui::tag(
                 ("large-download", id),

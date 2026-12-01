@@ -25,7 +25,7 @@ use kuizer::scan::{self, Cancel, Candidate, Issue, Progress, SortKey, Summary, s
 use kuizer::system;
 use kuizer::toolchains::{self, Toolchain};
 use kuizer::trashcan;
-use kuizer::usage::{self, UsageOptions, UsageTree};
+use kuizer::usage::{self, MeasureConfig, UsageOptions, UsageTree, WalkDiagnostics};
 
 use crate::activity::{self, Found, Step, Tracker, grouped, plural};
 use crate::start::ScanOptions;
@@ -121,13 +121,14 @@ pub enum Loaded {
     },
     Big(Vec<Candidate>),
     Usage(Option<UsageTree>),
+    Diagnostics(WalkDiagnostics),
     History(Result<HistoryView, String>),
 }
 
 impl Loaded {
     pub fn part(&self) -> Option<Part> {
         match self {
-            Self::Found(_) => None,
+            Self::Found(_) | Self::Diagnostics(_) => None,
             Self::Artifacts { .. } | Self::ArtifactsDone { .. } => Some(Part::Artifacts),
             Self::Caches(_) => Some(Part::Caches),
             Self::Toolchains(_) => Some(Part::Toolchains),
@@ -159,7 +160,7 @@ impl Loaded {
             Self::Trash { .. } => Some(Source::Trash),
             Self::Big(_) => Some(Source::Big),
             Self::System { .. } => Some(Source::System),
-            Self::Repos(_) | Self::Usage(_) | Self::History(_) => None,
+            Self::Repos(_) | Self::Usage(_) | Self::Diagnostics(_) | Self::History(_) => None,
         };
         let deleted = source.and_then(|source| gone.get(&source));
         if excluded.is_empty() && deleted.is_none_or(HashSet::is_empty) {
@@ -201,7 +202,7 @@ impl Loaded {
                     tree.drop_paths(&dropped);
                 }
             }
-            Self::History(_) => {}
+            Self::Diagnostics(_) | Self::History(_) => {}
         }
     }
 }
@@ -276,6 +277,7 @@ pub struct Report {
     pub system_issues: Vec<String>,
     pub big: Vec<Candidate>,
     pub usage: Option<UsageTree>,
+    pub walk_diagnostics: Option<WalkDiagnostics>,
     pub duplicates: Option<Duplicates>,
     pub history: Result<HistoryView, String>,
     pub disks: Vec<Disk>,
@@ -317,6 +319,7 @@ impl Report {
             system_issues: Vec::new(),
             big: Vec::new(),
             usage: None,
+            walk_diagnostics: None,
             duplicates: None,
             history: Err(String::new()),
             disks: Vec::new(),
@@ -380,6 +383,10 @@ impl Report {
             },
             Loaded::Big(big) => Loaded::Big(std::mem::replace(&mut self.big, big)),
             Loaded::Usage(usage) => Loaded::Usage(std::mem::replace(&mut self.usage, usage)),
+            Loaded::Diagnostics(diagnostics) => {
+                self.walk_diagnostics = Some(diagnostics);
+                Loaded::Found(Vec::new())
+            }
             Loaded::History(history) => {
                 Loaded::History(std::mem::replace(&mut self.history, history))
             }
@@ -618,13 +625,22 @@ pub fn load(
     emit: &(dyn Fn(Loaded) + Sync),
 ) -> Result<(), String> {
     let config = &options.apply(config);
-    let pin_search = options.toolchains && config.toolchains.pins;
+    let scans_artifacts = options.artifacts;
+    let runs_usage_pass = options.usage || options.big;
+    let pin_search = scans_artifacts && options.toolchains && config.toolchains.pins;
+    let include_dev_caches = options.scans_developer_caches(config);
     let started = Instant::now();
-    let (handle, walked) = repos::start_scan(config, roots, cancel.clone(), None, pin_search)
-        .map_err(|error| error.to_string())?;
+    let artifact_scan = if scans_artifacts {
+        Some(
+            repos::start_scan(config, roots, cancel.clone(), None, pin_search)
+                .map_err(|error| error.to_string())?,
+        )
+    } else {
+        None
+    };
     tracker.update_now(|activity| {
         for step in Step::ALL {
-            if step.enabled(options) && !matches!(step, Step::Repos | Step::Big) {
+            if step.enabled(options) && !matches!(step, Step::Repos) {
                 activity.begin(step, None);
             }
         }
@@ -673,7 +689,7 @@ pub fn load(
         }
         if options.caches {
             spawn_part(scope, "caches", || {
-                let caches = measure_caches(config, cancel, tracker);
+                let caches = measure_caches(config, include_dev_caches, cancel, tracker);
                 let bytes = caches.iter().map(|(_, c)| c.usage.allocated).sum();
                 tracker.update_now(|activity| {
                     activity.finish(
@@ -718,31 +734,65 @@ pub fn load(
                 });
             });
         }
-        if options.usage {
-            spawn_part(scope, "usage", || {
-                let tree = usage::measure(
+        let usage_pass = runs_usage_pass.then(|| {
+            spawn_part(scope, "usage", move || {
+                let usage_opts = if options.usage {
+                    UsageOptions {
+                        one_file_system: config.scan.one_file_system,
+                        ..UsageOptions::default()
+                    }
+                } else {
+                    UsageOptions {
+                        max_depth: config.scan.max_depth.unwrap_or(6),
+                        max_children: 32,
+                        min_bytes: config.big.min_size.0.min(1_000_000),
+                        one_file_system: config.scan.one_file_system,
+                    }
+                };
+                let mut report = usage::measure_report(
                     roots,
                     config,
-                    &UsageOptions::default(),
+                    &MeasureConfig {
+                        usage: usage_opts,
+                        collect_large_files: options.big,
+                        collect_large_folders: options.big,
+                        large_min_size: config.big.min_size.0,
+                        large_limit: config.big.limit,
+                    },
                     cancel,
                     |dirs, bytes| {
                         tracker.update(|activity| activity.measured(Step::Usage, dirs, bytes));
                     },
                 );
-                tracker.update_now(|activity| {
-                    activity.finish(
-                        Step::Usage,
-                        started.elapsed(),
-                        format!(
-                            "{} in {} folders",
-                            theme::bytes(tree.total_allocated),
-                            grouped(tree.total_dirs)
-                        ),
-                    );
-                });
-                emit(Loaded::Usage(Some(tree)));
-            });
-        }
+                let issues = if scans_artifacts {
+                    Vec::new()
+                } else {
+                    report.tree.issues.clone()
+                };
+                let diagnostics = report.diagnostics.clone();
+                emit(Loaded::Diagnostics(diagnostics.clone()));
+                if options.usage {
+                    tracker.update_now(|activity| {
+                        activity.finish(
+                            Step::Usage,
+                            started.elapsed(),
+                            format!(
+                                "{} in {} folders",
+                                theme::bytes(report.tree.total_allocated),
+                                grouped(report.tree.total_dirs)
+                            ),
+                        );
+                    });
+                    emit(Loaded::Usage(Some(report.tree)));
+                }
+                (
+                    std::mem::take(&mut report.large_files),
+                    std::mem::take(&mut report.large_folders),
+                    issues,
+                    diagnostics,
+                )
+            })
+        });
         let downloads = (options.big && config.big.downloads)
             .then(|| spawn_part(scope, "downloads", || old_downloads(config)));
         let toolchains = options.toolchains.then(|| {
@@ -751,94 +801,144 @@ pub fn load(
             })
         });
 
-        let collected = walk(&handle, tracker, emit);
-        let walked = walked.recv();
+        let (pins, artifact_roots) = if let Some((handle, walked)) = artifact_scan {
+            let collected = walk(&handle, tracker, emit);
+            let walked = walked.recv();
+            if cancel.is_cancelled() {
+                finished.store(true, Ordering::Relaxed);
+                ticker.thread().unpark();
+                return Err(CANCELLED.to_owned());
+            }
+            let Ok(walked) = walked else {
+                finished.store(true, Ordering::Relaxed);
+                ticker.thread().unpark();
+                return Err("the scan stopped before finishing".to_owned());
+            };
+            let (pins, found_repos) = (walked.pins, walked.repositories);
+            let (issues, summary, found, artifact_bytes, artifact_roots) = collected;
+            let dirs = summary.progress.dirs;
+            emit(Loaded::ArtifactsDone {
+                issues,
+                summary,
+                disks: disks(roots),
+            });
+            tracker.update_now(|activity| {
+                activity.finish(
+                    Step::Folders,
+                    started.elapsed(),
+                    format!(
+                        "{} found, {} in {} folders",
+                        plural(found, "item"),
+                        theme::bytes(artifact_bytes),
+                        grouped(dirs)
+                    ),
+                );
+                if options.repos {
+                    activity.begin(Step::Repos, Some(found_repos.len()));
+                }
+            });
+
+            if options.repos {
+                spawn_part(scope, "repos", move || {
+                    let checked = found_repos.len();
+                    let inspected =
+                        repos::inspect_all_collecting(found_repos, &config.git, cancel, |root| {
+                            tracker.update(|activity| activity.advance(Step::Repos, root));
+                        });
+                    let failed = inspected.issues.len();
+                    let repos = inspected.repositories;
+                    tracker.update_now(|activity| {
+                        activity.finish(
+                            Step::Repos,
+                            started.elapsed(),
+                            if failed == 0 {
+                                format!(
+                                    "{} of {} worth cleaning",
+                                    repos.len(),
+                                    plural(checked, "repository")
+                                )
+                            } else {
+                                format!(
+                                    "{} of {} worth cleaning, {failed} could not be read",
+                                    repos.len(),
+                                    plural(checked, "repository")
+                                )
+                            },
+                        );
+                    });
+                    emit(Loaded::Repos(repos));
+                });
+            }
+            (pins, artifact_roots)
+        } else {
+            (None, Vec::new())
+        };
+
+        let usage_result = usage_pass.and_then(|handle| handle.join().ok());
         if cancel.is_cancelled() {
             finished.store(true, Ordering::Relaxed);
             ticker.thread().unpark();
             return Err(CANCELLED.to_owned());
         }
-        let Ok(walked) = walked else {
-            finished.store(true, Ordering::Relaxed);
-            ticker.thread().unpark();
-            return Err("the scan stopped before finishing".to_owned());
-        };
-        let (pins, found_repos) = (walked.pins, walked.repositories);
-        let (issues, summary, found, artifact_bytes) = collected;
-        let dirs = summary.progress.dirs;
-        emit(Loaded::ArtifactsDone {
-            issues,
-            summary,
-            disks: disks(roots),
-        });
-        tracker.update_now(|activity| {
-            activity.finish(
-                Step::Folders,
-                started.elapsed(),
-                format!(
-                    "{} found, {} in {} folders",
-                    plural(found, "item"),
-                    theme::bytes(artifact_bytes),
-                    grouped(dirs)
-                ),
-            );
-            if options.repos {
-                activity.begin(Step::Repos, Some(found_repos.len()));
-            }
-            if options.big {
-                activity.begin(Step::Big, None);
-            }
-        });
 
-        if options.repos {
-            spawn_part(scope, "repos", move || {
-                let checked = found_repos.len();
-                let inspected =
-                    repos::inspect_all_collecting(found_repos, &config.git, cancel, |root| {
-                        tracker.update(|activity| activity.advance(Step::Repos, root));
-                    });
-                let failed = inspected.issues.len();
-                let repos = inspected.repositories;
-                tracker.update_now(|activity| {
-                    activity.finish(
-                        Step::Repos,
-                        started.elapsed(),
-                        if failed == 0 {
-                            format!(
-                                "{} of {} worth cleaning",
-                                repos.len(),
-                                plural(checked, "repository")
-                            )
-                        } else {
-                            format!(
-                                "{} of {} worth cleaning, {failed} could not be read",
-                                repos.len(),
-                                plural(checked, "repository")
-                            )
-                        },
-                    );
-                });
-                emit(Loaded::Repos(repos));
-            });
-        }
         if options.big {
-            spawn_part(scope, "big", move || {
-                let large = large_files(config, roots, cancel);
-                let old = downloads
-                    .and_then(|downloads| downloads.join().ok())
-                    .unwrap_or_default();
-                let big = big::candidates(large, old);
-                let bytes = big.iter().map(|c| c.usage.allocated).sum();
-                tracker.update_now(|activity| {
-                    activity.finish(
-                        Step::Big,
-                        started.elapsed(),
-                        format!("{}, {}", plural(big.len(), "item"), theme::bytes(bytes)),
-                    );
+            let (mut large, mut folders) = usage_result
+                .as_ref()
+                .map(|(files, folders, _, _)| (files.clone(), folders.clone()))
+                .unwrap_or_default();
+            if !artifact_roots.is_empty() {
+                large.retain(|item| !artifact_roots.iter().any(|art| item.path.starts_with(art)));
+                folders.retain(|folder| {
+                    !artifact_roots
+                        .iter()
+                        .any(|art| folder.path.starts_with(art))
                 });
-                emit(Loaded::Big(big));
+            }
+            let old = downloads
+                .and_then(|downloads| downloads.join().ok())
+                .unwrap_or_default();
+            let big = big::candidates_with_folders(large, old, folders);
+            let bytes = big.iter().map(|c| c.usage.allocated).sum();
+            tracker.update_now(|activity| {
+                activity.finish(
+                    Step::Big,
+                    started.elapsed(),
+                    format!("{}, {}", plural(big.len(), "item"), theme::bytes(bytes)),
+                );
+            });
+            emit(Loaded::Big(big));
+        }
+
+        if !scans_artifacts {
+            let (issues, summary) = match usage_result {
+                Some((_, _, issues, diag)) => (
+                    issues,
+                    Summary {
+                        progress: Progress {
+                            dirs: diag.dirs_visited,
+                            files: diag.files_visited,
+                            ..Progress::default()
+                        },
+                        duration: diag.elapsed,
+                        cancelled: cancel.is_cancelled(),
+                    },
+                ),
+                None => (
+                    Vec::new(),
+                    Summary {
+                        progress: Progress::default(),
+                        duration: started.elapsed(),
+                        cancelled: cancel.is_cancelled(),
+                    },
+                ),
+            };
+            emit(Loaded::ArtifactsDone {
+                issues,
+                summary,
+                disks: disks(roots),
             });
         }
+
         if let Some(measured) = toolchains {
             let mut toolchains = measured.join().unwrap_or_default();
             if let Some(pins) = &pins {
@@ -882,6 +982,7 @@ fn spawn_part<'scope, T: Send + 'scope>(
 #[derive(Default)]
 struct Streamed {
     batch: Vec<Candidate>,
+    artifact_roots: Vec<PathBuf>,
     found: u64,
     bytes: u64,
     total_found: usize,
@@ -893,7 +994,7 @@ fn walk(
     handle: &scan::Scan,
     tracker: &Tracker,
     emit: &(dyn Fn(Loaded) + Sync),
-) -> (Vec<Issue>, Summary, usize, u64) {
+) -> (Vec<Issue>, Summary, usize, u64, Vec<PathBuf>) {
     let streamed = RefCell::new(Streamed::default());
     let (issues, summary) = scan::collect_streaming(
         handle,
@@ -921,6 +1022,7 @@ fn walk(
                 let mut guard = streamed.borrow_mut();
                 let streamed = &mut *guard;
                 let bytes = candidate.usage.allocated;
+                streamed.artifact_roots.push(candidate.path.clone());
                 streamed.batch.push(candidate);
                 streamed.found += 1;
                 streamed.bytes += bytes;
@@ -948,7 +1050,13 @@ fn walk(
     if !streamed.batch.is_empty() {
         emit(Loaded::Found(std::mem::take(&mut streamed.batch)));
     }
-    (issues, summary, streamed.total_found, streamed.total_bytes)
+    (
+        issues,
+        summary,
+        streamed.total_found,
+        streamed.total_bytes,
+        streamed.artifact_roots,
+    )
 }
 
 fn disks(roots: &[PathBuf]) -> Vec<Disk> {
@@ -963,16 +1071,18 @@ fn disks(roots: &[PathBuf]) -> Vec<Disk> {
 
 fn measure_caches(
     config: &Config,
+    include_developer: bool,
     cancel: &Cancel,
     tracker: &Tracker,
 ) -> Vec<(KnownCache, Candidate)> {
     let found: Vec<KnownCache> = Locations::for_user()
         .map(|locations| {
-            caches::find_excluding(
+            caches::find_excluding_with_developer(
                 &locations,
                 &Protected::for_user(),
                 &config.catalog,
                 &config.usable_excludes(),
+                include_developer,
             )
         })
         .unwrap_or_default();
@@ -1005,12 +1115,6 @@ fn measure_trash(
         Ok(_) => (Vec::new(), Vec::new()),
         Err(issue) => (Vec::new(), vec![issue]),
     }
-}
-
-fn large_files(config: &Config, roots: &[PathBuf], cancel: &Cancel) -> Vec<LargeFile> {
-    big::find_cancellable(config, roots, config.big.min_size.0, cancel, |_| {})
-        .map(|found| found.files)
-        .unwrap_or_default()
 }
 
 fn old_downloads(config: &Config) -> Vec<LargeFile> {
@@ -1127,6 +1231,10 @@ pub fn explored(
 /// let batches = batches.into_iter().map(refreshed).collect();
 pub fn refreshed(mut batch: Batch) -> Batch {
     for candidate in &mut batch.candidates {
+        if candidate.rule.name == big::LARGE_FOLDER_RULE {
+            big::refresh_folder(candidate);
+            continue;
+        }
         if candidate.rule.name != EXPLORED {
             continue;
         }
@@ -1476,6 +1584,7 @@ mod tests {
             system_issues: Vec::new(),
             big: Vec::new(),
             usage: None,
+            walk_diagnostics: None,
             duplicates: Some(Duplicates {
                 groups: vec![
                     group(&["/p/a/node_modules/x", "/p/b/x"]),
@@ -1525,6 +1634,7 @@ mod tests {
             system_issues: Vec::new(),
             big: Vec::new(),
             usage: None,
+            walk_diagnostics: None,
             duplicates: None,
             history: Err(String::new()),
             disks: Vec::new(),

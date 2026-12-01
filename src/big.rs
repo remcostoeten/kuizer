@@ -333,6 +333,55 @@ pub fn old_downloads(
     out
 }
 
+/// Rule name for large folders surfaced alongside large files and old downloads.
+pub const LARGE_FOLDER_RULE: &str = "large-folder";
+
+/// @name find_all_cancellable
+/// @description Walks `roots` using the high-performance single-pass usage engine (no developer
+/// artifact detector overhead), returning every non-protected regular file of at least
+/// `min_size` apparent bytes, optional heavy folders, issues, and walk diagnostics.
+///
+/// @example
+/// let report = big::find_all_cancellable(&config, &roots, 250_000_000, 200, true, &cancel, |_, _| {});
+pub fn find_all_cancellable(
+    config: &Config,
+    roots: &[PathBuf],
+    min_size: u64,
+    limit: usize,
+    include_folders: bool,
+    cancel: &Cancel,
+    on_progress: impl Fn(u64, u64) + Sync,
+) -> crate::usage::UsageReport {
+    let usage_options = if include_folders {
+        crate::usage::UsageOptions {
+            max_depth: config.scan.max_depth.unwrap_or(6),
+            max_children: 32,
+            min_bytes: min_size.min(1_000_000),
+            one_file_system: config.scan.one_file_system,
+        }
+    } else {
+        crate::usage::UsageOptions {
+            max_depth: 0,
+            max_children: 0,
+            min_bytes: u64::MAX,
+            one_file_system: config.scan.one_file_system,
+        }
+    };
+    crate::usage::measure_report(
+        roots,
+        config,
+        &crate::usage::MeasureConfig {
+            usage: usage_options,
+            collect_large_files: true,
+            collect_large_folders: include_folders,
+            large_min_size: min_size,
+            large_limit: limit,
+        },
+        cancel,
+        on_progress,
+    )
+}
+
 /// @name candidates
 /// @description Turns large files and old downloads into review-only candidates. A path present
 /// in both lists appears once, classified as `old-download`.
@@ -340,6 +389,21 @@ pub fn old_downloads(
 /// @example
 /// let rows = big::candidates(found.files, old);
 pub fn candidates(large: Vec<LargeFile>, old: Vec<LargeFile>) -> Vec<Candidate> {
+    candidates_with_folders(large, old, Vec::new())
+}
+
+/// @name candidates_with_folders
+/// @description Turns large files, old downloads, and large folders into review-only
+/// candidates sorted largest-first. Overlapping paths appear once, preferring `old-download`
+/// over `large-file` and `large-folder`.
+///
+/// @example
+/// let rows = big::candidates_with_folders(report.large_files, old, report.large_folders);
+pub fn candidates_with_folders(
+    large: Vec<LargeFile>,
+    old: Vec<LargeFile>,
+    folders: Vec<crate::usage::LargeFolder>,
+) -> Vec<Candidate> {
     let large_rule = Arc::new(RuleInfo {
         name: "large-file".to_owned(),
         category: Category::Files,
@@ -352,28 +416,30 @@ pub fn candidates(large: Vec<LargeFile>, old: Vec<LargeFile>) -> Vec<Candidate> 
         safety: Safety::Review,
         ecosystem: "files".to_owned(),
     });
-    let old_paths: HashSet<PathBuf> = old.iter().map(|item| item.path.clone()).collect();
-    let mut combined: Vec<(LargeFile, Arc<RuleInfo>)> = Vec::with_capacity(old.len() + large.len());
-    for item in old {
-        combined.push((item, Arc::clone(&download_rule)));
-    }
-    for item in large {
-        if !old_paths.contains(&item.path) {
-            combined.push((item, Arc::clone(&large_rule)));
+    let folder_rule = Arc::new(RuleInfo {
+        name: LARGE_FOLDER_RULE.to_owned(),
+        category: Category::Files,
+        safety: Safety::Review,
+        ecosystem: "files".to_owned(),
+    });
+    let mut seen: HashSet<PathBuf> =
+        HashSet::with_capacity(old.len() + large.len() + folders.len());
+    let mut combined: Vec<(Candidate, u64)> =
+        Vec::with_capacity(old.len() + large.len() + folders.len());
+
+    let mut push_file = |item: LargeFile, rule: Arc<RuleInfo>| {
+        if !seen.insert(item.path.clone()) {
+            return;
         }
-    }
-    combined.sort_by(|(a, _), (b, _)| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
-    combined
-        .into_iter()
-        .enumerate()
-        .map(|(index, (item, rule))| {
-            let kind = if item.path.is_dir() {
-                Kind::Dir
-            } else {
-                Kind::File
-            };
+        let sort_key = item.size.max(item.allocated);
+        let kind = if item.path.is_dir() {
+            Kind::Dir
+        } else {
+            Kind::File
+        };
+        combined.push((
             Candidate {
-                id: (index + 1) as u64,
+                id: 0,
                 path: item.path,
                 kind,
                 rule,
@@ -387,9 +453,68 @@ pub fn candidates(large: Vec<LargeFile>, old: Vec<LargeFile>) -> Vec<Candidate> 
                 newest: item.modified,
                 identity: item.identity,
                 project_last_active: None,
-            }
+            },
+            sort_key,
+        ));
+    };
+
+    for item in old {
+        push_file(item, Arc::clone(&download_rule));
+    }
+    for item in large {
+        push_file(item, Arc::clone(&large_rule));
+    }
+    for folder in folders {
+        if !seen.insert(folder.path.clone()) {
+            continue;
+        }
+        let sort_key = folder.allocated.max(folder.apparent);
+        let entries = folder.files + folder.dirs.saturating_sub(1);
+        combined.push((
+            Candidate {
+                id: 0,
+                path: folder.path,
+                kind: Kind::Dir,
+                rule: Arc::clone(&folder_rule),
+                project: None,
+                usage: Usage {
+                    allocated: folder.allocated,
+                    apparent: folder.apparent,
+                    entries,
+                    partial: false,
+                },
+                newest: folder.modified,
+                identity: folder.identity,
+                project_last_active: None,
+            },
+            sort_key,
+        ));
+    }
+
+    combined.sort_by(|(a, a_key), (b, b_key)| b_key.cmp(a_key).then_with(|| a.path.cmp(&b.path)));
+    combined
+        .into_iter()
+        .enumerate()
+        .map(|(index, (mut candidate, _))| {
+            candidate.id = (index + 1) as u64;
+            candidate
         })
         .collect()
+}
+
+/// @name refresh_folder
+/// @description Re-measures a `large-folder` candidate with `scan::measure` right before removal
+/// so its apparent size, newest timestamp, and inode identity match what `big::remove` verifies.
+///
+/// @example
+/// big::refresh_folder(&mut candidate);
+pub fn refresh_folder(candidate: &mut Candidate) {
+    if candidate.kind == Kind::Dir && candidate.rule.name == LARGE_FOLDER_RULE {
+        let measured = scan::measure(&candidate.path, &Cancel::new());
+        candidate.usage = measured.usage;
+        candidate.newest = measured.newest;
+        candidate.identity = measured.identity;
+    }
 }
 
 /// @name remove

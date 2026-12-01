@@ -1,28 +1,50 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
-use crossbeam_channel::{Receiver, Sender, unbounded};
 use serde::{Deserialize, Serialize};
 
+use crate::big::LargeFile;
 use crate::config::{Config, Excludes};
 use crate::detect::{Category, Kind, Match, RuleInfo, Safety};
-use crate::platform::dir::{Buffer, Dir, Stat};
+use crate::platform::dir::{Buffer, Dir, EntryKind, Stat};
 use crate::platform::{self, MountTable};
 use crate::protect::Protected;
+use crate::scan::pool::{Local, Queue};
 use crate::scan::{self, Cancel, Candidate, Issue, IssueKind, Usage};
 
 const MAX_THREADS: usize = 32;
 const MAX_ISSUES: usize = 500;
 const PROGRESS_EVERY: u64 = 256;
-const LINK_SHARDS: usize = 16;
+const LINK_SHARDS: usize = 64;
 
-type LinkSet = HashSet<(u64, u64)>;
+#[derive(Default)]
+struct Fx(u64);
+
+impl Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u64(u64::from(*byte));
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type LinkSet = HashSet<(u64, u64), BuildHasherDefault<Fx>>;
 
 /// How much of the measured tree [`measure`] keeps. Everything it drops still counts in the
 /// totals of the nearest kept folder.
@@ -45,6 +67,103 @@ impl Default for UsageOptions {
     }
 }
 
+/// Configuration for a unified single-pass [`measure_report`] walk that simultaneously computes
+/// disk usage, large files, large folders, and walk diagnostics without walking the tree twice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeasureConfig {
+    pub usage: UsageOptions,
+    pub collect_large_files: bool,
+    pub collect_large_folders: bool,
+    pub large_min_size: u64,
+    pub large_limit: usize,
+}
+
+impl Default for MeasureConfig {
+    fn default() -> Self {
+        Self {
+            usage: UsageOptions::default(),
+            collect_large_files: false,
+            collect_large_folders: false,
+            large_min_size: 250_000_000,
+            large_limit: 200,
+        }
+    }
+}
+
+/// Performance and integrity counters captured during a single-pass filesystem walk.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalkDiagnostics {
+    pub elapsed: Duration,
+    pub threads: usize,
+    pub dirs_visited: u64,
+    pub files_visited: u64,
+    pub symlinks_skipped: u64,
+    pub hardlinks_deduped: u64,
+    pub hardlinks_saved_bytes: u64,
+    pub excluded_entries: u64,
+    pub skipped_mounts: u64,
+    pub permission_denied: u64,
+    pub io_errors: u64,
+}
+
+impl WalkDiagnostics {
+    fn merge(&mut self, other: &Self) {
+        self.dirs_visited += other.dirs_visited;
+        self.files_visited += other.files_visited;
+        self.symlinks_skipped += other.symlinks_skipped;
+        self.hardlinks_deduped += other.hardlinks_deduped;
+        self.hardlinks_saved_bytes += other.hardlinks_saved_bytes;
+        self.excluded_entries += other.excluded_entries;
+        self.skipped_mounts += other.skipped_mounts;
+        self.permission_denied += other.permission_denied;
+        self.io_errors += other.io_errors;
+    }
+
+    pub fn dirs_per_sec(&self) -> u64 {
+        let secs = self.elapsed.as_secs_f64();
+        if secs <= 0.0 {
+            self.dirs_visited
+        } else {
+            (self.dirs_visited as f64 / secs) as u64
+        }
+    }
+
+    pub fn files_per_sec(&self) -> u64 {
+        let secs = self.elapsed.as_secs_f64();
+        if secs <= 0.0 {
+            self.files_visited
+        } else {
+            (self.files_visited as f64 / secs) as u64
+        }
+    }
+
+    pub fn total_issues(&self) -> u64 {
+        self.skipped_mounts + self.permission_denied + self.io_errors
+    }
+}
+
+/// A non-protected folder holding a large share of disk space, discovered directly from the
+/// single-pass usage walk so heavy folders made of many smaller files are surfaced too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LargeFolder {
+    pub path: PathBuf,
+    pub allocated: u64,
+    pub apparent: u64,
+    pub files: u64,
+    pub dirs: u64,
+    pub modified: Option<SystemTime>,
+    pub identity: Option<(u64, u64)>,
+}
+
+/// Full output of a unified [`measure_report`] pass.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageReport {
+    pub tree: UsageTree,
+    pub large_files: Vec<LargeFile>,
+    pub large_folders: Vec<LargeFolder>,
+    pub diagnostics: WalkDiagnostics,
+}
+
 /// One folder or file of a usage tree. Totals cover the whole subtree, the node itself
 /// included. `other_bytes` and `other_count` hold the direct children that are not kept as
 /// nodes: smaller than `min_bytes`, past `max_children`, or below `max_depth`. A `protected`
@@ -61,6 +180,8 @@ pub struct UsageNode {
     pub protected: bool,
     pub other_bytes: u64,
     pub other_count: u64,
+    #[serde(default)]
+    pub newest: Option<SystemTime>,
     pub children: Vec<UsageNode>,
 }
 
@@ -100,6 +221,14 @@ fn by_size(a: &UsageNode, b: &UsageNode) -> std::cmp::Ordering {
         .then_with(|| a.name.cmp(&b.name))
 }
 
+fn newer(a: Option<SystemTime>, b: Option<SystemTime>) -> Option<SystemTime> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
+    }
+}
+
 fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.to_string_lossy().into_owned(),
@@ -108,7 +237,7 @@ fn name_of(path: &Path) -> String {
 }
 
 impl UsageNode {
-    fn file(path: PathBuf, allocated: u64, apparent: u64) -> Self {
+    fn file(path: PathBuf, allocated: u64, apparent: u64, modified: Option<SystemTime>) -> Self {
         Self {
             name: name_of(&path),
             path,
@@ -120,6 +249,7 @@ impl UsageNode {
             protected: false,
             other_bytes: 0,
             other_count: 0,
+            newest: modified,
             children: Vec::new(),
         }
     }
@@ -243,12 +373,85 @@ impl UsageTree {
                 entries,
                 partial: false,
             },
-            newest: metadata
-                .as_ref()
-                .and_then(|metadata| metadata.modified().ok()),
+            newest: node.newest.or_else(|| {
+                metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata.modified().ok())
+            }),
             identity: metadata.as_ref().and_then(platform::identity),
             project_last_active: None,
         }
+    }
+
+    /// @name UsageTree::large_folders
+    /// @description Extracts the largest non-protected folders of at least `min_bytes` from this
+    /// tree, drilling past wrapper folders whose space mostly lives inside deeper large
+    /// subfolders so each entry points directly at where the space sits.
+    ///
+    /// @example
+    /// let folders = tree.large_folders(250_000_000, 50);
+    pub fn large_folders(&self, min_bytes: u64, limit: usize) -> Vec<LargeFolder> {
+        let mut out = Vec::new();
+        for root in &self.roots {
+            collect_large_folders(root, min_bytes, &mut out);
+        }
+        out.sort_unstable_by(|a, b| {
+            b.allocated
+                .cmp(&a.allocated)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        out.truncate(limit);
+        for folder in &mut out {
+            folder.identity = fs::symlink_metadata(&folder.path)
+                .ok()
+                .and_then(|meta| platform::identity(&meta));
+        }
+        out
+    }
+}
+
+fn collect_large_folders(node: &UsageNode, min_bytes: u64, out: &mut Vec<LargeFolder>) {
+    if !node.is_dir || node.allocated < min_bytes {
+        return;
+    }
+    let heavy_children: Vec<&UsageNode> = node
+        .children
+        .iter()
+        .filter(|child| child.is_dir && child.allocated >= min_bytes)
+        .collect();
+    if node.protected {
+        for child in heavy_children {
+            collect_large_folders(child, min_bytes, out);
+        }
+        return;
+    }
+    let child_bytes: u64 = heavy_children.iter().map(|child| child.allocated).sum();
+    let has_cleanable_child = heavy_children.iter().any(|child| !child.protected);
+    if has_cleanable_child && child_bytes.saturating_mul(10) >= node.allocated.saturating_mul(7) {
+        for child in heavy_children {
+            collect_large_folders(child, min_bytes, out);
+        }
+    } else {
+        // Avoid duplicating folders whose space is almost entirely held by direct large files
+        // already reported individually as `large-file` items.
+        let large_file_bytes: u64 = node
+            .children
+            .iter()
+            .filter(|child| !child.is_dir && child.apparent.max(child.allocated) >= min_bytes)
+            .map(|child| child.allocated)
+            .sum();
+        if large_file_bytes.saturating_mul(100) >= node.allocated.saturating_mul(85) {
+            return;
+        }
+        out.push(LargeFolder {
+            path: node.path.clone(),
+            allocated: node.allocated,
+            apparent: node.apparent,
+            files: node.files,
+            dirs: node.dirs,
+            modified: node.newest,
+            identity: None,
+        });
     }
 }
 
@@ -260,6 +463,7 @@ struct Building {
     dirs: u64,
     other_bytes: u64,
     other_count: u64,
+    newest: Option<SystemTime>,
     children: Vec<UsageNode>,
 }
 
@@ -293,6 +497,7 @@ impl Building {
         self.dirs += local.dirs;
         self.other_bytes += local.other_bytes;
         self.other_count += local.other_count;
+        self.newest = newer(self.newest, local.newest);
         self.children.append(&mut local.children);
         self.spill(max_children);
     }
@@ -307,6 +512,9 @@ struct Pending {
     path: PathBuf,
     depth: usize,
     device: u64,
+    own_allocated: u64,
+    own_apparent: u64,
+    own_modified: Option<SystemTime>,
     parent: Parent,
     outstanding: AtomicUsize,
     state: Mutex<Building>,
@@ -318,14 +526,12 @@ impl Pending {
             path,
             depth,
             device: stat.device,
+            own_allocated: stat.allocated,
+            own_apparent: stat.len,
+            own_modified: stat.modified,
             parent,
             outstanding: AtomicUsize::new(1),
-            state: Mutex::new(Building {
-                allocated: stat.allocated,
-                apparent: stat.len,
-                dirs: 1,
-                ..Building::default()
-            }),
+            state: Mutex::new(Building::default()),
         }
     }
 
@@ -334,17 +540,20 @@ impl Pending {
     }
 }
 
-enum Message {
-    Dir(Arc<Pending>),
-    Stop,
+struct DirEntry {
+    start: usize,
+    end: usize,
+    inode: u64,
 }
 
 #[derive(Default)]
 struct Scratch {
     buffer: Buffer,
     names: Vec<u8>,
-    ranges: Vec<(usize, usize)>,
+    entries: Vec<DirEntry>,
     local: Building,
+    large_files: Vec<LargeFile>,
+    diag: WalkDiagnostics,
     dirs: u64,
     bytes: u64,
 }
@@ -365,27 +574,36 @@ impl ViewOnly {
 }
 
 struct Engine<'a, F> {
-    options: &'a UsageOptions,
+    options: &'a MeasureConfig,
     config: &'a Config,
     excludes: Excludes,
     mounts: MountTable,
     view_only: ViewOnly,
     cancel: &'a Cancel,
     on_progress: F,
-    threads: usize,
     links: Box<[Mutex<LinkSet>]>,
     issues: Mutex<Vec<Issue>>,
     issue_count: AtomicUsize,
     dirs_seen: AtomicU64,
     bytes_seen: AtomicU64,
-    pending: AtomicUsize,
-    sender: Sender<Message>,
-    receiver: Receiver<Message>,
+    queue: Queue<Arc<Pending>>,
     results: Mutex<Vec<Option<UsageNode>>>,
+    large_files: Mutex<Vec<LargeFile>>,
+    diagnostics: Mutex<WalkDiagnostics>,
 }
 
 impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
-    fn issue(&self, issue: Issue) {
+    fn issue(&self, issue: Issue, diag: Option<&mut WalkDiagnostics>) {
+        if let Some(diag) = diag {
+            match issue.kind {
+                IssueKind::PermissionDenied => diag.permission_denied += 1,
+                IssueKind::SkippedMount => diag.skipped_mounts += 1,
+                IssueKind::Vanished
+                | IssueKind::Io
+                | IssueKind::InvalidRoot
+                | IssueKind::Protected => diag.io_errors += 1,
+            }
+        }
         if self.issue_count.fetch_add(1, Ordering::Relaxed) < MAX_ISSUES {
             self.issues
                 .lock()
@@ -395,7 +613,7 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
     }
 
     fn first_link(&self, key: (u64, u64)) -> bool {
-        self.links[(key.1 as usize) % LINK_SHARDS]
+        self.links[(key.1 as usize) & (LINK_SHARDS - 1)]
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key)
@@ -421,7 +639,7 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
             || (self.excludes.matches_paths() && self.excludes.full_path(&dir.join(name)))
     }
 
-    fn skips_dir(&self, path: &Path, stat: &Stat, device: u64) -> bool {
+    fn skips_dir(&self, path: &Path, stat: &Stat, device: u64, diag: &mut WalkDiagnostics) -> bool {
         if self
             .config
             .scan
@@ -429,22 +647,26 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
             .iter()
             .any(|mount| mount == path)
         {
+            diag.excluded_entries += 1;
             return true;
         }
         if stat.device == device {
             return false;
         }
-        let other_filesystem = self.options.one_file_system;
+        let other_filesystem = self.options.usage.one_file_system;
         if other_filesystem || self.excluded_mount(path) {
-            self.issue(Issue {
-                path: path.to_path_buf(),
-                kind: IssueKind::SkippedMount,
-                message: if other_filesystem {
-                    "on another filesystem".to_owned()
-                } else {
-                    "on an excluded mount or filesystem type".to_owned()
+            self.issue(
+                Issue {
+                    path: path.to_path_buf(),
+                    kind: IssueKind::SkippedMount,
+                    message: if other_filesystem {
+                        "on another filesystem".to_owned()
+                    } else {
+                        "on an excluded mount or filesystem type".to_owned()
+                    },
                 },
-            });
+                Some(diag),
+            );
             return true;
         }
         false
@@ -453,14 +675,22 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
     fn flush(&self, scratch: &mut Scratch) {
         let dirs = std::mem::take(&mut scratch.dirs);
         let bytes = std::mem::take(&mut scratch.bytes);
+        if dirs == 0 && bytes == 0 {
+            return;
+        }
         (self.on_progress)(
             self.dirs_seen.fetch_add(dirs, Ordering::Relaxed) + dirs,
             self.bytes_seen.fetch_add(bytes, Ordering::Relaxed) + bytes,
         );
     }
 
-    fn spawn(&self, parent: &Arc<Pending>, path: PathBuf, stat: &Stat, stack: &mut Vec<Message>) {
-        self.pending.fetch_add(1, Ordering::Relaxed);
+    fn spawn(
+        &self,
+        parent: &Arc<Pending>,
+        path: PathBuf,
+        stat: &Stat,
+        local: &mut Local<'_, Arc<Pending>>,
+    ) {
         parent.outstanding.fetch_add(1, Ordering::Relaxed);
         let child = Arc::new(Pending::new(
             path,
@@ -468,29 +698,44 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
             parent.depth + 1,
             Parent::Dir(Arc::clone(parent)),
         ));
-        if self.sender.len() < self.threads {
-            let _ = self.sender.send(Message::Dir(child));
-        } else {
-            stack.push(Message::Dir(child));
-        }
+        local.push(child);
     }
 
-    fn list(&self, pending: Arc<Pending>, scratch: &mut Scratch, stack: &mut Vec<Message>) {
-        if !self.cancel.is_cancelled() {
+    fn list(
+        &self,
+        pending: Arc<Pending>,
+        scratch: &mut Scratch,
+        local_queue: &mut Local<'_, Arc<Pending>>,
+    ) {
+        let spawned = if !self.cancel.is_cancelled() {
             match Dir::open(&pending.path, pending.depth == 0) {
-                Err(error) => self.issue(Issue::from_io(pending.path.clone(), &error)),
-                Ok(dir) => self.read(&pending, &dir, scratch, stack),
+                Err(error) => {
+                    self.issue(
+                        Issue::from_io(pending.path.clone(), &error),
+                        Some(&mut scratch.diag),
+                    );
+                    0
+                }
+                Ok(dir) => self.read(&pending, &dir, scratch, local_queue),
             }
-        }
+        } else {
+            0
+        };
         scratch.dirs += 1;
+        scratch.diag.dirs_visited += 1;
         if scratch.dirs >= PROGRESS_EVERY {
             self.flush(scratch);
         }
-        pending.lock().merge(
-            std::mem::take(&mut scratch.local),
-            self.options.max_children,
-        );
-        self.complete(pending);
+        let built = std::mem::take(&mut scratch.local);
+        if spawned == 0 {
+            // Leaf fast-path: no child holds a reference to `pending`, so skip locking
+            // `pending.state` and decrementing `pending.outstanding` completely.
+            let node = self.finish_building(&pending, built);
+            self.deliver(&pending.parent, node);
+        } else {
+            pending.lock().merge(built, self.options.usage.max_children);
+            self.complete(pending);
+        }
     }
 
     fn read(
@@ -498,73 +743,117 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
         pending: &Arc<Pending>,
         dir: &Dir,
         scratch: &mut Scratch,
-        stack: &mut Vec<Message>,
-    ) {
+        local_queue: &mut Local<'_, Arc<Pending>>,
+    ) -> usize {
         let Scratch {
             buffer,
             names,
-            ranges,
+            entries,
             local,
+            large_files,
+            diag,
             bytes,
             ..
         } = scratch;
         names.clear();
-        ranges.clear();
-        let read = dir.read(buffer, |name, _, _| {
+        entries.clear();
+        let read = dir.read(buffer, |name, _, inode| {
+            if self.excluded(&pending.path, name) {
+                diag.excluded_entries += 1;
+                return;
+            }
             let start = names.len();
             names.extend_from_slice(name.as_bytes());
-            ranges.push((start, names.len()));
+            entries.push(DirEntry {
+                start,
+                end: names.len(),
+                inode,
+            });
         });
         if let Err(error) = read {
-            self.issue(Issue::from_io(pending.path.clone(), &error));
+            self.issue(Issue::from_io(pending.path.clone(), &error), Some(diag));
         }
-        let keeps = pending.depth < self.options.max_depth;
-        for (start, end) in ranges.iter() {
-            let name = OsStr::from_bytes(&names[*start..*end]);
-            if self.excluded(&pending.path, name) {
-                continue;
-            }
+        if entries.len() > 1 {
+            entries.sort_unstable_by_key(|entry| entry.inode);
+        }
+        let keeps = pending.depth < self.options.usage.max_depth;
+        let max_children = self.options.usage.max_children;
+        let min_bytes = self.options.usage.min_bytes;
+        let collect_large = self.options.collect_large_files;
+        let large_min_size = self.options.large_min_size;
+        let mut spawned = 0usize;
+
+        for entry in entries.iter() {
+            let name = OsStr::from_bytes(&names[entry.start..entry.end]);
             let stat = match dir.stat_at(name) {
                 Ok(stat) => stat,
                 Err(error) => {
-                    self.issue(Issue::from_io(pending.path.join(name), &error));
+                    self.issue(Issue::from_io(pending.path.join(name), &error), Some(diag));
                     continue;
                 }
             };
             if stat.kind.is_dir() {
                 let path = pending.path.join(name);
-                if !self.skips_dir(&path, &stat, pending.device) {
+                if !self.skips_dir(&path, &stat, pending.device, diag) {
                     *bytes += stat.allocated;
-                    self.spawn(pending, path, &stat, stack);
+                    self.spawn(pending, path, &stat, local_queue);
+                    spawned += 1;
                 }
                 continue;
             }
+            if stat.kind == EntryKind::Symlink {
+                diag.symlinks_skipped += 1;
+            }
             local.files += 1;
+            diag.files_visited += 1;
             let first = stat.shared_inode().is_none_or(|key| self.first_link(key));
             let (allocated, apparent) = if first {
                 (stat.allocated, stat.len)
             } else {
+                diag.hardlinks_deduped += 1;
+                diag.hardlinks_saved_bytes += stat.allocated;
                 (0, 0)
             };
             local.allocated += allocated;
             local.apparent += apparent;
+            local.newest = newer(local.newest, stat.modified);
             *bytes += allocated;
-            if keeps && first && allocated >= self.options.min_bytes {
-                local.children.push(UsageNode::file(
-                    pending.path.join(name),
-                    allocated,
-                    apparent,
-                ));
-                local.spill(self.options.max_children);
+
+            let mut joined_path: Option<PathBuf> = None;
+            if collect_large && first && stat.kind == EntryKind::File && stat.len >= large_min_size
+            {
+                let path = pending.path.join(name);
+                if !self.view_only.protected.refuses(&path) {
+                    large_files.push(LargeFile {
+                        path: path.clone(),
+                        size: stat.len,
+                        allocated: stat.allocated,
+                        identity: Some((stat.device, stat.inode)),
+                        modified: stat.modified,
+                    });
+                }
+                joined_path = Some(path);
+            }
+
+            if keeps && first && allocated >= min_bytes {
+                let path = joined_path.unwrap_or_else(|| pending.path.join(name));
+                local
+                    .children
+                    .push(UsageNode::file(path, allocated, apparent, stat.modified));
+                local.spill(max_children);
             } else {
                 local.other(allocated);
             }
         }
+        spawned
     }
 
-    fn finish(&self, pending: &Pending) -> UsageNode {
-        let mut state = std::mem::take(&mut *pending.lock());
-        state.fold(self.options.max_children);
+    fn finish_building(&self, pending: &Pending, mut state: Building) -> UsageNode {
+        state.allocated += pending.own_allocated;
+        state.apparent += pending.own_apparent;
+        state.dirs += 1;
+        state.newest = newer(state.newest, pending.own_modified);
+        state.fold(self.options.usage.max_children);
         state.children.sort_unstable_by(by_size);
         for child in &mut state.children {
             child.protected = self.view_only.covers(&child.path, &self.mounts);
@@ -580,8 +869,14 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
             protected: matches!(pending.parent, Parent::Root(_)),
             other_bytes: state.other_bytes,
             other_count: state.other_count,
+            newest: state.newest,
             children: state.children,
         }
+    }
+
+    fn finish(&self, pending: &Pending) -> UsageNode {
+        let state = std::mem::take(&mut *pending.lock());
+        self.finish_building(pending, state)
     }
 
     fn adopt(&self, parent: &Pending, node: UsageNode) {
@@ -590,11 +885,26 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
         state.apparent += node.apparent;
         state.files += node.files;
         state.dirs += node.dirs;
-        if parent.depth < self.options.max_depth && node.allocated >= self.options.min_bytes {
+        state.newest = newer(state.newest, node.newest);
+        if parent.depth < self.options.usage.max_depth
+            && node.allocated >= self.options.usage.min_bytes
+        {
             state.children.push(node);
-            state.spill(self.options.max_children);
+            state.spill(self.options.usage.max_children);
         } else {
             state.other(node.allocated);
+        }
+    }
+
+    fn deliver(&self, parent: &Parent, node: UsageNode) {
+        match parent {
+            Parent::Root(slot) => {
+                self.results.lock().unwrap_or_else(PoisonError::into_inner)[*slot] = Some(node);
+            }
+            Parent::Dir(parent) => {
+                self.adopt(parent, node);
+                self.complete(Arc::clone(parent));
+            }
         }
     }
 
@@ -620,56 +930,200 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
 
     fn work(&self) {
         let mut scratch = Scratch::default();
-        let mut stack = Vec::new();
-        loop {
-            let message = match stack.pop() {
-                Some(message) => message,
-                None => match self.receiver.recv() {
-                    Ok(message) => message,
-                    Err(_) => break,
-                },
-            };
-            let Message::Dir(pending) = message else {
-                break;
-            };
-            self.list(pending, &mut scratch, &mut stack);
-            if self.pending.fetch_sub(1, Ordering::AcqRel) == 1 {
-                for _ in 0..self.threads {
-                    let _ = self.sender.send(Message::Stop);
-                }
-            }
+        let mut local = self.queue.local();
+        while let Some(pending) = local.next() {
+            self.list(pending, &mut scratch, &mut local);
+            local.done();
         }
         self.flush(&mut scratch);
+        if !scratch.large_files.is_empty() {
+            self.large_files
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .append(&mut scratch.large_files);
+        }
+        self.diagnostics
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .merge(&scratch.diag);
     }
+}
 
-    fn root(&self, slot: usize, root: &Path) -> Option<Arc<Pending>> {
+/// @name measure_report
+/// @description Performs a single work-stealing, inode-sorted parallel walk over `roots` to
+/// produce a [`UsageTree`], optional large files and large folders, and [`WalkDiagnostics`]
+/// without walking the filesystem more than once.
+///
+/// @example
+/// let report = usage::measure_report(&[home], &config, &MeasureConfig::default(), &cancel, |_, _| {});
+pub fn measure_report(
+    roots: &[PathBuf],
+    config: &Config,
+    options: &MeasureConfig,
+    cancel: &Cancel,
+    on_progress: impl Fn(u64, u64) + Sync,
+) -> UsageReport {
+    let started = Instant::now();
+    let roots = scan::normalize_roots(roots);
+    let threads = scan::scan_threads(config, &roots).clamp(1, MAX_THREADS);
+    let excludes = config
+        .excludes()
+        .unwrap_or_else(|_| Excludes::usable(&config.scan.exclude, &[]));
+    let mut anchors: Vec<PathBuf> = dirs::home_dir().into_iter().collect();
+    anchors.extend(platform::home_dir());
+    let mounts = MountTable::load();
+
+    let mut initial_results = vec![None; roots.len()];
+    let mut initial_issues = Vec::new();
+    let mut initial_diag = WalkDiagnostics {
+        threads,
+        ..WalkDiagnostics::default()
+    };
+    let mut seeds = Vec::with_capacity(roots.len());
+    for (slot, root) in roots.iter().enumerate() {
         let stat = match fs::symlink_metadata(root) {
             Ok(metadata) => Stat::from_metadata(&metadata),
             Err(error) => {
-                self.issue(Issue::from_io(root.to_path_buf(), &error));
-                return None;
+                let issue = Issue::from_io(root.to_path_buf(), &error);
+                match issue.kind {
+                    IssueKind::PermissionDenied => initial_diag.permission_denied += 1,
+                    IssueKind::SkippedMount => initial_diag.skipped_mounts += 1,
+                    IssueKind::Vanished
+                    | IssueKind::Io
+                    | IssueKind::InvalidRoot
+                    | IssueKind::Protected => initial_diag.io_errors += 1,
+                }
+                if initial_issues.len() < MAX_ISSUES {
+                    initial_issues.push(issue);
+                }
+                continue;
             }
         };
-        if self.excluded_mount(root) {
-            self.issue(Issue {
-                path: root.to_path_buf(),
-                kind: IssueKind::SkippedMount,
-                message: "root is on an excluded mount or filesystem type".to_owned(),
+        let excluded_mount = config
+            .scan
+            .excluded_mounts
+            .iter()
+            .any(|mount| root.starts_with(mount))
+            || mounts.fs_type(root).is_some_and(|fs_type| {
+                config
+                    .scan
+                    .excluded_fs_types
+                    .iter()
+                    .any(|excluded| excluded == fs_type)
             });
-            return None;
+        if excluded_mount {
+            initial_diag.skipped_mounts += 1;
+            if initial_issues.len() < MAX_ISSUES {
+                initial_issues.push(Issue {
+                    path: root.to_path_buf(),
+                    kind: IssueKind::SkippedMount,
+                    message: "root is on an excluded mount or filesystem type".to_owned(),
+                });
+            }
+            continue;
         }
         if stat.kind.is_dir() {
-            return Some(Arc::new(Pending::new(
+            seeds.push(Arc::new(Pending::new(
                 root.to_path_buf(),
                 &stat,
                 0,
                 Parent::Root(slot),
             )));
+        } else {
+            let mut node =
+                UsageNode::file(root.to_path_buf(), stat.allocated, stat.len, stat.modified);
+            node.protected = true;
+            initial_results[slot] = Some(node);
+            initial_diag.files_visited += 1;
         }
-        let mut node = UsageNode::file(root.to_path_buf(), stat.allocated, stat.len);
-        node.protected = true;
-        self.results.lock().unwrap_or_else(PoisonError::into_inner)[slot] = Some(node);
-        None
+    }
+
+    let mut effective = options.clone();
+    if effective.collect_large_folders {
+        effective.usage.min_bytes = effective.usage.min_bytes.min(effective.large_min_size);
+    }
+
+    let has_seeds = !seeds.is_empty();
+    let initial_issue_count = initial_issues.len();
+    let engine = Engine {
+        options: &effective,
+        config,
+        excludes,
+        mounts,
+        view_only: ViewOnly {
+            protected: Protected::for_user().with_paths(&config.delete.protected),
+            anchors,
+        },
+        cancel,
+        on_progress,
+        links: (0..LINK_SHARDS)
+            .map(|_| Mutex::new(LinkSet::default()))
+            .collect(),
+        issues: Mutex::new(initial_issues),
+        issue_count: AtomicUsize::new(initial_issue_count),
+        dirs_seen: AtomicU64::new(0),
+        bytes_seen: AtomicU64::new(0),
+        queue: Queue::new(seeds),
+        results: Mutex::new(initial_results),
+        large_files: Mutex::new(Vec::new()),
+        diagnostics: Mutex::new(initial_diag),
+    };
+
+    if has_seeds {
+        thread::scope(|scope| {
+            for index in 1..threads {
+                let spawned = thread::Builder::new()
+                    .name(format!("kuizer-usage-{index}"))
+                    .spawn_scoped(scope, || engine.work());
+                if spawned.is_err() {
+                    break;
+                }
+            }
+            engine.work();
+        });
+    }
+
+    let Engine {
+        results,
+        issues,
+        large_files,
+        diagnostics,
+        ..
+    } = engine;
+    let roots: Vec<UsageNode> = results
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .into_iter()
+        .flatten()
+        .collect();
+    let tree = UsageTree {
+        total_allocated: roots.iter().map(|root| root.allocated).sum(),
+        total_apparent: roots.iter().map(|root| root.apparent).sum(),
+        total_files: roots.iter().map(|root| root.files).sum(),
+        total_dirs: roots.iter().map(|root| root.dirs).sum(),
+        roots,
+        issues: issues.into_inner().unwrap_or_else(PoisonError::into_inner),
+        cancelled: cancel.is_cancelled(),
+    };
+    let mut large_files = large_files
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    large_files.sort_unstable_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+    let large_folders = if options.collect_large_folders {
+        tree.large_folders(options.large_min_size, options.large_limit)
+    } else {
+        Vec::new()
+    };
+    let mut diagnostics = diagnostics
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    diagnostics.elapsed = started.elapsed();
+
+    UsageReport {
+        tree,
+        large_files,
+        large_folders,
+        diagnostics,
     }
 }
 
@@ -694,78 +1148,17 @@ pub fn measure(
     cancel: &Cancel,
     on_progress: impl Fn(u64, u64) + Sync,
 ) -> UsageTree {
-    let roots = scan::normalize_roots(roots);
-    let threads = scan::scan_threads(config, &roots).clamp(1, MAX_THREADS);
-    let excludes = config
-        .excludes()
-        .unwrap_or_else(|_| Excludes::usable(&config.scan.exclude, &[]));
-    let mut anchors: Vec<PathBuf> = dirs::home_dir().into_iter().collect();
-    anchors.extend(platform::home_dir());
-    let (sender, receiver) = unbounded();
-    let engine = Engine {
-        options,
+    measure_report(
+        roots,
         config,
-        excludes,
-        mounts: MountTable::load(),
-        view_only: ViewOnly {
-            protected: Protected::for_user().with_paths(&config.delete.protected),
-            anchors,
+        &MeasureConfig {
+            usage: options.clone(),
+            ..MeasureConfig::default()
         },
         cancel,
         on_progress,
-        threads,
-        links: (0..LINK_SHARDS)
-            .map(|_| Mutex::new(HashSet::new()))
-            .collect(),
-        issues: Mutex::new(Vec::new()),
-        issue_count: AtomicUsize::new(0),
-        dirs_seen: AtomicU64::new(0),
-        bytes_seen: AtomicU64::new(0),
-        pending: AtomicUsize::new(0),
-        sender,
-        receiver,
-        results: Mutex::new(vec![None; roots.len()]),
-    };
-    let seeds: Vec<Arc<Pending>> = roots
-        .iter()
-        .enumerate()
-        .filter_map(|(slot, root)| engine.root(slot, root))
-        .collect();
-    if !seeds.is_empty() {
-        engine.pending.store(seeds.len(), Ordering::Release);
-        for seed in seeds {
-            let _ = engine.sender.send(Message::Dir(seed));
-        }
-        thread::scope(|scope| {
-            for index in 1..threads {
-                let spawned = thread::Builder::new()
-                    .name(format!("kuizer-usage-{index}"))
-                    .spawn_scoped(scope, || engine.work());
-                if spawned.is_err() {
-                    break;
-                }
-            }
-            engine.work();
-        });
-    }
-    let Engine {
-        results, issues, ..
-    } = engine;
-    let roots: Vec<UsageNode> = results
-        .into_inner()
-        .unwrap_or_else(PoisonError::into_inner)
-        .into_iter()
-        .flatten()
-        .collect();
-    UsageTree {
-        total_allocated: roots.iter().map(|root| root.allocated).sum(),
-        total_apparent: roots.iter().map(|root| root.apparent).sum(),
-        total_files: roots.iter().map(|root| root.files).sum(),
-        total_dirs: roots.iter().map(|root| root.dirs).sum(),
-        roots,
-        issues: issues.into_inner().unwrap_or_else(PoisonError::into_inner),
-        cancelled: cancel.is_cancelled(),
-    }
+    )
+    .tree
 }
 
 #[cfg(test)]
@@ -1001,5 +1394,65 @@ mod tests {
         assert_eq!(tree.roots.len(), 1);
         assert_eq!(tree.total_files, 0);
         assert!(tree.roots[0].children.is_empty());
+    }
+
+    #[test]
+    fn measure_report_collects_large_files_folders_and_diagnostics_in_one_pass() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        write(&root.join("media/clip.bin"), 200_000);
+        // Folder full of many smaller files whose aggregate exceeds min_size.
+        for index in 0..30 {
+            write(&root.join(format!("photos/img_{index:02}.bin")), 10_000);
+        }
+        // Hardlink and symlink to verify diagnostics accounting.
+        fs::hard_link(
+            root.join("media/clip.bin"),
+            root.join("media/clip-link.bin"),
+        )
+        .unwrap();
+        symlink(root.join("media"), root.join("media-link")).unwrap();
+
+        let report = measure_report(
+            std::slice::from_ref(&root),
+            &Config::default(),
+            &MeasureConfig {
+                usage: all_kept(),
+                collect_large_files: true,
+                collect_large_folders: true,
+                large_min_size: 150_000,
+                large_limit: 50,
+            },
+            &Cancel::new(),
+            |_, _| {},
+        );
+
+        // Exactly one large file (hardlink deduped, not double-reported).
+        assert_eq!(report.large_files.len(), 1);
+        assert_eq!(report.large_files[0].size, 200_000);
+
+        // `photos` is a genuine heavy folder (many small files, no single dominant child);
+        // `media` is dominated by a single large file `clip.bin` (>85%) so it is NOT redundantly listed.
+        assert!(
+            report
+                .large_folders
+                .iter()
+                .any(|folder| folder.path == root.join("photos")),
+            "expected photos in {:?}",
+            report.large_folders
+        );
+        assert!(
+            !report
+                .large_folders
+                .iter()
+                .any(|folder| folder.path == root.join("media")),
+            "single-file wrapper folder should not duplicate large file: {:?}",
+            report.large_folders
+        );
+
+        assert!(report.diagnostics.dirs_visited >= 3);
+        assert_eq!(report.diagnostics.hardlinks_deduped, 1);
+        assert!(report.diagnostics.hardlinks_saved_bytes > 0);
+        assert_eq!(report.diagnostics.symlinks_skipped, 1);
     }
 }

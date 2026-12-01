@@ -119,6 +119,8 @@ pub enum Command {
     Big(BigArgs),
     #[command(about = ABOUT_USAGE, visible_alias = "du", after_help = usage_help())]
     Usage(UsageArgs),
+    #[command(about = ABOUT_DOCTOR, visible_alias = "diagnostics", after_help = doctor_help())]
+    Doctor(DoctorArgs),
     #[command(about = ABOUT_GIT, visible_alias = "repos", after_help = git_help())]
     Git(GitArgs),
     #[command(about = ABOUT_POLICY, visible_alias = "policies", after_help = policy_examples())]
@@ -704,6 +706,16 @@ pub struct BigArgs {
     pub limit: Option<usize>,
     #[arg(
         long,
+        help = "Also list heavy non-protected folders (e.g. folders full of many smaller files) alongside large files"
+    )]
+    pub folders: bool,
+    #[arg(
+        long,
+        help = "Include large files inside project artifact directories using the single-pass scanner"
+    )]
+    pub include_artifacts: bool,
+    #[arg(
+        long,
         help = "Move the selected files to the trash after a preview; nothing is selected unless you pass --select"
     )]
     pub clean: bool,
@@ -756,6 +768,23 @@ pub struct UsageArgs {
         help_heading = "Output"
     )]
     pub apparent: bool,
+    #[command(subcommand)]
+    pub command: Option<NestedCommand>,
+}
+
+#[derive(Debug, Args, Default)]
+#[command(subcommand_precedence_over_arg = true)]
+pub struct DoctorArgs {
+    #[arg(
+        value_name = "PATH",
+        help = "Optional directories to walk for live throughput and issue diagnostics"
+    )]
+    pub paths: Vec<PathBuf>,
+    #[arg(
+        long,
+        help = "Run a fast diagnostic walk of the home folder (or PATHs) for walk telemetry"
+    )]
+    pub scan: bool,
     #[command(subcommand)]
     pub command: Option<NestedCommand>,
 }

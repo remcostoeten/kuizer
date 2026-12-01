@@ -8,6 +8,7 @@ pub(crate) mod commands;
 pub mod config;
 pub mod delete;
 pub mod detect;
+pub mod diagnostics;
 pub mod docker;
 pub mod dupes;
 pub mod git;

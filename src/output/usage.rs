@@ -261,6 +261,7 @@ mod tests {
             protected: false,
             other_bytes: 0,
             other_count: 0,
+            newest: None,
             children,
         }
     }

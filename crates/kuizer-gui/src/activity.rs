@@ -44,7 +44,7 @@ impl Step {
             Self::Toolchains => "Measure toolchains",
             Self::Trash => "Measure the trash",
             Self::System => "List system package caches",
-            Self::Big => "Find large files and old downloads",
+            Self::Big => "Find large files, folders and old downloads",
             Self::Usage => "Measure disk usage",
             Self::Repos => "Check git repositories",
             Self::Docker => "Ask Docker and Podman",
@@ -54,7 +54,8 @@ impl Step {
 
     pub fn enabled(self, options: &ScanOptions) -> bool {
         match self {
-            Self::Folders | Self::History => true,
+            Self::History => true,
+            Self::Folders => options.artifacts,
             Self::Caches => options.caches,
             Self::Toolchains => options.toolchains,
             Self::Trash => options.trash,
@@ -375,7 +376,7 @@ mod tests {
         ScanOptions {
             caches: true,
             docker: false,
-            ..ScanOptions::from_config(&kuizer::config::Config::default())
+            ..ScanOptions::from_config(&kuizer::config::Config::default()).with_developer(true)
         }
     }
 

@@ -65,15 +65,20 @@ impl Kuizer {
                                 .id(("space", index))
                                 .tip(tooltip::term(Term::category(bucket.key)))
                             }))
-                            .child(ui::bar_row(
-                                format!(
-                                    "developer caches  {}",
-                                    plural(figures.caches.all.count, "cache")
-                                ),
-                                theme::bytes(caches),
-                                theme::share(caches, space),
-                                theme::faint(),
-                            ))
+                            .when(
+                                report.options.developer || figures.caches.all.count > 0,
+                                |this| {
+                                    this.child(ui::bar_row(
+                                        format!(
+                                            "developer caches  {}",
+                                            plural(figures.caches.all.count, "cache")
+                                        ),
+                                        theme::bytes(caches),
+                                        theme::share(caches, space),
+                                        theme::faint(),
+                                    ))
+                                },
+                            )
                             .child(ui::bar_row(
                                 format!(
                                     "app caches  {}",
@@ -105,8 +110,8 @@ impl Kuizer {
                             .when(report.options.big, |this| {
                                 this.child(ui::bar_row(
                                     format!(
-                                        "large files  {}",
-                                        plural(figures.big.all.count, "file")
+                                        "large items  {}",
+                                        plural(figures.big.all.count, "item")
                                     ),
                                     theme::bytes(large),
                                     theme::share(large, space),
@@ -136,7 +141,7 @@ impl Kuizer {
                                 this.child(ui::empty("Nothing to clean up found"))
                             }),
                     )
-                    .child(
+                    .child(if report.options.developer || !projects.is_empty() {
                         ui::card("Largest projects")
                             .flex_1()
                             .children(projects.iter().take(8).enumerate().map(|(index, bucket)| {
@@ -151,8 +156,40 @@ impl Kuizer {
                             }))
                             .when(projects.is_empty(), |this| {
                                 this.child(ui::empty("No projects with artifacts"))
-                            }),
-                    )
+                            })
+                    } else {
+                        let mut folders: Vec<(&Path, u64)> = report
+                            .usage
+                            .as_ref()
+                            .map(|tree| {
+                                tree.roots
+                                    .iter()
+                                    .flat_map(|root| root.children.iter())
+                                    .filter(|child| child.is_dir && child.allocated > 0)
+                                    .map(|child| (child.path.as_path(), child.allocated))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        folders.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
+                        let largest_folder = folders.first().map_or(0, |(_, bytes)| *bytes);
+                        ui::card("Largest folders")
+                            .flex_1()
+                            .children(folders.into_iter().take(8).enumerate().map(
+                                |(index, (path, bytes))| {
+                                    ui::bar_row(
+                                        model::short_path(path, &report.roots),
+                                        theme::bytes(bytes),
+                                        theme::share(bytes, largest_folder),
+                                        theme::bar(),
+                                    )
+                                    .id(("folder", index))
+                                    .tip(tooltip::path(path))
+                                },
+                            ))
+                            .when(largest_folder == 0, |this| {
+                                this.child(ui::empty("No folders measured"))
+                            })
+                    })
                     .child(
                         ui::card("Largest caches")
                             .flex_1()
@@ -178,17 +215,33 @@ impl Kuizer {
                 div()
                     .text_size(unit(font::SMALL))
                     .text_color(theme::faint())
-                    .child(format!(
-                        "Scanned {} folders and {} files in {:.1}s{}",
-                        report.summary.progress.dirs,
-                        report.summary.progress.files,
-                        report.summary.duration.as_secs_f32(),
-                        if report.summary.cancelled {
-                            ", cancelled"
-                        } else {
-                            ""
-                        }
-                    )),
+                    .child({
+                        let throughput = report
+                            .walk_diagnostics
+                            .as_ref()
+                            .filter(|diag| diag.dirs_per_sec() > 0)
+                            .map(|diag| {
+                                format!(
+                                    "  ·  {} dirs/s, {} files/s ({} threads)",
+                                    grouped(diag.dirs_per_sec()),
+                                    grouped(diag.files_per_sec()),
+                                    diag.threads,
+                                )
+                            })
+                            .unwrap_or_default();
+                        format!(
+                            "Scanned {} folders and {} files in {:.2}s{}{}",
+                            grouped(report.summary.progress.dirs),
+                            grouped(report.summary.progress.files),
+                            report.summary.duration.as_secs_f32(),
+                            if report.summary.cancelled {
+                                ", cancelled"
+                            } else {
+                                ""
+                            },
+                            throughput,
+                        )
+                    }),
             )
             .into_any_element()
     }

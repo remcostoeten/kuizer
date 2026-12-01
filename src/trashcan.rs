@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -143,9 +144,18 @@ pub fn roots(folder: &Folder) -> Vec<PathBuf> {
     }
 }
 
+fn describes_kept_item(trash: &Path, child: &Path) -> bool {
+    child.parent() == Some(trash.join("info").as_path())
+        && child.extension() == Some(OsStr::new("trashinfo"))
+        && child
+            .file_stem()
+            .is_some_and(|name| fs::symlink_metadata(trash.join("files").join(name)).is_ok())
+}
+
 /// @name remove
 /// @description Permanently empties the trash folder represented by `candidate` through `guard`,
-/// leaving the folder structure, `directorysizes`, and any symlinks untouched.
+/// leaving the folder structure, `directorysizes`, and any symlinks untouched. The info record of
+/// an item that could not be removed stays too, so it can still be restored.
 ///
 /// @example
 /// trashcan::remove(&guard, &candidate, Mode::Permanent)?;
@@ -198,6 +208,9 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
         }
         children.sort();
         for child in children {
+            if layout == Layout::Freedesktop && describes_kept_item(&candidate.path, &child) {
+                continue;
+            }
             let identity = match fs::symlink_metadata(&child) {
                 Ok(meta) if meta.file_type().is_symlink() => {
                     skipped += 1;
@@ -302,6 +315,8 @@ mod tests {
         let trash = make_freedesktop_trash(&base);
         let link = trash.join("files/outside-link");
         std::os::unix::fs::symlink(&outside, &link).expect("symlink");
+        let record = trash.join("info/outside-link.trashinfo");
+        fs::write(&record, b"[Trash Info]\n").expect("outside-link.trashinfo");
 
         let folder = inspect(&trash, Layout::Freedesktop)
             .expect("inspect")
@@ -324,7 +339,11 @@ mod tests {
             remaining_files,
             vec![std::ffi::OsString::from("outside-link")]
         );
-        assert_eq!(fs::read_dir(trash.join("info")).expect("info").count(), 0);
+        let remaining_info: Vec<_> = fs::read_dir(trash.join("info"))
+            .expect("info")
+            .map(|e| e.expect("entry").path())
+            .collect();
+        assert_eq!(remaining_info, vec![record]);
         assert!(outside.exists());
         assert!(trash.join("directorysizes").exists());
     }

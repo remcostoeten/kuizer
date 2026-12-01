@@ -147,3 +147,86 @@ fn clean_moves_selected_files_to_the_trash_even_when_permanent() {
         "{deleted:?}"
     );
 }
+
+#[test]
+fn big_folders_finds_and_trashes_heavy_folder() {
+    let tmp = TempDir::new().expect("tempdir");
+    let home = fs::canonicalize(tmp.path())
+        .expect("canonicalize")
+        .join("home");
+    let album = home.join("Photos/Trip");
+    fs::create_dir_all(&album).expect("mkdir");
+    for index in 0..25 {
+        fs::write(
+            album.join(format!("img_{index:02}.bin")),
+            vec![b'a'; 10_000],
+        )
+        .expect("write");
+    }
+
+    let output = kuizer(
+        &home,
+        &[
+            "big",
+            "--folders",
+            "--min-size",
+            "150KB",
+            "--json",
+            home.to_str().expect("utf8"),
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid big JSON");
+    let candidates = report["candidates"].as_array().expect("candidates");
+    assert!(
+        candidates.iter().any(|row| {
+            row["rule"] == "large-folder" && row["path"] == album.to_string_lossy().as_ref()
+        }),
+        "expected Trip folder in {candidates:?}"
+    );
+
+    let clean = kuizer(
+        &home,
+        &[
+            "big",
+            "--folders",
+            "--min-size",
+            "150KB",
+            "--clean",
+            "--select",
+            "large-folder",
+            "--count",
+            "1",
+            home.to_str().expect("utf8"),
+        ],
+    );
+    assert!(clean.status.success(), "{clean:?}");
+    assert!(!album.exists(), "heavy folder should be moved to trash");
+}
+
+#[test]
+fn doctor_reports_health_and_walk_diagnostics() {
+    let tmp = TempDir::new().expect("tempdir");
+    let home = fs::canonicalize(tmp.path())
+        .expect("canonicalize")
+        .join("home");
+    fs::create_dir_all(home.join("Docs")).expect("mkdir");
+    fs::write(home.join("Docs/file.txt"), b"hello world").expect("write");
+
+    let output = kuizer(&home, &["doctor", "--json", home.to_str().expect("utf8")]);
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("valid doctor JSON");
+    assert!(report["os"].is_string());
+    assert!(report["checks"].as_array().is_some_and(|c| !c.is_empty()));
+    assert_eq!(report["config"]["developer_enabled"], false);
+    assert!(
+        report["walk"]["dirs_visited"].as_u64().unwrap_or(0) >= 2,
+        "walk diagnostics should count visited dirs: {report}"
+    );
+    assert!(
+        report["walk"]["files_visited"].as_u64().unwrap_or(0) >= 1,
+        "walk diagnostics should count visited files: {report}"
+    );
+    assert!(report["checks"].as_array().is_some_and(|c| !c.is_empty()));
+}

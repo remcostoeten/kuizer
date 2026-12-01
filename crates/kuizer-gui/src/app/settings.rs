@@ -70,6 +70,9 @@ pub(super) enum Setting {
     DuplicatesAuto,
     DuplicatesVerify,
     DuplicatesHidden,
+    DeveloperMode,
+    BigDownloads,
+    UnknownCaches,
     GitAggressive,
     ToolchainPins,
 }
@@ -97,6 +100,9 @@ impl Setting {
             Self::DuplicatesAuto => "Search after every scan",
             Self::DuplicatesVerify => "Compare byte by byte",
             Self::DuplicatesHidden => "Include hidden folders",
+            Self::DeveloperMode => "Include developer items",
+            Self::BigDownloads => "Flag old downloads",
+            Self::UnknownCaches => "Discover other app caches",
             Self::GitAggressive => "Aggressive garbage collection",
             Self::ToolchainPins => "Look for pinned versions",
         }
@@ -133,6 +139,15 @@ impl Setting {
             }
             Self::DuplicatesHidden => {
                 "Also search hidden home folders such as ~/.cache and folders tools manage, such as Go modules."
+            }
+            Self::DeveloperMode => {
+                "Scan project build artifacts, developer package caches, toolchains, Docker/Podman and git repositories by default."
+            }
+            Self::BigDownloads => {
+                "List stale files and folders in your Downloads directory alongside large items."
+            }
+            Self::UnknownCaches => {
+                "List unrecognized folders inside your cache directory as review-only app caches."
             }
             Self::GitAggressive => {
                 "Run git gc with --aggressive. It frees more space and takes much longer."
@@ -184,6 +199,9 @@ impl Setting {
             Self::DuplicatesAuto => usize::from(config.duplicates.enabled),
             Self::DuplicatesVerify => usize::from(config.duplicates.verify),
             Self::DuplicatesHidden => usize::from(config.duplicates.include_hidden),
+            Self::DeveloperMode => usize::from(config.developer.enabled),
+            Self::BigDownloads => usize::from(config.big.downloads),
+            Self::UnknownCaches => usize::from(config.catalog.unknown_caches),
             Self::GitAggressive => usize::from(config.git.aggressive),
             Self::ToolchainPins => usize::from(config.toolchains.pins),
         }
@@ -253,6 +271,9 @@ impl Setting {
             Self::DuplicatesAuto => config.duplicates.enabled = on,
             Self::DuplicatesVerify => config.duplicates.verify = on,
             Self::DuplicatesHidden => config.duplicates.include_hidden = on,
+            Self::DeveloperMode => config.developer.enabled = on,
+            Self::BigDownloads => config.big.downloads = on,
+            Self::UnknownCaches => config.catalog.unknown_caches = on,
             Self::GitAggressive => config.git.aggressive = on,
             Self::ToolchainPins => config.toolchains.pins = on,
         }
@@ -308,6 +329,9 @@ impl Setting {
             Self::DuplicatesAuto => ("duplicates", "enabled", SettingValue::Bool(on)),
             Self::DuplicatesVerify => ("duplicates", "verify", SettingValue::Bool(on)),
             Self::DuplicatesHidden => ("duplicates", "include_hidden", SettingValue::Bool(on)),
+            Self::DeveloperMode => ("developer", "enabled", SettingValue::Bool(on)),
+            Self::BigDownloads => ("big", "downloads", SettingValue::Bool(on)),
+            Self::UnknownCaches => ("catalog", "unknown_caches", SettingValue::Bool(on)),
             Self::GitAggressive => ("git", "aggressive", SettingValue::Bool(on)),
             Self::ToolchainPins => ("toolchains", "pins", SettingValue::Bool(on)),
         }
@@ -687,8 +711,17 @@ const PAGES: [Page; 8] = [
     },
     Page {
         title: "Scanning",
-        detail: "Choose where scans look and what they skip. Changes apply to the next scan.",
+        detail: "Choose what and where scans look. Changes apply to the next scan.",
         groups: &[
+            Group {
+                title: "What to scan",
+                hint: None,
+                rows: &[
+                    Row::Setting(Setting::DeveloperMode),
+                    Row::Setting(Setting::BigDownloads),
+                    Row::Setting(Setting::UnknownCaches),
+                ],
+            },
             Group {
                 title: "Folders",
                 hint: None,
@@ -1404,6 +1437,11 @@ impl Kuizer {
         setting.set(&mut self.config, value);
         if setting == Setting::DuplicatesAuto {
             self.session.options.duplicates = self.config.duplicates.enabled;
+        }
+        if setting == Setting::DeveloperMode {
+            self.session
+                .options
+                .set_developer(self.config.developer.enabled, &self.config);
         }
     }
 

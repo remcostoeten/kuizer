@@ -46,6 +46,7 @@ impl Recorder {
                     self.0.record_usage(tree);
                 }
             }
+            Loaded::Diagnostics(_) => {}
             Loaded::History(history) => self.0.record_history(
                 history
                     .as_ref()
@@ -92,6 +93,7 @@ pub fn load(snapshots: &Snapshots, roots: &[PathBuf], options: &ScanOptions) -> 
         system_issues: saved.system_issues,
         big: saved.big,
         usage: saved.usage,
+        walk_diagnostics: None,
         duplicates: None,
         history,
         disks,

@@ -1,7 +1,9 @@
 use std::ffi::{CStr, CString, OsStr};
+use std::fs;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -62,6 +64,22 @@ struct Run {
     error: Mutex<Option<io::Error>>,
 }
 
+fn foreign_owner(path: &Path, error: &io::Error) -> Option<String> {
+    if error.kind() != io::ErrorKind::PermissionDenied {
+        return None;
+    }
+    let user = rustix::process::getuid().as_raw();
+    let (at, uid) = path.parent().into_iter().chain([path]).find_map(|at| {
+        let uid = fs::symlink_metadata(at).ok()?.uid();
+        (uid != user).then_some((at, uid))
+    })?;
+    Some(format!(
+        "{} belongs to {}, so your user cannot remove it. Remove it with sudo.",
+        at.display(),
+        super::owner(uid)
+    ))
+}
+
 type Scope<'scope, 'env> = &'scope thread::Scope<'scope, 'env>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -85,7 +103,9 @@ impl Run {
 
     fn fail(&self, path: &Path, error: &io::Error) {
         lock(&self.error).get_or_insert_with(|| {
-            io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+            let message = foreign_owner(path, error)
+                .unwrap_or_else(|| format!("{}: {error}", path.display()));
+            io::Error::new(error.kind(), message)
         });
     }
 
@@ -375,8 +395,7 @@ fn remove_on(
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::os::unix::fs::{MetadataExt, symlink};
+    use std::os::unix::fs::symlink;
 
     use super::*;
 

@@ -4,6 +4,7 @@ mod clean;
 mod config;
 mod dashboard;
 mod docker;
+mod doctor;
 mod duplicates;
 mod explain;
 mod filter;
@@ -138,6 +139,7 @@ fn nested_help(command: &Command) -> Option<&'static str> {
         Command::History(args) if args.command == Some(HistoryAction::Help) => Some("history"),
         Command::Restore(args) if args.command == Some(NestedCommand::Help) => Some("restore"),
         Command::Dashboard(args) if args.command == Some(NestedCommand::Help) => Some("dashboard"),
+        Command::Doctor(args) if args.command == Some(NestedCommand::Help) => Some("doctor"),
         _ => None,
     }
 }
@@ -255,6 +257,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Some(Command::Toolchain(args)) => toolchain::run(&loaded.config, args, format, cli.quiet),
         Some(Command::Git(args)) => git::run(&loaded.config, args, cli.json, cli.quiet),
         Some(Command::Dashboard(args)) => dashboard::run(&loaded.config, args, cli.json, cli.quiet),
+        Some(Command::Doctor(args)) => doctor::run(&loaded, args, cli.json, cli.quiet),
         Some(Command::Generate { target }) => generate::run(&target),
     };
     if result.is_ok()
