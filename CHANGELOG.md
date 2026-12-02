@@ -6,6 +6,16 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+### Added
+
+- Flatpak bundles of the CLI and the desktop app for x86_64 and aarch64 on every release.
+- The release workflow points the `kuizer` and `kuizer-bin` AUR packages at the new version and pushes them to the AUR.
+
+### Changed
+
+- The macOS `.dmg` opens a branded install window with the app and an Applications shortcut.
+- New social images and tray icons for Linux and macOS.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

@@ -143,15 +143,33 @@ brew install kuizer                                 # the CLI and terminal UI
 brew install --cask kuizer-gui                      # the desktop app, macOS only
 ```
 
-From the release after 0.1.3 on, the formula also installs bash, zsh and fish completions and the man pages. The macOS desktop app is not signed or notarized yet, so Gatekeeper blocks its first start; allow it once under System Settings, Privacy & Security.
+The formula also installs bash, zsh and fish completions and the man pages. Without Homebrew, each release has a `.dmg` of the desktop app for Apple silicon and Intel. The macOS desktop app is not signed or notarized yet, so Gatekeeper blocks its first start; allow it once under System Settings, Privacy & Security.
 
 ### Arch Linux
 
-`packaging/aur` holds two PKGBUILDs: `kuizer` builds the CLI and the desktop app from source, `kuizer-bin` packages the release binaries. Both install the desktop entry, the icons and, from the release after 0.1.3 on, the shell completions and man pages.
+Both packages are on the AUR and install the CLI, the desktop app, the desktop entry, the icons, the shell completions and the man pages. `kuizer-bin` installs the release binaries, `kuizer` builds from source.
 
 ```bash
-git clone https://github.com/remcostoeten/kuizer
-cd kuizer/packaging/aur/kuizer-bin && makepkg -si
+yay -S kuizer-bin                                   # or paru -S kuizer-bin
+yay -S kuizer                                       # build from source instead
+```
+
+### Debian, Ubuntu, Fedora and openSUSE
+
+Each [release](https://github.com/remcostoeten/kuizer/releases/latest) has `.deb` and `.rpm` packages for x86_64, one for the CLI and one for the desktop app.
+
+```bash
+sudo apt install ./kuizer_*_amd64.deb ./kuizer-gui_*_amd64.deb
+sudo dnf install ./kuizer-[0-9]*.x86_64.rpm ./kuizer-gui-*.x86_64.rpm
+```
+
+### Flatpak
+
+Releases after 0.3.0 also have a Flatpak bundle with the CLI and the desktop app, for x86_64 and aarch64.
+
+```bash
+flatpak install --user ./kuizer-x86_64.flatpak
+flatpak run com.remcostoeten.kuizer
 ```
 
 ### Installer script
