@@ -147,12 +147,13 @@ The formula also installs bash, zsh and fish completions and the man pages. With
 
 ### Arch Linux
 
-Both packages are on the AUR and install the CLI, the desktop app, the desktop entry, the icons, the shell completions and the man pages. `kuizer-bin` installs the release binaries, `kuizer` builds from source.
+Install the prebuilt CLI, terminal UI and desktop app from the AUR:
 
 ```bash
-yay -S kuizer-bin                                   # or paru -S kuizer-bin
-yay -S kuizer                                       # build from source instead
+yay -S kuizer-bin
 ```
+
+Run `kuizer` in a terminal or open kuizer from the application menu. With paru, use `paru -S kuizer-bin`. The separate `kuizer` AUR package builds from source.
 
 ### Debian, Ubuntu, Fedora and openSUSE
 
@@ -165,7 +166,7 @@ sudo dnf install ./kuizer-[0-9]*.x86_64.rpm ./kuizer-gui-*.x86_64.rpm
 
 ### Flatpak
 
-Releases after 0.3.0 also have a Flatpak bundle with the CLI and the desktop app, for x86_64 and aarch64.
+Release 0.3.1 includes a Flatpak bundle with the CLI and the desktop app, for x86_64 and aarch64.
 
 ```bash
 flatpak install --user ./kuizer-x86_64.flatpak

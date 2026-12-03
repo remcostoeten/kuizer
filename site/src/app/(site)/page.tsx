@@ -60,6 +60,7 @@ export default function HomePage() {
             </div>
             <div className="enter mt-5" style={{ '--delay': '240ms' } as React.CSSProperties}>
               <RunLine />
+              <p className="mt-2 text-caption text-muted">Arch Linux: <code>yay -S kuizer-bin</code></p>
             </div>
           </div>
           <div className="wrap mt-16 md:mt-20">
