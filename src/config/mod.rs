@@ -255,6 +255,7 @@ pub struct DeleteConfig {
     pub confirm: bool,
     pub protected: Vec<PathBuf>,
     pub cross_device: bool,
+    pub elevate: bool,
 }
 
 impl DeleteConfig {
@@ -270,6 +271,7 @@ impl DeleteConfig {
             confirm: true,
             protected: Vec::new(),
             cross_device: false,
+            elevate: false,
         }
     }
 }
@@ -281,6 +283,7 @@ impl Default for DeleteConfig {
             confirm: true,
             protected: Vec::new(),
             cross_device: false,
+            elevate: false,
         }
     }
 }

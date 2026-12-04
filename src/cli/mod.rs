@@ -145,6 +145,12 @@ pub enum Command {
         #[command(subcommand)]
         target: GenerateTarget,
     },
+    #[command(
+        name = "elevated-remove",
+        about = "Remove items as administrator for a running kuizer, reading the request from stdin",
+        hide = true
+    )]
+    ElevatedRemove,
 }
 
 #[derive(Debug, Args)]

@@ -71,6 +71,11 @@ confirm = true
 protected = []
 # Allow deleting a selected directory across a filesystem boundary. Defaults to false.
 cross_device = false
+# When your user cannot remove an item (it belongs to root or another user), ask for
+# administrator rights once per cleanup and remove it as administrator: sudo in a terminal,
+# pkexec in the desktop app and the TUI. The administrator process checks every item against
+# the same guard first. Items removed this way are deleted for good, never moved to the trash.
+elevate = false
 # Git repositories found under the scan roots. kuizer lists a repository when `git gc`
 # would free at least min_gain, or when it has local branches already merged into its
 # default branch. Neither action can be undone from the trash.

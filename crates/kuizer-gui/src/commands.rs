@@ -61,6 +61,7 @@ pub enum Command {
     BranchesAll,
     FindDuplicates,
     StopDuplicates,
+    StopDelete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,6 +152,11 @@ fn build_table() -> Vec<Spec> {
         Spec::new(
             Command::StopDuplicates,
             "Stop the duplicate search",
+            General,
+        ),
+        Spec::new(
+            Command::StopDelete,
+            "Stop deleting and keep the items not reached yet",
             General,
         ),
     ];
@@ -284,6 +290,7 @@ impl Command {
             Self::BranchesAll => Key::BranchesAll,
             Self::FindDuplicates => Key::FindDuplicates,
             Self::StopDuplicates => Key::StopDuplicates,
+            Self::StopDelete => Key::StopDelete,
         };
         Some((Scope::Gui, action))
     }

@@ -135,6 +135,7 @@ impl Drop for Search {
 struct Cleaning {
     paths: HashMap<Source, HashSet<PathBuf>>,
     started: Instant,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     _task: Task<()>,
 }
 

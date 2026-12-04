@@ -219,6 +219,39 @@ impl App {
         }
     }
 
+    pub fn unqueue(&mut self, ids: &[u64]) {
+        for id in ids {
+            let Some(&index) = self.index.get(id) else {
+                continue;
+            };
+            let item = &mut self.items[index];
+            if item.status != Status::Deleting {
+                continue;
+            }
+            item.status = Status::Ready;
+            let source = item.source;
+            if let Some(tally) = self.tallies.get_mut(&source) {
+                tally.deleting -= 1;
+            }
+            self.mark(index, true);
+        }
+        let running = self.deleting();
+        self.message = Some(match (ids.len(), running) {
+            (0, _) => "already removing the last items, they finish first".to_owned(),
+            (kept, 0) => format!(
+                "stopped deleting, {kept} item{} kept selected",
+                if kept == 1 { "" } else { "s" }
+            ),
+            (kept, running) => format!(
+                "stopping: {running} in progress finish, {kept} item{} kept selected",
+                if kept == 1 { "" } else { "s" }
+            ),
+        });
+        if self.overlay == Overlay::Quit && self.unfinished() == 0 {
+            self.overlay = Overlay::None;
+        }
+    }
+
     pub fn restore_deleting(&mut self, source: Source) {
         let mut restored = 0;
         for index in 0..self.items.len() {

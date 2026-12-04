@@ -1291,13 +1291,14 @@ impl Outcome {
 /// screen, or when the history file could not be written, the history is read again instead.
 ///
 /// @example
-/// let (outcome, view) = clean(batches, &config.delete, &config.docker.engines, &config.system, Some((history, trash)));
+/// let (outcome, view) = clean(batches, &config.delete, &config.docker.engines, &config.system, Some((history, trash)), &stop);
 pub fn clean(
     batches: Vec<Batch>,
     delete: &DeleteConfig,
     engines: &[String],
     system_config: &system::SystemConfig,
     history: Option<(std::sync::Arc<History>, TrashSnapshot)>,
+    stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> (Outcome, Result<HistoryView, String>) {
     let (system_batches, batches): (Vec<Batch>, Vec<Batch>) = batches
         .into_iter()
@@ -1312,7 +1313,10 @@ pub fn clean(
     let mut removals = Vec::new();
     let mut finished = Vec::new();
     if !batches.is_empty() {
-        let executor = Executor::new(&roots, delete).with_engines(engines);
+        let executor = Executor::new(&roots, delete)
+            .with_engines(engines)
+            .with_session(system::Session::graphical_only())
+            .with_stop(std::sync::Arc::clone(stop));
         removals.extend(executor.run(batches, mode, |_, _| {}).removals);
         finished.push(executor.finish());
     }
@@ -1323,7 +1327,9 @@ pub fn clean(
         let remover: kuizer::delete::Remover = std::sync::Arc::new(move |_, candidate, mode| {
             system::remove_with(candidate, mode, &system_config, &tools, &session)
         });
-        let executor = Executor::new(&[], delete).with_remover(remover);
+        let executor = Executor::new(&[], delete)
+            .with_remover(remover)
+            .with_stop(std::sync::Arc::clone(stop));
         removals.extend(executor.run(system_batches, mode, |_, _| {}).removals);
         finished.push(executor.finish());
     }

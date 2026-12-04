@@ -67,6 +67,7 @@ pub(super) enum Setting {
     RouteHints,
     Trash,
     CrossDevice,
+    Elevate,
     DuplicatesAuto,
     DuplicatesVerify,
     DuplicatesHidden,
@@ -97,6 +98,7 @@ impl Setting {
             Self::RouteHints => "Show shortcut hints",
             Self::Trash => "Move to the trash",
             Self::CrossDevice => "Allow crossing filesystem boundaries",
+            Self::Elevate => "Ask for administrator rights",
             Self::DuplicatesAuto => "Search after every scan",
             Self::DuplicatesVerify => "Compare byte by byte",
             Self::DuplicatesHidden => "Include hidden folders",
@@ -130,6 +132,9 @@ impl Setting {
             }
             Self::CrossDevice => {
                 "Allow deletion from a different filesystem, including mounted folders."
+            }
+            Self::Elevate => {
+                "When your user cannot delete an item, ask for your password once and delete it as administrator. Those items are deleted for good, never moved to the trash."
             }
             Self::DuplicatesAuto => {
                 "Look for duplicate files once the rest of the results are on screen. Off searches only when you ask."
@@ -196,6 +201,7 @@ impl Setting {
             Self::RouteHints => usize::from(config.route_shortcuts.hints),
             Self::Trash => usize::from(config.delete.mode == DeleteMode::Trash),
             Self::CrossDevice => usize::from(config.delete.cross_device),
+            Self::Elevate => usize::from(config.delete.elevate),
             Self::DuplicatesAuto => usize::from(config.duplicates.enabled),
             Self::DuplicatesVerify => usize::from(config.duplicates.verify),
             Self::DuplicatesHidden => usize::from(config.duplicates.include_hidden),
@@ -268,6 +274,7 @@ impl Setting {
                 };
             }
             Self::CrossDevice => config.delete.cross_device = on,
+            Self::Elevate => config.delete.elevate = on,
             Self::DuplicatesAuto => config.duplicates.enabled = on,
             Self::DuplicatesVerify => config.duplicates.verify = on,
             Self::DuplicatesHidden => config.duplicates.include_hidden = on,
@@ -326,6 +333,7 @@ impl Setting {
                 }),
             ),
             Self::CrossDevice => ("delete", "cross_device", SettingValue::Bool(on)),
+            Self::Elevate => ("delete", "elevate", SettingValue::Bool(on)),
             Self::DuplicatesAuto => ("duplicates", "enabled", SettingValue::Bool(on)),
             Self::DuplicatesVerify => ("duplicates", "verify", SettingValue::Bool(on)),
             Self::DuplicatesHidden => ("duplicates", "include_hidden", SettingValue::Bool(on)),
@@ -705,6 +713,7 @@ const PAGES: [Page; 8] = [
             rows: &[
                 Row::Setting(Setting::Trash),
                 Row::Setting(Setting::CrossDevice),
+                Row::Setting(Setting::Elevate),
                 Row::Field(Field::Protected),
             ],
         }],
@@ -1610,7 +1619,13 @@ impl Kuizer {
                     "change"
                 },
             ))
-            .child(hint(&[Key::Back], "close"));
+            .child(hint(&[Key::Back], "close"))
+            .child(
+                div()
+                    .debug_selector(|| "settings-version".to_owned())
+                    .pt(unit(space::S))
+                    .child(concat!("kuizer ", env!("CARGO_PKG_VERSION"))),
+            );
         let panel = div()
             .id("settings")
             .debug_selector(|| "settings".to_owned())

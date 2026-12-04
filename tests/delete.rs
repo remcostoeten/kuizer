@@ -166,3 +166,52 @@ fn refuses_paths_inside_app_profiles() {
     );
     assert!(modules.join("a.js").exists());
 }
+
+#[test]
+fn elevated_removal_checks_items_against_the_requesting_users_guard() {
+    use kuizer::delete::elevated::{Item, Request, serve};
+
+    let tmp = TempDir::new().unwrap();
+    let home = root(&tmp);
+    let project = home.join("code/app");
+    file(&project, "node_modules/a.js", 10);
+    file(&home, ".ssh/cache/known", 1);
+    let item = |path: PathBuf| Item {
+        roots: vec![home.clone()],
+        identity: target(&path).identity(),
+        path,
+        allow_symlink: false,
+    };
+    let request = Request {
+        home: Some(home.clone()),
+        cwd: None,
+        protected: Vec::new(),
+        cross_device: false,
+        items: vec![
+            item(project.join("node_modules")),
+            item(home.join(".ssh/cache")),
+        ],
+    };
+    let mut output = Vec::new();
+
+    serve(
+        serde_json::to_vec(&request).unwrap().as_slice(),
+        &mut output,
+    )
+    .unwrap();
+
+    let lines: Vec<serde_json::Value> = output
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert!(!project.join("node_modules").exists());
+    assert!(lines[0]["error"].is_null());
+    assert!(home.join(".ssh/cache/known").exists());
+    assert!(
+        lines[1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("browser data, credentials")
+    );
+}

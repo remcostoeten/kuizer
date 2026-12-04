@@ -131,9 +131,10 @@ actions! {
     Settings => "settings.open", Gui: ["secondary-,"];
     Rescan => "scan.refresh", Gui: ["secondary-r"];
     NewScan => "scan.new", Gui: ["secondary-n"];
-    StopScan => "scan.stop", Gui: ["s"];
+    StopScan => "scan.stop", Gui: ["s"], Tui: ["S"];
     FindDuplicates => "duplicates.find", Gui: ["D"];
     StopDuplicates => "duplicates.stop", Gui: ["escape"];
+    StopDelete => "delete.stop", Gui: ["escape"], Tui: ["D"];
     Overview => "view.overview", Gui: ["shift-1"];
     DiskUsage => "view.disk_usage", Gui: ["shift-2"];
     AppCaches => "view.app_caches", Gui: ["shift-3"];
@@ -564,8 +565,14 @@ fn actions_conflict(left: (Scope, Action, &Binding), right: (Scope, Action, &Bin
     }
     if matches!(
         (action, other),
-        (Action::Back, Action::MapOut | Action::StopDuplicates)
-            | (Action::MapOut | Action::StopDuplicates, Action::Back)
+        (
+            Action::Back,
+            Action::MapOut | Action::StopDuplicates | Action::StopDelete
+        ) | (
+            Action::MapOut | Action::StopDuplicates | Action::StopDelete,
+            Action::Back
+        ) | (Action::StopDuplicates, Action::StopDelete)
+            | (Action::StopDelete, Action::StopDuplicates)
     ) && binding.key == "escape"
         && other_binding.key == "escape"
     {

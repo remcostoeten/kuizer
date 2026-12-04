@@ -6,6 +6,15 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-04
+
+### Added
+
+- `delete.elevate` (off by default): items your user cannot remove are removed as administrator after one password prompt per cleanup, through `sudo` in a terminal or `pkexec` in the desktop app and the TUI. The administrator process checks every item against the same guard, and those items are deleted for good. The desktop app has the switch under Settings, Deleting.
+- The desktop app can stop a running cleanup with Esc or the Stop button in the "Deleting" notice (`delete.stop`). Items already being removed finish; the rest stay in place.
+- The TUI stops a running scan with `S` (`scan.stop`) and keeps what it found so far, and stops a running cleanup with `D` (`delete.stop`): items not yet started stay selected.
+- The TUI key help, the desktop app's settings and its keyboard shortcuts panel show the kuizer version.
+
 ## [0.3.1] - 2026-12-03
 
 ### Added

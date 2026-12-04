@@ -486,6 +486,8 @@ impl Kuizer {
             cx.notify();
         } else if self.session.search.is_some() {
             self.stop_duplicates(cx);
+        } else if self.session.cleaning.is_some() {
+            self.stop_cleaning(cx);
         } else if self.refreshing() {
             self.cancel_scan(cx);
         } else if self.overlays.toast.is_some() && !self.restoring() {
@@ -795,6 +797,7 @@ impl Kuizer {
             | Command::StopScan
             | Command::FindDuplicates
             | Command::StopDuplicates
+            | Command::StopDelete
             | Command::Scan(_) => self.blocked_session(command, started, shown),
             _ if !shown => Some(NEEDS_SCAN),
             Command::SpaceMap
@@ -853,6 +856,11 @@ impl Kuizer {
                 .search
                 .is_none()
                 .then_some("No duplicate search is running"),
+            Command::StopDelete => self
+                .session
+                .cleaning
+                .is_none()
+                .then_some("Nothing is being deleted"),
             Command::Scan(path) => self.wait().or_else(|| {
                 self.start
                     .recent
@@ -1083,6 +1091,7 @@ impl Kuizer {
             | Command::StopScan
             | Command::FindDuplicates
             | Command::StopDuplicates
+            | Command::StopDelete
             | Command::Quit
             | Command::ZoomIn
             | Command::ZoomOut
@@ -1147,6 +1156,7 @@ impl Kuizer {
                 self.go_to(Tab::Duplicates, cx);
             }
             Command::StopDuplicates => self.stop_duplicates(cx),
+            Command::StopDelete => self.stop_cleaning(cx),
             Command::Quit => cx.quit(),
             Command::ZoomIn => self.set_zoom(zoom::zoomed_in(self.config.appearance.zoom), cx),
             Command::ZoomOut => self.set_zoom(zoom::zoomed_out(self.config.appearance.zoom), cx),

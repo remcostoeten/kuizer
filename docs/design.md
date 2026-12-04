@@ -184,6 +184,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `delete.confirm` | `true` | Ask before deleting in the CLI and the TUI. `review` items and projects with uncommitted changes always ask |
 | `delete.protected` | `[]` | Extra directories the deletion guard refuses, with everything under them; `~` expands. An entry that is not an existing absolute directory is warned and skipped. Built-in protections cannot be removed |
 | `delete.cross_device` | `false` | Allow deleting a selected directory across a filesystem boundary, including a mount point |
+| `delete.elevate` | `false` | Retry items your user cannot remove as administrator, once per cleanup through `sudo` or `pkexec`; those are deleted for good |
 | `git.min_gain` | `1MiB` | Minimum estimated `git gc` savings before a repository is listed |
 | `git.aggressive` | `false` | Pass `--aggressive` to `git gc` |
 | `git.keep_branches` | `["main", "master", "develop", "trunk"]` | Branch names never offered for merged-branch deletion |

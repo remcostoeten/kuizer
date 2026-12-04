@@ -199,6 +199,10 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
     if let Some(Command::Generate { target }) = &cli.command {
         return generate::run(target);
     }
+    if let Some(Command::ElevatedRemove) = &cli.command {
+        return crate::delete::elevated::serve(std::io::stdin().lock(), std::io::stdout().lock())
+            .map_err(AppError::from);
+    }
     let format = cli.format();
     if format == Format::JsonLines && !streams_lines(cli.command.as_ref()) {
         return Err(AppError::JsonLinesUnsupported);
@@ -259,6 +263,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
         Some(Command::Dashboard(args)) => dashboard::run(&loaded.config, args, cli.json, cli.quiet),
         Some(Command::Doctor(args)) => doctor::run(&loaded, args, cli.json, cli.quiet),
         Some(Command::Generate { target }) => generate::run(&target),
+        Some(Command::ElevatedRemove) => Ok(()),
     };
     if result.is_ok()
         && !json

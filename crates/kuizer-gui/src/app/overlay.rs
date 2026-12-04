@@ -233,6 +233,12 @@ impl Kuizer {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Keyboard shortcuts"),
                     )
+                    .child(
+                        div()
+                            .debug_selector(|| "shortcuts-version".to_owned())
+                            .text_color(theme::faint())
+                            .child(concat!("kuizer ", env!("CARGO_PKG_VERSION"))),
+                    )
                     .child(ui::kbd(
                         self.key_hint(Scope::Shortcuts, Key::ShortcutsClose),
                     ))

@@ -5,11 +5,13 @@ use std::thread;
 
 use crossbeam_channel::Receiver;
 
+use super::elevated::{self, Request};
 use super::{DeleteError, Guard, Lanes, Mode, Removal, Status, Target};
 use crate::config::DeleteConfig;
 use crate::history::{self, Entry, HistoryError, Recorder, Run};
 use crate::scan::Candidate;
 use crate::source::Source;
+use crate::system::Session;
 
 const CANCELLED: &str = "cancelled";
 
@@ -49,6 +51,11 @@ impl Report {
     }
 }
 
+struct Attempt {
+    removal: Removal,
+    retry: bool,
+}
+
 enum Log {
     User,
     At(PathBuf),
@@ -63,6 +70,8 @@ pub struct Executor {
     policy: Option<String>,
     protected: Vec<PathBuf>,
     cross_device: bool,
+    elevate: bool,
+    session: Option<Session>,
     engines: Vec<String>,
     remover: Option<Remover>,
     log: Log,
@@ -86,6 +95,8 @@ impl Executor {
             policy: None,
             protected: delete.protected.clone(),
             cross_device: delete.cross_device,
+            elevate: delete.elevate,
+            session: None,
             engines: Vec::new(),
             remover: None,
             log: Log::User,
@@ -135,6 +146,18 @@ impl Executor {
     /// let executor = Executor::new(&roots, &config.delete).with_stop(Arc::clone(&stop));
     pub fn with_stop(mut self, stop: Arc<AtomicBool>) -> Self {
         self.stop = stop;
+        self
+    }
+
+    /// @name Executor::with_session
+    /// @description Sets how items that need administrator rights ask for them when
+    /// `delete.elevate` is on: a graphical frontend passes `Session::graphical_only()` so only
+    /// `pkexec` is used. Defaults to the current session.
+    ///
+    /// @example
+    /// let executor = Executor::new(&roots, &config.delete).with_session(Session::graphical_only());
+    pub fn with_session(mut self, session: Session) -> Self {
+        self.session = Some(session);
         self
     }
 
@@ -189,6 +212,7 @@ impl Executor {
         mode: Mode,
     ) -> Removal {
         self.attempt(guard, source, candidate, mode)
+            .map(|attempt| attempt.removal)
             .unwrap_or_else(|candidate| Removal {
                 candidate: *candidate,
                 status: Status::Failed,
@@ -202,10 +226,13 @@ impl Executor {
         source: Source,
         candidate: Candidate,
         mode: Mode,
-    ) -> Result<Removal, Box<Candidate>> {
+    ) -> Result<Attempt, Box<Candidate>> {
         if self.stopped() {
             return Err(Box::new(candidate));
         }
+        let elevatable = self.elevate
+            && mode != Mode::DryRun
+            && matches!(source, Source::Artifact | Source::Cache | Source::Big);
         let mode = source.mode(mode);
         let result = {
             let _lane = self.lanes.claim(&candidate.path);
@@ -214,7 +241,8 @@ impl Executor {
                 .then(|| self.tools.lock().unwrap_or_else(PoisonError::into_inner));
             self.execute(guard, source, &candidate, mode)
         };
-        Ok(match result {
+        let retry = elevatable && result.as_ref().is_err_and(elevated::needs_root);
+        let removal = match result {
             Ok(()) if mode == Mode::DryRun => Removal {
                 candidate,
                 status: Status::WouldRemove,
@@ -233,7 +261,50 @@ impl Executor {
                 status: Status::Failed,
                 error: Some(error.to_string()),
             },
-        })
+        };
+        Ok(Attempt { removal, retry })
+    }
+
+    fn elevate(&self, waiting: Vec<(Vec<PathBuf>, Removal)>) -> Vec<Removal> {
+        let mut request = Request::for_user(&self.protected, self.cross_device);
+        for (roots, removal) in &waiting {
+            request.push(roots, &Target::from(&removal.candidate));
+        }
+        let session = self.session.clone().unwrap_or_else(Session::current);
+        let results = elevated::run(&request, &session);
+        waiting
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, removal))| {
+                let result = match &results {
+                    Ok(results) => results
+                        .get(index)
+                        .cloned()
+                        .unwrap_or_else(|| Err("no result".to_owned())),
+                    Err(reason) => Err(reason.clone()),
+                };
+                match result {
+                    Ok(()) => {
+                        self.record(
+                            Entry::new(&removal.candidate, Mode::Permanent),
+                            Mode::Permanent,
+                        );
+                        Removal {
+                            status: Status::Removed,
+                            error: None,
+                            ..removal
+                        }
+                    }
+                    Err(reason) => Removal {
+                        error: Some(format!(
+                            "{}; as administrator: {reason}",
+                            removal.error.as_deref().unwrap_or("permission denied")
+                        )),
+                        ..removal
+                    },
+                }
+            })
+            .collect()
     }
 
     fn execute(
@@ -335,6 +406,7 @@ impl Executor {
             .iter()
             .map(|batch| self.guard(&batch.roots))
             .collect();
+        let roots: Vec<Vec<PathBuf>> = batches.iter().map(|batch| batch.roots.clone()).collect();
         let items: Vec<(usize, usize, Source, Candidate)> = batches
             .into_iter()
             .enumerate()
@@ -357,17 +429,28 @@ impl Executor {
         let queue = Mutex::new(items.into_iter());
         let slots: Mutex<Vec<Option<(Source, Removal)>>> =
             Mutex::new((0..total).map(|_| None).collect());
+        let waiting: Mutex<Vec<(usize, usize, Source, Removal)>> = Mutex::new(Vec::new());
         let work = || {
             loop {
                 let next = queue.lock().unwrap_or_else(PoisonError::into_inner).next();
                 let Some((index, batch, source, candidate)) = next else {
                     break;
                 };
-                if let Ok(removal) = self.attempt(&guards[batch], source, candidate, mode) {
-                    on_removal(source, &removal);
-                    slots.lock().unwrap_or_else(PoisonError::into_inner)[index] =
-                        Some((source, removal));
+                let Ok(Attempt { removal, retry }) =
+                    self.attempt(&guards[batch], source, candidate, mode)
+                else {
+                    continue;
+                };
+                if retry {
+                    waiting
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push((index, batch, source, removal));
+                    continue;
                 }
+                on_removal(source, &removal);
+                slots.lock().unwrap_or_else(PoisonError::into_inner)[index] =
+                    Some((source, removal));
             }
         };
         thread::scope(|scope| {
@@ -378,6 +461,24 @@ impl Executor {
             }
             work();
         });
+        let waiting = waiting.into_inner().unwrap_or_else(PoisonError::into_inner);
+        if !waiting.is_empty() {
+            let places: Vec<(usize, Source)> = waiting
+                .iter()
+                .map(|(index, _, source, _)| (*index, *source))
+                .collect();
+            let removals = self.elevate(
+                waiting
+                    .into_iter()
+                    .map(|(_, batch, _, removal)| (roots[batch].clone(), removal))
+                    .collect(),
+            );
+            let mut slots = slots.lock().unwrap_or_else(PoisonError::into_inner);
+            for ((index, source), removal) in places.into_iter().zip(removals) {
+                on_removal(source, &removal);
+                slots[index] = Some((source, removal));
+            }
+        }
         let removals: Vec<(Source, Removal)> = slots
             .into_inner()
             .unwrap_or_else(PoisonError::into_inner)
@@ -409,7 +510,29 @@ impl Executor {
         let work = || {
             for job in jobs {
                 let mode = job.source.mode(job.mode);
-                let removal = self.remove(guard, job.source, job.candidate, job.mode);
+                let removal = match self.attempt(guard, job.source, job.candidate, job.mode) {
+                    Ok(Attempt {
+                        removal,
+                        retry: true,
+                    }) => {
+                        let roots = guard.roots().to_vec();
+                        let removal = self.elevate(vec![(roots, removal)]).remove(0);
+                        if removal.status == Status::Removed {
+                            self.flush();
+                            if !on_done(Mode::Permanent, removal) {
+                                break;
+                            }
+                            continue;
+                        }
+                        removal
+                    }
+                    Ok(attempt) => attempt.removal,
+                    Err(candidate) => Removal {
+                        candidate: *candidate,
+                        status: Status::Failed,
+                        error: Some(CANCELLED.to_owned()),
+                    },
+                };
                 if jobs.is_empty() {
                     self.flush();
                 }

@@ -229,9 +229,18 @@ impl Kuizer {
         let delete_config = self.config.delete.clone();
         let engines = self.config.docker.engines.clone();
         let system_config = self.config.system.clone();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_stop = std::sync::Arc::clone(&stop);
         let spawned = spawn_worker("kuizer-gui-clean", move || {
             let batches = batches.into_iter().map(model::refreshed).collect();
-            model::clean(batches, &delete_config, &engines, &system_config, history)
+            model::clean(
+                batches,
+                &delete_config,
+                &engines,
+                &system_config,
+                history,
+                &worker_stop,
+            )
         });
         let receiver = match spawned {
             Ok(receiver) => receiver,
@@ -255,6 +264,7 @@ impl Kuizer {
         self.session.cleaning = Some(Cleaning {
             paths,
             started: Instant::now(),
+            stop,
             _task: task,
         });
         self.show_toast(Notice::Deleting(count), cx);
@@ -276,6 +286,21 @@ impl Kuizer {
             .spawn(move || snapshots.forget(&roots, &paths));
         if let Err(error) = spawned {
             eprintln!("kuizer-gui: cannot update the saved scan: {error}");
+        }
+    }
+
+    /// @name Kuizer::stop_cleaning
+    /// @description Stops a running cleanup: items already being deleted finish, the rest stay
+    /// in place and are listed as not deleted.
+    ///
+    /// @example
+    /// app.stop_cleaning(cx);
+    pub(super) fn stop_cleaning(&mut self, cx: &mut Context<Self>) {
+        if let Some(cleaning) = &self.session.cleaning {
+            cleaning
+                .stop
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            cx.notify();
         }
     }
 
@@ -409,14 +434,45 @@ impl Kuizer {
             .pr(unit(space::S))
             .text_size(unit(font::SMALL));
         let panel = match &toast.notice {
-            Notice::Deleting(count) => panel.child(
-                line.child(
-                    div()
-                        .debug_selector(|| "toast-deleting".to_owned())
-                        .text_color(theme::muted())
-                        .child(format!("Deleting {}", plural(*count, "item"))),
-                ),
-            ),
+            Notice::Deleting(count) => {
+                let stopping = self.session.cleaning.as_ref().is_some_and(|cleaning| {
+                    cleaning.stop.load(std::sync::atomic::Ordering::Relaxed)
+                });
+                panel.child(
+                    line.child(
+                        div()
+                            .flex_1()
+                            .debug_selector(|| "toast-deleting".to_owned())
+                            .text_color(theme::muted())
+                            .child(if stopping {
+                                "Stopping after the items in progress".to_owned()
+                            } else {
+                                format!("Deleting {}", plural(*count, "item"))
+                            }),
+                    )
+                    .when(!stopping, |line| {
+                        line.child(
+                            self.button(
+                                "stop-delete",
+                                "Stop",
+                                ButtonKind::Ghost,
+                                true,
+                                cx,
+                                |app, _, cx| app.stop_cleaning(cx),
+                            )
+                            .debug_selector(|| "stop-delete".to_owned())
+                            .h(unit(size::SEGMENT))
+                            .px(unit(space::M))
+                            .text_size(unit(font::SMALL))
+                            .tip(
+                                Tooltip::new("Stop deleting and keep the items not reached yet")
+                                    .keys(&[&self.key_hint(Scope::Gui, Key::StopDelete)])
+                                    .build(),
+                            ),
+                        )
+                    }),
+                )
+            }
             Notice::Restoring { session } => panel.child(
                 line.child(
                     div()

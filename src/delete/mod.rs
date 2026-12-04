@@ -1,4 +1,5 @@
 pub mod confirm;
+pub mod elevated;
 mod executor;
 mod guard;
 #[cfg(target_os = "linux")]

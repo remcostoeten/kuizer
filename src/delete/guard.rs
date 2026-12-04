@@ -77,6 +77,21 @@ impl Guard {
         }
     }
 
+    pub(crate) fn for_home(roots: &[PathBuf], home: Option<&Path>) -> Self {
+        let mut anchors: Vec<PathBuf> = roots.to_vec();
+        anchors.extend(home.map(Path::to_path_buf));
+        anchors.extend(dirs::home_dir());
+        anchors.push(PathBuf::from("/"));
+        Self {
+            roots: roots.to_vec(),
+            anchors,
+            cwd: None,
+            protected: Protected::new(home),
+            mounts: Mounts::default(),
+            cross_device: false,
+        }
+    }
+
     pub fn with_cwd(mut self, cwd: Option<PathBuf>) -> Self {
         self.cwd = cwd;
         self
@@ -102,6 +117,10 @@ impl Guard {
     pub fn with_cross_device(mut self, enabled: bool) -> Self {
         self.cross_device = enabled;
         self
+    }
+
+    pub(crate) fn roots(&self) -> &[PathBuf] {
+        &self.roots
     }
 
     pub(crate) fn cross_device(&self) -> bool {

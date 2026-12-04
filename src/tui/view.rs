@@ -1766,6 +1766,8 @@ const HELP_RIGHT: [HelpSection; 5] = {
                 (&[DeleteCursor], "delete selection or cursor item"),
                 (&[Delete], "delete selection"),
                 (&[Exclude], "always exclude row in config"),
+                (&[StopScan], "stop the scan, keep what it found"),
+                (&[StopDelete], "stop deleting, keep the rest selected"),
                 (&[CycleSort], "cycle sort: size, path, category"),
                 (&[Group], "group by rule or project"),
                 (&[Back], "back: search, filter, selection"),
@@ -1872,7 +1874,14 @@ fn help(frame: &mut Frame, app: &App) {
         .title(Span::styled(
             " Keys ",
             Style::new().add_modifier(Modifier::BOLD),
-        ));
+        ))
+        .title_bottom(
+            Line::styled(
+                concat!(" kuizer ", env!("CARGO_PKG_VERSION"), " "),
+                Style::new().fg(FAINT),
+            )
+            .right_aligned(),
+        );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let first_width = if left_width + right_width > usize::from(inner.width) {

@@ -39,7 +39,9 @@ pub fn spawn_deleters(
     thread::Builder::new()
         .name("kuizer-delete".to_owned())
         .spawn(move || {
-            let executor = Executor::new(&roots, &delete_config).with_stop(stop);
+            let executor = Executor::new(&roots, &delete_config)
+                .with_session(crate::system::Session::graphical_only())
+                .with_stop(stop);
             serve(executor, &roots, &jobs, &results)
         })
 }

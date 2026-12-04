@@ -91,6 +91,7 @@ pub fn spawn_list(source: Source, work: ListWork) -> io::Result<JoinHandle<Optio
             }
             let executor = Executor::new(&guard_roots, &work.config.delete)
                 .with_engines(&work.config.docker.engines)
+                .with_session(crate::system::Session::graphical_only())
                 .with_stop(work.stop);
             jobs::serve(executor, &guard_roots, &work.jobs, &work.results)
         })

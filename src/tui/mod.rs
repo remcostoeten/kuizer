@@ -38,6 +38,7 @@ const LISTED: [Source; 3] = [Source::Cache, Source::Toolchain, Source::Docker];
 
 struct Queues {
     jobs: HashMap<Source, Sender<Job>>,
+    waiting: Vec<Receiver<Job>>,
     git: Sender<GitWork>,
     restore: Sender<RestoreWork>,
 }
@@ -62,6 +63,23 @@ fn dispatch(app: &mut App, queues: &Queues, batch: Vec<(u64, Mode)>) {
             return;
         }
     }
+}
+
+fn stop_deleting(app: &mut App, queues: &Queues) {
+    if app.deleting() == 0 {
+        app.message = Some("nothing is being deleted".to_owned());
+        return;
+    }
+    let ids: Vec<u64> = queues
+        .waiting
+        .iter()
+        .flat_map(|jobs| {
+            jobs.try_iter()
+                .map(|job| job.candidate.id)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    app.unqueue(&ids);
 }
 
 fn dispatch_git(app: &mut App, queues: &Queues, work: Option<GitWork>) {
@@ -324,6 +342,14 @@ fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
         app.request_quit();
         return None;
     }
+    if action == Some(Action::StopScan) && !app.filtering && app.overlay == Overlay::None {
+        app.stop_scan = true;
+        return None;
+    }
+    if action == Some(Action::StopDelete) && !app.filtering && app.overlay == Overlay::None {
+        stop_deleting(app, queues);
+        return None;
+    }
     app.message = None;
     if app.filtering || !matches!(action, Some(Action::ExtendDown | Action::ExtendUp)) {
         app.end_range();
@@ -557,11 +583,12 @@ pub(crate) fn run_with_config(
     app.message = notice;
     app.config_path = config_path;
     let mut terminal = ratatui::try_init()?;
+    let scan_cancel = Cancel::new();
     let started = terminal
         .draw(|frame| view::draw(frame, &app))
         .map(drop)
         .and_then(|()| {
-            repos::start_scan(config, roots, Cancel::new(), None, false)
+            repos::start_scan(config, roots, scan_cancel.clone(), None, false)
                 .map_err(std::io::Error::other)
         });
     let (handle, walked_rx) = match started {
@@ -573,6 +600,7 @@ pub(crate) fn run_with_config(
     };
     let (job_tx, job_rx) = unbounded::<Job>();
     let (result_tx, result_rx) = unbounded::<Outcome>();
+    let mut waiting = vec![job_rx.clone()];
     let mut job_queues = HashMap::from([(Source::Artifact, job_tx)]);
     let mut results = vec![(Source::Artifact, result_rx)];
     let mut pending = HashMap::new();
@@ -580,6 +608,7 @@ pub(crate) fn run_with_config(
         let (jobs_tx, jobs_rx) = unbounded::<Job>();
         let (outcome_tx, outcome_rx) = unbounded::<Outcome>();
         job_queues.insert(source, jobs_tx);
+        waiting.push(jobs_rx.clone());
         results.push((source, outcome_rx));
         pending.insert(source, (jobs_rx, outcome_tx));
     }
@@ -587,6 +616,7 @@ pub(crate) fn run_with_config(
     let (restore_tx, restore_rx) = unbounded::<RestoreWork>();
     let queues = Queues {
         jobs: job_queues,
+        waiting,
         git: git_tx,
         restore: restore_tx,
     };
@@ -740,6 +770,15 @@ pub(crate) fn run_with_config(
                         background.config.scan.exclude.push(pattern);
                     }
                     background.start(&mut app);
+                    if std::mem::take(&mut app.stop_scan) {
+                        if scanning || walking {
+                            scan_cancel.cancel();
+                            app.message =
+                                Some("scan stopped, showing what it found so far".to_owned());
+                        } else {
+                            app.message = Some("no scan is running".to_owned());
+                        }
+                    }
                 }
                 redraw = true;
                 let confirming = matches!(
@@ -831,6 +870,7 @@ mod tests {
                     .into_iter()
                     .map(|source| (source, jobs.clone()))
                     .collect(),
+                waiting: vec![queued.clone()],
                 git,
                 restore,
             },
@@ -851,6 +891,7 @@ mod tests {
         (
             Queues {
                 jobs: senders,
+                waiting: Vec::new(),
                 git,
                 restore,
             },
@@ -869,6 +910,7 @@ mod tests {
                     .into_iter()
                     .map(|source| (source, jobs.clone()))
                     .collect(),
+                waiting: Vec::new(),
                 git,
                 restore,
             },
@@ -951,9 +993,26 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_delete_worker_keeps_the_queue_selected() {
+    fn stopping_a_deletion_keeps_the_items_not_started_selected() {
         let (jobs, queued) = queues();
+        let mut app = app();
+        press(&mut app, &jobs, KeyCode::Char(' '), KeyModifiers::NONE);
+        press(&mut app, &jobs, KeyCode::Char(' '), KeyModifiers::NONE);
+        press(&mut app, &jobs, KeyCode::Enter, KeyModifiers::NONE);
+        let started = queued.try_recv().expect("first item queued");
+        press(&mut app, &jobs, KeyCode::Char('D'), KeyModifiers::SHIFT);
+        assert_eq!(app.deleting(), 1);
+        assert_eq!(app.selected_count(), 1);
+        assert!(queued.try_recv().is_err());
+        app.finish(started.candidate.id, Mode::Permanent, Ok(()));
+        assert_eq!(app.deleting(), 0);
+    }
+
+    #[test]
+    fn a_dead_delete_worker_keeps_the_queue_selected() {
+        let (mut jobs, queued) = queues();
         drop(queued);
+        jobs.waiting.clear();
         let mut app = app();
         press(&mut app, &jobs, KeyCode::Char(' '), KeyModifiers::NONE);
         press(&mut app, &jobs, KeyCode::Char(' '), KeyModifiers::NONE);
