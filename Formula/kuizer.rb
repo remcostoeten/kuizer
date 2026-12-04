@@ -1,28 +1,28 @@
 class Kuizer < Formula
   desc "Keyboard-driven disk cleanup for developers"
   homepage "https://kuizer.app"
-  version "0.3.1"
+  version "0.3.2"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.1/kuizer-aarch64-apple-darwin.tar.xz"
-      sha256 "6d4875a655e983a2991322fa5456604adc4033d167d6942b8e26a8a60dbb8f76"
+      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.2/kuizer-aarch64-apple-darwin.tar.xz"
+      sha256 "54b2720d9758a52b82a6a1de7b94034141dc9b537dc974c3f1063fc8a5744ff7"
     end
     on_intel do
-      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.1/kuizer-x86_64-apple-darwin.tar.xz"
-      sha256 "56782634a59efc4dacf65be96cba6f558298d2db5a3b4f571341114c57f67812"
+      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.2/kuizer-x86_64-apple-darwin.tar.xz"
+      sha256 "69042c449f720085734b16418ffee44effd18ef8fa3b2a69125d6eb1cea175f5"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.1/kuizer-aarch64-unknown-linux-gnu.tar.xz"
-      sha256 "7a8df072fdf845760fa84d785f93edc2f82d00c8eaf26ffa2fd3ba96f297035c"
+      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.2/kuizer-aarch64-unknown-linux-gnu.tar.xz"
+      sha256 "5b57daad8204cf1858ab06de3f12cdb4b688549ea95c28a0c73617e177c5f57d"
     end
     on_intel do
-      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.1/kuizer-x86_64-unknown-linux-gnu.tar.xz"
-      sha256 "46c1ae5d50ece5d8b22960e7e6d698246b71ca2750538315db05c0fcb6a842ae"
+      url "https://github.com/remcostoeten/kuizer/releases/download/v0.3.2/kuizer-x86_64-unknown-linux-gnu.tar.xz"
+      sha256 "9279f04f0055d19e8ce81f57028d5ca11b38e1a56a9cc0960324c03278dcfa0a"
     end
   end
 
