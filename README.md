@@ -154,7 +154,7 @@ Install the prebuilt CLI, terminal UI and desktop app from the AUR:
 yay -S kuizer-bin
 ```
 
-Run `kuizer` in a terminal or open kuizer from the application menu. With paru, use `paru -S kuizer-bin`. The separate `kuizer` AUR package builds from source.
+Run `kuizer` in a terminal or open kuizer from the application menu. With paru, use `paru -S kuizer-bin`. Nothing is compiled: the package unpacks the release binaries.
 
 ### Debian, Ubuntu, Fedora and openSUSE
 

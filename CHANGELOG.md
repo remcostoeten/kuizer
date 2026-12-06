@@ -6,6 +6,10 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+### Removed
+
+- The `kuizer` AUR package, which compiled kuizer from source and took minutes. Releases publish only `kuizer-bin`, which installs the prebuilt binaries and provides `kuizer`.
+
 ## [0.3.6] - 2026-12-06
 
 ### Added

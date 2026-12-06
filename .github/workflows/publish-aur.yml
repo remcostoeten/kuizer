@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to point packaging/aur PKGBUILDs at, such as v0.3.0
+        description: Release tag to point the kuizer-bin PKGBUILD at, such as v0.3.0
         required: true
         type: string
 
@@ -33,7 +33,7 @@ jobs:
         run: |
           if [ -z "$TAG" ]; then
             if [ "$(jq --raw-output '.announcement_is_prerelease' <<<"$PLAN")" = true ]; then
-              echo "Prerelease: AUR PKGBUILDs stay on the last stable release"
+              echo "Prerelease: the AUR PKGBUILD stays on the last stable release"
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -44,10 +44,6 @@ jobs:
           checksums="$RUNNER_TEMP/checksums"
           mkdir -p "$checksums"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$checksums" --pattern '*.tar.xz.sha256'
-          curl --proto '=https' --tlsv1.2 -fsSL \
-            "https://github.com/$GITHUB_REPOSITORY/archive/$TAG.tar.gz" \
-            -o "$RUNNER_TEMP/source-archive.tar.gz"
-          sha256sum "$RUNNER_TEMP/source-archive.tar.gz" > "$checksums/source-archive.sha256"
 
           bash packaging/aur/render.sh "$version" "$checksums" .
 
@@ -59,12 +55,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add packaging/aur/kuizer/PKGBUILD packaging/aur/kuizer-bin/PKGBUILD
+          git add packaging/aur/kuizer-bin/PKGBUILD
           if git diff --cached --quiet; then
-            echo "AUR PKGBUILDs already point at $VERSION"
+            echo "The AUR PKGBUILD already points at $VERSION"
             exit 0
           fi
-          git commit --message "Point the AUR PKGBUILDs at $VERSION [skip ci]"
+          git commit --message "Point the AUR PKGBUILD at $VERSION [skip ci]"
           for attempt in 1 2 3; do
             if git push origin "HEAD:$BRANCH"; then
               exit 0
@@ -83,7 +79,7 @@ jobs:
         run: |
           if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
             echo "AUR_SSH_PRIVATE_KEY secret is not configured; skipping direct push to aur.archlinux.org."
-            echo "Add AUR_SSH_PRIVATE_KEY to repository secrets to push kuizer and kuizer-bin automatically."
+            echo "Add AUR_SSH_PRIVATE_KEY to repository secrets to push kuizer-bin automatically."
             exit 0
           fi
 
@@ -96,13 +92,12 @@ jobs:
 
           work="$RUNNER_TEMP/aur-work"
           mkdir -p "$work"
-          cp packaging/aur/kuizer/PKGBUILD "$work/kuizer.PKGBUILD"
           cp packaging/aur/kuizer-bin/PKGBUILD "$work/kuizer-bin.PKGBUILD"
 
           # Generate .SRCINFO using official makepkg in archlinux:base-devel
           docker run --rm -v "$work:/work" archlinux:base-devel bash -euo pipefail -c '
             useradd -m builder
-            for pkg in kuizer kuizer-bin; do
+            for pkg in kuizer-bin; do
               mkdir -p "/tmp/$pkg"
               cp "/work/$pkg.PKGBUILD" "/tmp/$pkg/PKGBUILD"
               chown -R builder:builder "/tmp/$pkg"
@@ -111,7 +106,7 @@ jobs:
           '
 
           export GIT_SSH_COMMAND="ssh -i $ssh_dir/id_ed25519 -o UserKnownHostsFile=$ssh_dir/known_hosts -o IdentitiesOnly=yes"
-          for pkg in kuizer kuizer-bin; do
+          for pkg in kuizer-bin; do
             repo="$RUNNER_TEMP/aur-$pkg"
             git clone "ssh://aur@aur.archlinux.org/$pkg.git" "$repo"
             cp "$work/$pkg.PKGBUILD" "$repo/PKGBUILD"

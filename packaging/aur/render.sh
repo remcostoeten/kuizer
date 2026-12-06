@@ -74,5 +74,4 @@ render() {
   printf '%s\n' "$text" > "$output"
 }
 
-render "$templates/kuizer/PKGBUILD.in" "$root/packaging/aur/kuizer/PKGBUILD"
 render "$templates/kuizer-bin/PKGBUILD.in" "$root/packaging/aur/kuizer-bin/PKGBUILD"
