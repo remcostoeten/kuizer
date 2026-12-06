@@ -107,6 +107,7 @@ fn main() -> ExitCode {
         kuizer::config::default_path().as_deref(),
         zoom::legacy_file().as_deref(),
     );
+    kuizer::platform::limit_cache(config.scan.cache_limit.0);
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let roots = kuizer::scan::normalize_roots(&paths);
 

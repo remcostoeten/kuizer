@@ -215,6 +215,7 @@ pub fn run(cli: Cli) -> Result<(), AppError> {
             action: Some(ConfigAction::Check { fix: true })
         })
     );
+    crate::platform::limit_cache(loaded.config.scan.cache_limit.0);
     if !fixing {
         for warning in &loaded.warnings {
             eprintln!("kuizer: config: {warning}");

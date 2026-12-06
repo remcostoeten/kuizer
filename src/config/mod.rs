@@ -121,6 +121,7 @@ pub struct ScanConfig {
     pub excluded_fs_types: Vec<String>,
     pub excluded_mounts: Vec<PathBuf>,
     pub size_threads: usize,
+    pub cache_limit: ByteSize,
 }
 
 impl ScanConfig {
@@ -180,6 +181,7 @@ impl Default for ScanConfig {
                 .map(PathBuf::from)
                 .to_vec(),
             size_threads: 0,
+            cache_limit: ByteSize(512_000_000),
         }
     }
 }

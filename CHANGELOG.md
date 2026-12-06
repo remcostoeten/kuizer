@@ -6,6 +6,12 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-06
+
+### Changed
+
+- Scans no longer push the rest of the system out of memory on Linux. kuizer keeps the kernel cache a scan builds up (file names, inodes, file data) within `scan.cache_limit`, 512 MB by default, on top of its own memory, through its own systemd scope. A home scan that left 2 GB of cache and stalled other apps now leaves about 300 MB and finished in 3.2 s instead of 8.6 s. `0` turns it off.
+
 ## [0.3.2] - 2026-12-04
 
 ### Added

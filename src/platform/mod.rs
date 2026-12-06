@@ -1,8 +1,10 @@
 pub mod dir;
 #[cfg(target_os = "linux")]
 mod linux;
+mod memory;
 mod process;
 
+pub use memory::limit_cache;
 pub use process::{is_running, running_programs};
 
 use std::collections::HashSet;

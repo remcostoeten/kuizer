@@ -171,6 +171,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `scan.excluded_fs_types` | proc, sysfs, devtmpfs, cgroup, nfs, cifs, fuse.sshfs and others | Mounts of these types are never entered |
 | `scan.excluded_mounts` | `/proc /sys /dev /run` | Paths never entered |
 | `scan.size_threads` | `0` (twice the cores, max 16; 2 on a spinning disk) | Threads that walk and size a scan (explicit values capped at 64); idle-activity checks use cores, max 8 |
+| `scan.cache_limit` | `"512MB"` | Kernel cache (dentries, inodes, page cache) a scan may hold on top of kuizer's own memory, enforced through `memory.high` of its own systemd scope on Linux; `0` turns it off |
 | `detect.categories` | all | `dependencies`, `build`, `cache`, `temp` |
 | `detect.builtin_rules` | `true` | Turn off to use only custom rules |
 | `detect.disabled_rules` | `[]` | Built-in or custom rule names to skip; unknown names warn and are ignored on load, rejected by `config check` |
