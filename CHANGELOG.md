@@ -6,6 +6,14 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-06
+
+### Fixed
+
+- Emptying the trash also clears `Trash/expunged`, where KDE leaves items it could not delete. On the machine this was found on, 1.7 GB had piled up there.
+- `delete.elevate` now also covers the trash, so root-owned items in it are removed as administrator.
+- A removal that fails for lack of rights says how to allow administrator rights when they are off.
+
 ## [0.3.3] - 2026-12-06
 
 ### Changed

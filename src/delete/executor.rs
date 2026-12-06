@@ -230,9 +230,11 @@ impl Executor {
         if self.stopped() {
             return Err(Box::new(candidate));
         }
-        let elevatable = self.elevate
-            && mode != Mode::DryRun
-            && matches!(source, Source::Artifact | Source::Cache | Source::Big);
+        let elevatable = mode != Mode::DryRun
+            && matches!(
+                source,
+                Source::Artifact | Source::Cache | Source::Big | Source::Trash
+            );
         let mode = source.mode(mode);
         let result = {
             let _lane = self.lanes.claim(&candidate.path);
@@ -241,7 +243,8 @@ impl Executor {
                 .then(|| self.tools.lock().unwrap_or_else(PoisonError::into_inner));
             self.execute(guard, source, &candidate, mode)
         };
-        let retry = elevatable && result.as_ref().is_err_and(elevated::needs_root);
+        let needs_root = elevatable && result.as_ref().is_err_and(elevated::needs_root);
+        let retry = needs_root && self.elevate;
         let removal = match result {
             Ok(()) if mode == Mode::DryRun => Removal {
                 candidate,
@@ -259,28 +262,52 @@ impl Executor {
             Err(error) => Removal {
                 candidate,
                 status: Status::Failed,
-                error: Some(error.to_string()),
+                error: Some(if needs_root && !self.elevate {
+                    format!(
+                        "{error} (allow administrator rights in Settings or with delete.elevate to remove it)"
+                    )
+                } else {
+                    error.to_string()
+                }),
             },
         };
         Ok(Attempt { removal, retry })
     }
 
-    fn elevate(&self, waiting: Vec<(Vec<PathBuf>, Removal)>) -> Vec<Removal> {
+    fn elevate(&self, waiting: Vec<(Vec<PathBuf>, Source, Removal)>) -> Vec<Removal> {
         let mut request = Request::for_user(&self.protected, self.cross_device);
-        for (roots, removal) in &waiting {
-            request.push(roots, &Target::from(&removal.candidate));
+        let mut spans = Vec::with_capacity(waiting.len());
+        for (roots, source, removal) in &waiting {
+            let start = request.items.len();
+            if *source == Source::Trash {
+                for (root, target) in crate::trashcan::leftovers(&removal.candidate) {
+                    request.push(&[root], &target);
+                }
+            } else {
+                request.push(roots, &Target::from(&removal.candidate));
+            }
+            spans.push(start..request.items.len());
         }
         let session = self.session.clone().unwrap_or_else(Session::current);
         let results = elevated::run(&request, &session);
         waiting
             .into_iter()
-            .enumerate()
-            .map(|(index, (_, removal))| {
+            .zip(spans)
+            .map(|((_, _, removal), span)| {
                 let result = match &results {
-                    Ok(results) => results
-                        .get(index)
-                        .cloned()
-                        .unwrap_or_else(|| Err("no result".to_owned())),
+                    Ok(_) if span.is_empty() => {
+                        Err("nothing left that could be reached".to_owned())
+                    }
+                    Ok(results) => results.get(span).map_or_else(
+                        || Err("no result".to_owned()),
+                        |results| {
+                            results
+                                .iter()
+                                .find(|result| result.is_err())
+                                .cloned()
+                                .unwrap_or(Ok(()))
+                        },
+                    ),
                     Err(reason) => Err(reason.clone()),
                 };
                 match result {
@@ -470,7 +497,7 @@ impl Executor {
             let removals = self.elevate(
                 waiting
                     .into_iter()
-                    .map(|(_, batch, _, removal)| (roots[batch].clone(), removal))
+                    .map(|(_, batch, source, removal)| (roots[batch].clone(), source, removal))
                     .collect(),
             );
             let mut slots = slots.lock().unwrap_or_else(PoisonError::into_inner);
@@ -516,7 +543,7 @@ impl Executor {
                         retry: true,
                     }) => {
                         let roots = guard.roots().to_vec();
-                        let removal = self.elevate(vec![(roots, removal)]).remove(0);
+                        let removal = self.elevate(vec![(roots, job.source, removal)]).remove(0);
                         if removal.status == Status::Removed {
                             self.flush();
                             if !on_done(Mode::Permanent, removal) {

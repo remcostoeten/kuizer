@@ -139,9 +139,18 @@ pub fn entries(folders: Vec<Folder>, cancel: &Cancel) -> Vec<(Folder, Candidate)
 /// let guard = Guard::new(&trashcan::roots(&folder));
 pub fn roots(folder: &Folder) -> Vec<PathBuf> {
     match folder.layout {
-        Layout::Freedesktop => vec![folder.path.join("files"), folder.path.join("info")],
+        Layout::Freedesktop => freedesktop_roots(&folder.path, |path| path.is_dir()),
         Layout::Finder => vec![folder.path.clone()],
     }
+}
+
+fn freedesktop_roots(trash: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut roots = vec![trash.join("files"), trash.join("info")];
+    let expunged = trash.join("expunged");
+    if keep(&expunged) {
+        roots.push(expunged);
+    }
+    roots
 }
 
 fn describes_kept_item(trash: &Path, child: &Path) -> bool {
@@ -171,69 +180,35 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
             "the trash folder changed since it was listed".to_owned(),
         ));
     }
-    let layout = if candidate.path.join("files").is_dir() {
-        Layout::Freedesktop
-    } else {
-        Layout::Finder
-    };
-    let target_roots = match layout {
-        Layout::Freedesktop => vec![candidate.path.join("files"), candidate.path.join("info")],
-        Layout::Finder => vec![candidate.path.clone()],
-    };
     let mut failed = 0usize;
     let mut skipped = 0usize;
     let mut first: Option<String> = None;
+    let mut needs_root = true;
 
-    for root in target_roots {
-        let entries = match fs::read_dir(&root) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                failed += 1;
-                if first.is_none() {
-                    first = Some(error.to_string());
-                }
+    for child in children(&candidate.path) {
+        let error = match child {
+            Child::Remove(_, path, _) if describes_kept_item(&candidate.path, &path) => {
                 continue;
+            }
+            Child::Remove(_, _, target) => match delete::delete(guard, &target, Mode::Permanent) {
+                Ok(()) => continue,
+                Err(error) => {
+                    needs_root &= delete::elevated::needs_root(&error);
+                    error.to_string()
+                }
+            },
+            Child::Link => {
+                skipped += 1;
+                continue;
+            }
+            Child::Unreadable(error) => {
+                needs_root &= error.kind() == io::ErrorKind::PermissionDenied;
+                error.to_string()
             }
         };
-        let mut children: Vec<PathBuf> = Vec::new();
-        for entry in entries {
-            let Ok(entry) = entry else {
-                continue;
-            };
-            if layout == Layout::Finder && entry.file_name() == ".DS_Store" {
-                continue;
-            }
-            children.push(entry.path());
-        }
-        children.sort();
-        for child in children {
-            if layout == Layout::Freedesktop && describes_kept_item(&candidate.path, &child) {
-                continue;
-            }
-            let identity = match fs::symlink_metadata(&child) {
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    skipped += 1;
-                    continue;
-                }
-                Ok(meta) => platform::identity(&meta),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => {
-                    failed += 1;
-                    if first.is_none() {
-                        first = Some(error.to_string());
-                    }
-                    continue;
-                }
-            };
-            if let Err(error) =
-                delete::delete(guard, &Target::new(child, identity), Mode::Permanent)
-            {
-                failed += 1;
-                if first.is_none() {
-                    first = Some(error.to_string());
-                }
-            }
+        failed += 1;
+        if first.is_none() {
+            first = Some(error);
         }
     }
 
@@ -256,10 +231,81 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
             message.push_str(": ");
             message.push_str(&reason);
         }
-        return Err(DeleteError::Tool(message));
+        return Err(if failed > 0 && needs_root {
+            DeleteError::Permission(message)
+        } else {
+            DeleteError::Tool(message)
+        });
     }
 
     Ok(())
+}
+
+enum Child {
+    Remove(PathBuf, PathBuf, Target),
+    Link,
+    Unreadable(io::Error),
+}
+
+/// @name leftovers
+/// @description Lists what emptying the trash folder `candidate` would still remove, each with
+/// the guard root it sits in, so the items a first attempt could not remove can be handed on.
+///
+/// @example
+/// for (root, target) in trashcan::leftovers(&candidate) { request.push(&[root], &target); }
+pub fn leftovers(candidate: &Candidate) -> Vec<(PathBuf, Target)> {
+    children(&candidate.path)
+        .into_iter()
+        .filter_map(|child| match child {
+            Child::Remove(root, _, target) => Some((root, target)),
+            Child::Link | Child::Unreadable(_) => None,
+        })
+        .collect()
+}
+
+fn children(trash: &Path) -> Vec<Child> {
+    let layout = if trash.join("files").is_dir() {
+        Layout::Freedesktop
+    } else {
+        Layout::Finder
+    };
+    let target_roots = match layout {
+        Layout::Freedesktop => freedesktop_roots(trash, |_| true),
+        Layout::Finder => vec![trash.to_path_buf()],
+    };
+    let mut found = Vec::new();
+    for root in target_roots {
+        let entries = match fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                found.push(Child::Unreadable(error));
+                continue;
+            }
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| !(layout == Layout::Finder && entry.file_name() == ".DS_Store"))
+            .map(|entry| entry.path())
+            .collect();
+        paths.sort();
+        for child in paths {
+            match fs::symlink_metadata(&child) {
+                Ok(meta) if meta.file_type().is_symlink() => found.push(Child::Link),
+                Ok(meta) => {
+                    let identity = platform::identity(&meta);
+                    found.push(Child::Remove(
+                        root.clone(),
+                        child.clone(),
+                        Target::new(child, identity),
+                    ));
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => found.push(Child::Unreadable(error)),
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -306,7 +352,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn remove_empties_files_and_info_and_keeps_links() {
+    fn remove_empties_files_info_and_expunged_and_keeps_links() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let base = fs::canonicalize(tmp.path()).expect("canonicalize");
         let outside = base.join("outside.txt");
@@ -317,6 +363,8 @@ mod tests {
         std::os::unix::fs::symlink(&outside, &link).expect("symlink");
         let record = trash.join("info/outside-link.trashinfo");
         fs::write(&record, b"[Trash Info]\n").expect("outside-link.trashinfo");
+        fs::create_dir_all(trash.join("expunged/95674160/pkg")).expect("expunged");
+        fs::write(trash.join("expunged/95674160/pkg/index.js"), b"stuck").expect("stuck");
 
         let folder = inspect(&trash, Layout::Freedesktop)
             .expect("inspect")
@@ -346,6 +394,12 @@ mod tests {
         assert_eq!(remaining_info, vec![record]);
         assert!(outside.exists());
         assert!(trash.join("directorysizes").exists());
+        assert_eq!(
+            fs::read_dir(trash.join("expunged"))
+                .expect("expunged")
+                .count(),
+            0
+        );
     }
 
     #[test]
