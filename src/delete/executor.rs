@@ -8,7 +8,7 @@ use crossbeam_channel::Receiver;
 use super::elevated::{self, Request};
 use super::{DeleteError, Guard, Lanes, Mode, Removal, Status, Target};
 use crate::config::DeleteConfig;
-use crate::history::{self, Entry, HistoryError, Recorder, Run};
+use crate::history::{self, Entry, Failure, HistoryError, Recorder, Run};
 use crate::scan::Candidate;
 use crate::source::Source;
 use crate::system::Session;
@@ -259,17 +259,23 @@ impl Executor {
                     error: None,
                 }
             }
-            Err(error) => Removal {
-                candidate,
-                status: Status::Failed,
-                error: Some(if needs_root && !self.elevate {
+            Err(error) => {
+                let reason = if needs_root && !self.elevate {
                     format!(
                         "{error} (allow administrator rights in Settings or with delete.elevate to remove it)"
                     )
                 } else {
                     error.to_string()
-                }),
-            },
+                };
+                if !retry {
+                    self.record_failure(&candidate, mode, &reason);
+                }
+                Removal {
+                    candidate,
+                    status: Status::Failed,
+                    error: Some(reason),
+                }
+            }
         };
         Ok(Attempt { removal, retry })
     }
@@ -322,13 +328,21 @@ impl Executor {
                             ..removal
                         }
                     }
-                    Err(reason) => Removal {
-                        error: Some(format!(
+                    Err(reason) => {
+                        let reason = format!(
                             "{}; as administrator: {reason}",
-                            removal.error.as_deref().unwrap_or("permission denied")
-                        )),
-                        ..removal
-                    },
+                            removal
+                                .error
+                                .as_deref()
+                                .unwrap_or("permission denied")
+                                .trim_end_matches('.')
+                        );
+                        self.record_failure(&removal.candidate, Mode::Permanent, &reason);
+                        Removal {
+                            error: Some(reason),
+                            ..removal
+                        }
+                    }
                 }
             })
             .collect()
@@ -362,6 +376,18 @@ impl Executor {
     }
 
     fn record(&self, entry: Entry, mode: Mode) {
+        self.with_recorder(mode, |recorder| recorder.add(entry));
+    }
+
+    fn record_failure(&self, candidate: &Candidate, mode: Mode, reason: &str) {
+        if mode == Mode::DryRun {
+            return;
+        }
+        let failure = Failure::new(candidate, mode, reason.to_owned());
+        self.with_recorder(mode, |recorder| recorder.fail(failure));
+    }
+
+    fn with_recorder(&self, mode: Mode, use_it: impl FnOnce(&mut Recorder)) {
         let mut recorders = self
             .recorders
             .lock()
@@ -373,7 +399,7 @@ impl Executor {
                 recorders.len() - 1
             }
         };
-        recorders[index].1.add(entry);
+        use_it(&mut recorders[index].1);
     }
 
     fn recorder(&self) -> Recorder {
@@ -645,7 +671,7 @@ mod tests {
     }
 
     #[test]
-    fn run_reports_each_item_in_order_and_records_only_what_it_removed() {
+    fn run_reports_each_item_in_order_and_records_failures_apart_with_their_reason() {
         let (tmp, root, candidates) = setup();
         let history = tmp.path().join("history.json");
         let executor = Executor::new(std::slice::from_ref(&root), &DeleteConfig::default())
@@ -672,6 +698,13 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].deleted.len(), 1);
         assert_eq!(runs[0].deleted[0].path, candidates[0].path);
+        assert_eq!(runs[0].total.items, 1);
+        assert_eq!(runs[0].failed.len(), 1);
+        assert_eq!(runs[0].failed[0].path, candidates[1].path);
+        assert_eq!(
+            Some(runs[0].failed[0].reason.as_str()),
+            report.removals[1].1.error.as_deref()
+        );
     }
 
     #[test]

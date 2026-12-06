@@ -538,8 +538,13 @@ fn history_table(frame: &mut Frame, app: &App, area: Rect) {
                 };
                 let (state_text, state_color) =
                     history_run_state(&list.history, &list.trash, run_index);
+                let failed = if run.failed.is_empty() {
+                    String::new()
+                } else {
+                    format!("  · {} failed", run.failed.len())
+                };
                 let detail = format!(
-                    "{}  · {}  · {}",
+                    "{}  · {}{failed}  · {}",
                     short_timestamp(&run.started_at),
                     counted(run.total.items, "item", "items"),
                     run.command
@@ -818,7 +823,18 @@ fn history_detail(app: &App) -> Option<Vec<Line<'static>>> {
                 )),
                 Span::styled(format!("  {state_text}"), Style::new().fg(state_color)),
             ]);
-            let second = muted(run.command.clone());
+            let second = match run.failed.first() {
+                Some(failure) => Line::styled(
+                    format!(
+                        " {} could not be removed, first {}: {}",
+                        counted(run.failed.len(), "item", "items"),
+                        display_path(&failure.path),
+                        failure.reason
+                    ),
+                    Style::new().fg(DANGER),
+                ),
+                None => muted(run.command.clone()),
+            };
             let toggle = bound_key(app, Scope::TuiHistory, Action::HistoryToggle, "enter");
             let restore = bound_key(app, Scope::TuiHistory, Action::Restore, "r");
             let third = if run.action == HistoryAction::Restore {
@@ -2024,6 +2040,7 @@ mod tests {
                     size: "4.0 KB".to_owned(),
                     restores: None,
                 }],
+                failed: Vec::new(),
             }],
             ..History::default()
         };

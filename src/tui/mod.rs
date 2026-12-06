@@ -1395,6 +1395,7 @@ mod tests {
                 size: "6.0 KB".to_owned(),
             },
             deleted: vec![entry_a, entry_b],
+            failed: Vec::new(),
         };
         let history = History {
             next_session: 2,

@@ -57,7 +57,7 @@ pub fn run(loaded: &Loaded, args: DoctorArgs, json: bool, quiet: bool) -> Result
         (None, IssueBreakdown::default(), Vec::new())
     };
 
-    let report = diagnostics::collect(
+    let mut report = diagnostics::collect(
         config,
         loaded.source.as_deref(),
         &loaded.warnings,
@@ -65,6 +65,9 @@ pub fn run(loaded: &Loaded, args: DoctorArgs, json: bool, quiet: bool) -> Result
         walk,
         issues,
     );
+    report
+        .checks
+        .extend(diagnostics::root_owned_check(config.delete.elevate));
 
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);

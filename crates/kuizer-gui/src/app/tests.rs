@@ -1007,7 +1007,7 @@ fn isolated_deletion_cases() {
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let expected = if cfg!(unix) { 11 } else { 10 };
+    let expected = if cfg!(unix) { 12 } else { 11 };
     assert!(
         output.status.success() && stdout.contains(&format!("{expected} passed")),
         "{stdout}\n{}",
@@ -2492,9 +2492,12 @@ fn rescanning_saved_folder_from_start_shows_project_growth(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn project_view_cleans_only_safe_items_of_that_project(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("workspace");
+#[ignore = "runs inside isolated_deletion_cases"]
+fn project_view_cleans_only_safe_items_of_that_project_inside(cx: &mut TestAppContext) {
+    let Some(base) = isolated_base() else {
+        return;
+    };
+    let root = base.join("work");
 
     // Project alpha has one Safe artifact (node_modules) and one Review artifact (.venv).
     let alpha = root.join("alpha");
@@ -2514,7 +2517,7 @@ fn project_view_cleans_only_safe_items_of_that_project(cx: &mut TestAppContext) 
     std::fs::write(beta.join("package.json"), "{}").unwrap();
     std::fs::write(beta_modules.join("index.js"), vec![b'b'; 64 * 1024]).unwrap();
 
-    let (view, cx) = open(cx, dir.path().join("recent"));
+    let (view, cx) = open(cx, base.join("recent"));
     type_text(cx, &root.display().to_string());
     cx.simulate_keystrokes("enter");
     wait_for_scan(&view, cx);

@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Action, Entry, History, HistoryError, Run, Total, now, stored_path};
+use super::{Action, Entry, Failure, History, HistoryError, Run, Total, now, stored_path};
 
 pub(super) const STATE_FILE_NAME: &str = "history.jsonl";
 pub(super) const LEGACY_KUIZER_FILE: &str = ".kuizer-history.json";
@@ -33,12 +33,16 @@ enum LogRecord {
         #[serde(with = "stored_path::many")]
         roots: Vec<PathBuf>,
         entries: Vec<Entry>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        failed: Vec<Failure>,
     },
     /// Appends additional entries to an already-open session without rewriting the file.
     Entries {
         id: u64,
         finished_at: String,
         entries: Vec<Entry>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        failed: Vec<Failure>,
     },
 }
 
@@ -53,6 +57,7 @@ impl LogRecord {
             policy: run.policy.clone(),
             roots: run.roots.clone(),
             entries: run.deleted.clone(),
+            failed: run.failed.clone(),
         }
     }
 }
@@ -182,6 +187,7 @@ pub(super) fn parse_history(path: &Path, text: &str) -> Result<(History, Format)
                     policy,
                     roots,
                     entries,
+                    failed,
                 } => {
                     let total = Total::of(&entries);
                     let run = Run {
@@ -193,6 +199,7 @@ pub(super) fn parse_history(path: &Path, text: &str) -> Result<(History, Format)
                         policy,
                         roots,
                         deleted: entries,
+                        failed,
                         total,
                     };
                     let idx = history.runs.len();
@@ -206,11 +213,13 @@ pub(super) fn parse_history(path: &Path, text: &str) -> Result<(History, Format)
                     id,
                     finished_at,
                     entries,
+                    failed,
                 } => {
                     next_session = next_session.max(id + 1);
                     if let Some(&idx) = by_id.get(&id) {
                         let run = &mut history.runs[idx];
                         run.deleted.extend(entries);
+                        run.failed.extend(failed);
                         run.total = Total::of(&run.deleted);
                         run.finished_at = finished_at;
                     }
@@ -452,6 +461,7 @@ impl Store {
     pub(super) fn write(
         &mut self,
         entries: &[Entry],
+        failed: &[Failure],
         session: Option<u64>,
     ) -> Result<u64, HistoryError> {
         let write_error = |source| HistoryError::Write {
@@ -463,60 +473,52 @@ impl Store {
 
         // Fast path: append entries to an already-open session in the same JSONL file without
         // re-reading or rewriting existing history.
-        if let (Some(id), Some(prev), Some(curr)) = (session, self.written_stamp, current_stamp)
-            && prev.same_file(curr)
-        {
-            let finished_at = now();
-            let record = LogRecord::Entries {
-                id,
-                finished_at: finished_at.clone(),
-                entries: entries.to_vec(),
-            };
-            append_record(&self.target, &record).map_err(write_error)?;
-            if let Some(run) = &mut self.active_run {
-                run.deleted.extend_from_slice(entries);
-                run.total = Total::of(&run.deleted);
-                run.finished_at = finished_at;
-            }
-            maybe_compact(&self.target, self.max_bytes)?;
-            self.written_stamp = Stamp::of(&self.target);
-            return Ok(id);
-        }
-
-        let read_source = if session.is_some() {
-            &self.target
-        } else {
-            &self.source
-        };
-        let (history, _) = prepare_target(read_source, &self.target)?;
-        let existing = session.filter(|id| history.runs.iter().any(|run| run.id == *id));
-        let id = match existing {
-            Some(id) => {
-                let finished_at = now();
-                let record = LogRecord::Entries {
-                    id,
-                    finished_at: finished_at.clone(),
-                    entries: entries.to_vec(),
+        let fast = self
+            .written_stamp
+            .zip(current_stamp)
+            .is_some_and(|(prev, curr)| prev.same_file(curr));
+        let id = match session {
+            Some(id) if fast => id,
+            _ => {
+                let read_source = if session.is_some() {
+                    &self.target
+                } else {
+                    &self.source
                 };
-                append_record(&self.target, &record).map_err(write_error)?;
-                if let Some(run) = &mut self.active_run {
-                    run.deleted.extend_from_slice(entries);
-                    run.total = Total::of(&run.deleted);
-                    run.finished_at = finished_at;
+                let (history, _) = prepare_target(read_source, &self.target)?;
+                match session.filter(|id| history.runs.iter().any(|run| run.id == *id)) {
+                    Some(id) => id,
+                    None => {
+                        let mut run =
+                            Run::new(self.started_at.clone(), &self.roots, entries.to_vec())
+                                .with_policy(self.policy.clone());
+                        run.failed = failed.to_vec();
+                        run.id = history.next_session;
+                        let id = run.id;
+                        append_record(&self.target, &LogRecord::from_run(&run))
+                            .map_err(write_error)?;
+                        self.active_run = Some(run);
+                        maybe_compact(&self.target, self.max_bytes)?;
+                        self.written_stamp = Stamp::of(&self.target);
+                        return Ok(id);
+                    }
                 }
-                id
-            }
-            None => {
-                let mut run = Run::new(self.started_at.clone(), &self.roots, entries.to_vec())
-                    .with_policy(self.policy.clone());
-                run.id = history.next_session;
-                let id = run.id;
-                let record = LogRecord::from_run(&run);
-                append_record(&self.target, &record).map_err(write_error)?;
-                self.active_run = Some(run);
-                id
             }
         };
+        let finished_at = now();
+        let record = LogRecord::Entries {
+            id,
+            finished_at: finished_at.clone(),
+            entries: entries.to_vec(),
+            failed: failed.to_vec(),
+        };
+        append_record(&self.target, &record).map_err(write_error)?;
+        if let Some(run) = &mut self.active_run {
+            run.deleted.extend_from_slice(entries);
+            run.failed.extend_from_slice(failed);
+            run.total = Total::of(&run.deleted);
+            run.finished_at = finished_at;
+        }
         maybe_compact(&self.target, self.max_bytes)?;
         self.written_stamp = Stamp::of(&self.target);
         Ok(id)

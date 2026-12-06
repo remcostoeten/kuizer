@@ -3,7 +3,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{DEFAULT_MAX_BYTES, Entry, HistoryError, Run, load, store};
+use super::{DEFAULT_MAX_BYTES, Entry, Failure, HistoryError, Run, load, store};
 
 /// @name append
 /// @description Reads the history at `source` if migrating, allocates the next session id, and
@@ -22,6 +22,7 @@ const WRITE_SHARE: u32 = 20;
 
 struct Queue {
     pending: Vec<Entry>,
+    failed: Vec<Failure>,
     oldest: Option<Instant>,
     session: Option<u64>,
     error: Option<HistoryError>,
@@ -50,16 +51,20 @@ impl Shared {
 
     fn flush(&self) {
         let mut store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        let (mut entries, session) = {
+        let (mut entries, mut failed, session) = {
             let mut queue = self.queue();
-            if queue.pending.is_empty() {
+            if queue.pending.is_empty() && queue.failed.is_empty() {
                 return;
             }
             queue.oldest = None;
-            (std::mem::take(&mut queue.pending), queue.session)
+            (
+                std::mem::take(&mut queue.pending),
+                std::mem::take(&mut queue.failed),
+                queue.session,
+            )
         };
         let started = Instant::now();
-        let result = store.write(&entries, session);
+        let result = store.write(&entries, &failed, session);
         let mut queue = self.queue();
         match result {
             Ok(session) => {
@@ -70,6 +75,8 @@ impl Shared {
             Err(error) => {
                 entries.append(&mut queue.pending);
                 queue.pending = entries;
+                failed.append(&mut queue.failed);
+                queue.failed = failed;
                 queue.oldest = Some(Instant::now());
                 queue.error.get_or_insert(error);
             }
@@ -165,6 +172,7 @@ impl Recorder {
             shared: Arc::new(Shared {
                 queue: Mutex::new(Queue {
                     pending: Vec::new(),
+                    failed: Vec::new(),
                     oldest: None,
                     session: None,
                     error: None,
@@ -199,11 +207,26 @@ impl Recorder {
     /// @example
     /// recorder.add(Entry::new(&candidate, mode));
     pub fn add(&mut self, entry: Entry) {
+        self.enqueue(|queue| queue.pending.push(entry));
+    }
+
+    /// @name fail
+    /// @description Queues one item that could not be removed, with the reason, so the history
+    /// shows why it is still there. It is written like an entry from `add`, and a run where
+    /// every removal failed is recorded too.
+    ///
+    /// @example
+    /// recorder.fail(Failure::new(&candidate, mode, error.to_string()));
+    pub fn fail(&mut self, failure: Failure) {
+        self.enqueue(|queue| queue.failed.push(failure));
+    }
+
+    fn enqueue(&mut self, push: impl FnOnce(&mut Queue)) {
         let mut queue = self.shared.queue();
         if matches!(queue.error, Some(HistoryError::NoHome)) {
             return;
         }
-        queue.pending.push(entry);
+        push(&mut queue);
         queue.oldest.get_or_insert_with(Instant::now);
         let first = queue.session.is_none();
         drop(queue);

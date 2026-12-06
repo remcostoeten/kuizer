@@ -1,5 +1,7 @@
 use super::*;
 
+const FAILURES_SHOWN: usize = 5;
+
 impl Kuizer {
     pub(super) fn render_history(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(report) = self.report() else {
@@ -234,6 +236,21 @@ impl Kuizer {
                             refreshing,
                             cx,
                         )))
+                        .children((!run.failed.is_empty()).then(|| {
+                            let tip = run.failed.iter().take(FAILURES_SHOWN).fold(
+                                Tooltip::details(format!("{} not removed", run.failed.len())),
+                                |tip, failure| {
+                                    tip.row(display_path(&failure.path), failure.reason.clone())
+                                },
+                            );
+                            ui::tag(
+                                ("failed", session),
+                                format!("{} failed", run.failed.len()),
+                                ui::Tone::Danger,
+                            )
+                            .flex_none()
+                            .tip(tip.build())
+                        }))
                         .child(
                             div()
                                 .id(("command", index))

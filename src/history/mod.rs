@@ -60,6 +60,8 @@ pub struct Run {
     #[serde(with = "stored_path::many")]
     pub roots: Vec<PathBuf>,
     pub deleted: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<Failure>,
     pub total: Total,
 }
 
@@ -75,6 +77,17 @@ pub struct Entry {
     pub size: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restores: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Failure {
+    pub failed_at: String,
+    #[serde(with = "stored_path")]
+    pub path: PathBuf,
+    pub rule: String,
+    pub mode: Mode,
+    pub bytes: u64,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -153,6 +166,19 @@ impl Entry {
     }
 }
 
+impl Failure {
+    pub fn new(candidate: &Candidate, mode: Mode, reason: String) -> Self {
+        Self {
+            failed_at: now(),
+            path: candidate.path.clone(),
+            rule: candidate.rule.name.clone(),
+            mode,
+            bytes: candidate.usage.allocated,
+            reason,
+        }
+    }
+}
+
 impl Total {
     fn of(entries: &[Entry]) -> Self {
         Self::sum(entries.iter())
@@ -185,6 +211,7 @@ impl Run {
             roots: roots.to_vec(),
             total: Total::of(&deleted),
             deleted,
+            failed: Vec::new(),
         }
     }
 

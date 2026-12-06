@@ -117,15 +117,16 @@ fn command_column(run: &Run) -> String {
 
 fn print_runs(history: &History, trash: &TrashSnapshot) {
     println!(
-        "{:<6}  {:<25}  {:>5}  {:>10}  {:<9}  COMMAND",
-        "ID", "STARTED", "ITEMS", "SIZE", "TRASH"
+        "{:<6}  {:<25}  {:>5}  {:>6}  {:>10}  {:<9}  COMMAND",
+        "ID", "STARTED", "ITEMS", "FAILED", "SIZE", "TRASH"
     );
     for (index, run) in history.runs.iter().enumerate().rev() {
         println!(
-            "{:<6}  {:<25}  {:>5}  {:>10}  {:<9}  {}",
+            "{:<6}  {:<25}  {:>5}  {:>6}  {:>10}  {:<9}  {}",
             run.session(),
             run.started_at,
             run.total.items,
+            run.failed.len(),
             run.total.size,
             trash_column(history, trash, index),
             command_column(run)
@@ -186,6 +187,19 @@ fn show(history: &History, trash: &TrashSnapshot, id: &str, json: bool) -> Resul
             item.entry.rule,
             output::display_path(&item.entry.path)
         );
+    }
+    if !run.failed.is_empty() {
+        println!();
+        println!("{} could not be removed:", run.failed.len());
+        for failure in &run.failed {
+            println!(
+                "  {:>10}  {:<14}  {}: {}",
+                ByteSize(failure.bytes),
+                failure.rule,
+                output::display_path(&failure.path),
+                failure.reason
+            );
+        }
     }
     Ok(())
 }

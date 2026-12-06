@@ -390,7 +390,7 @@ Durations accept `d`, `w`, `mo` (30 days) and `y` (365 days).
 
 ### 6.4 History and restore
 
-Each session in the history file gets an id `s<N>`, and each item in it `s<N>.<M>`, numbered in order and never reused. Existing history files get ids assigned in file order on first load. `kuizer history` lists sessions newest first with id, time, command, item count, freed bytes and how much is still in the trash. `kuizer insight` stays as an alias.
+Each session in the history file gets an id `s<N>`, and each item in it `s<N>.<M>`, numbered in order and never reused. Existing history files get ids assigned in file order on first load. `kuizer history` lists sessions newest first with id, time, command, item count, failed count, freed bytes and how much is still in the trash. `kuizer insight` stays as an alias. Items a session failed to remove are kept in its `failed` list with the reason, outside its totals; `history show` lists them, the TUI and the desktop app show a failed count per session, and `kuizer doctor` warns when such an item is still there and owned by root, pointing at a Docker Compose `user:` setting when it sits in a compose project.
 
 Large files moved to the trash and emptied trash folders are recorded like other removals. `kuizer restore s42` restores every item of a session that is still in the trash, `restore s42.3` one item, `restore --last` the latest session. A restore refuses an item when something now exists at its original path, or when the trash no longer holds it, and reports each refusal. It never overwrites. Every restore is appended to the history as its own session.
 

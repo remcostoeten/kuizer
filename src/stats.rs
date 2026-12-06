@@ -247,6 +247,7 @@ mod tests {
             policy: None,
             roots: Vec::new(),
             deleted: Vec::new(),
+            failed: Vec::new(),
             total: Total {
                 items,
                 bytes,

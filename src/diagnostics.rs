@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, ConfigWarning, DeleteMode};
+use crate::history::{self, History};
 use crate::platform::{self, MountTable};
 use crate::scan::{self, Issue, IssueKind};
 use crate::trashcan;
@@ -12,6 +13,12 @@ use crate::usage::WalkDiagnostics;
 
 const WARN_DISK_PERCENT: f32 = 80.0;
 const CRITICAL_DISK_PERCENT: f32 = 92.0;
+const COMPOSE_FILES: [&str; 4] = [
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -400,6 +407,92 @@ fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
+/// @name root_owned_check
+/// @description Reads the delete history and warns about items kuizer failed to delete that are
+/// still there and owned by root, pointing at Docker Compose when such an item sits in a project
+/// with a compose file. Returns `None` when there are none or the history cannot be read. It reads
+/// the history file and stats each leftover, so call it off the UI thread.
+///
+/// @example
+/// report.checks.extend(diagnostics::root_owned_check(config.delete.elevate));
+pub fn root_owned_check(elevate: bool) -> Option<DiagnosticCheck> {
+    let history = history::load(&history::default_path().ok()?).ok()?;
+    leftover_check(&root_owned_leftovers(&history, owned_by_root), elevate)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Leftovers {
+    count: usize,
+    in_compose_projects: usize,
+}
+
+fn owned_by_root(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|meta| std::os::unix::fs::MetadataExt::uid(&meta) == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+fn root_owned_leftovers(history: &History, is_root: impl Fn(&Path) -> bool) -> Leftovers {
+    let paths: HashSet<&Path> = history
+        .runs
+        .iter()
+        .flat_map(|run| &run.failed)
+        .map(|failure| failure.path.as_path())
+        .filter(|path| is_root(path))
+        .collect();
+    let in_compose_projects = paths
+        .iter()
+        .filter(|path| {
+            path.ancestors()
+                .skip(1)
+                .any(|dir| COMPOSE_FILES.iter().any(|name| dir.join(name).is_file()))
+        })
+        .count();
+    Leftovers {
+        count: paths.len(),
+        in_compose_projects,
+    }
+}
+
+fn leftover_check(leftovers: &Leftovers, elevate: bool) -> Option<DiagnosticCheck> {
+    if leftovers.count == 0 {
+        return None;
+    }
+    let remove = if elevate {
+        "kuizer asks for administrator rights when you delete them again"
+    } else {
+        "turn on delete.elevate (Settings, Deleting) to remove them with administrator rights"
+    };
+    let hint = if leftovers.in_compose_projects > 0 {
+        format!(
+            "{} of them are in a project folder with a Docker Compose file, so a container most likely wrote them as root. Set `user:` on that service to your own `id -u`:`id -g` so new files stay yours, and {remove}.",
+            if leftovers.in_compose_projects == leftovers.count {
+                "All".to_owned()
+            } else {
+                leftovers.in_compose_projects.to_string()
+            }
+        )
+    } else {
+        format!("A tool running as root created them; {remove}.")
+    };
+    Some(DiagnosticCheck {
+        name: "Root-owned files".to_owned(),
+        status: Health::Warning,
+        summary: format!(
+            "{} item(s) kuizer could not delete are owned by root",
+            leftovers.count
+        ),
+        hint: Some(hint),
+    })
+}
+
 fn build_checks(
     disks: &[DiskDiagnostic],
     config: &ConfigDiagnostic,
@@ -571,6 +664,48 @@ fn build_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_owned_leftovers_count_each_path_once_and_spot_compose_projects() {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker = tmp.path().join("site");
+        let plain = tmp.path().join("tool");
+        std::fs::create_dir_all(docker.join("var/cache")).unwrap();
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(docker.join("compose.yaml"), "services: {}").unwrap();
+        let failure = |path: PathBuf| history::Failure {
+            failed_at: String::new(),
+            path,
+            rule: "cache".to_owned(),
+            mode: crate::delete::Mode::Permanent,
+            bytes: 0,
+            reason: "Permission denied".to_owned(),
+        };
+        let mut run = history::Run::new(String::new(), &[], Vec::new());
+        run.failed = vec![
+            failure(docker.join("var/cache")),
+            failure(docker.join("var/cache")),
+            failure(plain.join("out")),
+            failure(plain.join("mine")),
+        ];
+        let history = History {
+            runs: vec![run],
+            ..History::default()
+        };
+
+        let leftovers = root_owned_leftovers(&history, |path| !path.ends_with("mine"));
+
+        assert_eq!(
+            leftovers,
+            Leftovers {
+                count: 2,
+                in_compose_projects: 1
+            }
+        );
+        let check = leftover_check(&leftovers, false).unwrap();
+        assert!(check.hint.unwrap().contains("`user:`"));
+        assert!(leftover_check(&Leftovers::default(), false).is_none());
+    }
 
     #[test]
     fn collects_diagnostics_for_tempdir_in_general_and_developer_modes() {

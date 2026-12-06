@@ -6,6 +6,17 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-06
+
+### Added
+
+- The history keeps the items a cleanup could not remove, with the reason. `kuizer history` has a FAILED column, `kuizer history show` lists them, and the TUI and the desktop app show a failed count per cleanup, with the reasons in the desktop app's tooltip. A cleanup where every removal failed is recorded too.
+- `kuizer doctor` warns about items kuizer could not delete that are owned by root. When they sit in a project with a Docker Compose file, it suggests setting `user:` on the service so new files stay yours.
+
+### Fixed
+
+- A desktop app test deleted through the real history file on every test run. It now runs in its isolated home like the other deletion tests.
+
 ## [0.3.4] - 2026-12-06
 
 ### Fixed
