@@ -37,6 +37,7 @@ impl Render for Pane {
             return div().into_any_element();
         };
         app.update(cx, |app, cx| {
+            app.refresh_diagnostics(cx);
             app.list.cursor_bounds.set(None);
             app.region(Region::Content);
             app.render_content(cx)

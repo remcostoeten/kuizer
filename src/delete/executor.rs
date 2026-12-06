@@ -262,7 +262,8 @@ impl Executor {
             Err(error) => {
                 let reason = if needs_root && !self.elevate {
                     format!(
-                        "{error} (allow administrator rights in Settings or with delete.elevate to remove it)"
+                        "{}. Turn on administrator rights in Settings, Deleting, or set delete.elevate, to remove it.",
+                        error.to_string().trim_end_matches('.')
                     )
                 } else {
                     error.to_string()

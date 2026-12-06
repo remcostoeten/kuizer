@@ -245,7 +245,7 @@ fn writable(path: &Path, mode: Mode) -> Result<(), DeleteError> {
             format!("{place} is read-only. Make it writable and try again.")
         } else {
             format!(
-                "{place} belongs to {}, so your user cannot remove it. Remove it with sudo.",
+                "{place} belongs to {}, so your user cannot remove it.",
                 owner(uid)
             )
         },

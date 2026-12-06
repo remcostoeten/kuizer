@@ -6,6 +6,20 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-06
+
+### Added
+
+- The desktop app's Issues view shows the root-owned files warning from `kuizer doctor`.
+
+### Changed
+
+- A removal that fails because root owns the item no longer says to use sudo and to allow administrator rights in one message. It points only at the setting.
+
+### Fixed
+
+- The desktop app's diagnostics panel read the mount table, disk space and tool paths on every redraw. It now collects them off the UI thread, once per scan or settings change.
+
 ## [0.3.5] - 2026-12-06
 
 ### Added

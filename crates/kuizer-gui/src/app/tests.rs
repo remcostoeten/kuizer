@@ -2660,4 +2660,18 @@ fn general_mode_hides_developer_tabs_finds_large_items_and_shows_diagnostics(
     });
     cx.update(|window, cx| window.draw(cx).clear());
     assert!(cx.debug_bounds("diagnostics-panel").is_some());
+    cx.run_until_parked();
+    view.read_with(cx, |app, _| {
+        let diag = app
+            .diagnostics
+            .report
+            .as_ref()
+            .expect("diagnostics collected off the UI thread");
+        assert_eq!(
+            diag.walk.as_ref().map(|walk| walk.files_visited),
+            app.report()
+                .and_then(|report| report.walk_diagnostics.as_ref())
+                .map(|walk| walk.files_visited)
+        );
+    });
 }

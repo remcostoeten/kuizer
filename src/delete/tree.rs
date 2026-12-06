@@ -74,7 +74,7 @@ fn foreign_owner(path: &Path, error: &io::Error) -> Option<String> {
         (uid != user).then_some((at, uid))
     })?;
     Some(format!(
-        "{} belongs to {}, so your user cannot remove it. Remove it with sudo.",
+        "{} belongs to {}, so your user cannot remove it.",
         at.display(),
         super::owner(uid)
     ))

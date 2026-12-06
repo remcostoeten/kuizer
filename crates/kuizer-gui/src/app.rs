@@ -56,6 +56,7 @@ const TOAST_PROBLEMS: usize = 3;
 mod chrome;
 mod clean;
 mod confirm;
+mod diagnostics;
 mod duplicates;
 mod explorer;
 mod flow;
@@ -443,6 +444,7 @@ pub struct Kuizer {
     list: ListView,
     overlays: Overlays,
     chrome: Chrome,
+    diagnostics: diagnostics::Diagnostics,
 }
 
 impl Kuizer {
@@ -594,6 +596,7 @@ impl Kuizer {
                 cache_content: cfg!(not(test)),
                 loader: None,
             },
+            diagnostics: Default::default(),
         };
         if !app.session.roots.is_empty() {
             app.start.recent.remember(&app.session.roots);
@@ -1557,20 +1560,27 @@ impl Kuizer {
     }
 
     fn render_diagnostics_panel(&self, report: &Report) -> Div {
-        let issues = kuizer::diagnostics::IssueBreakdown::from_issues(
-            &report.issues,
-            &report.trash_issues,
-            &report.docker_issues,
-            &report.system_issues,
-        );
-        let diag = kuizer::diagnostics::collect(
-            &self.config,
-            self.config_path.as_deref(),
-            &[],
-            &report.roots,
-            report.walk_diagnostics.clone(),
-            issues,
-        );
+        let panel = div()
+            .debug_selector(|| "diagnostics-panel".to_owned())
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(unit(space::M))
+            .px(unit(space::GUTTER))
+            .py(unit(space::M))
+            .border_b_1()
+            .border_color(theme::border())
+            .bg(theme::panel());
+        let Some(diag) = &self.diagnostics.report else {
+            return panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(unit(space::S))
+                    .child(ui::caption("Diagnostics"))
+                    .child(ui::tag("diag-health", "Checking", ui::Tone::Neutral)),
+            );
+        };
         let (health_label, health_tone) = match diag.overall_health() {
             kuizer::diagnostics::Health::Ok => ("Healthy", ui::Tone::Safe),
             kuizer::diagnostics::Health::Warning => ("Attention", ui::Tone::Review),
@@ -1652,17 +1662,7 @@ impl Kuizer {
             )
             .tip(tooltip::plain(tool.note.clone()))
         });
-        div()
-            .debug_selector(|| "diagnostics-panel".to_owned())
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(unit(space::M))
-            .px(unit(space::GUTTER))
-            .py(unit(space::M))
-            .border_b_1()
-            .border_color(theme::border())
-            .bg(theme::panel())
+        panel
             .child(
                 div()
                     .flex()
