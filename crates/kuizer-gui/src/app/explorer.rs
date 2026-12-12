@@ -257,6 +257,12 @@ impl Kuizer {
                 cx,
             )
             .debug_selector(|| "explorer-list".to_owned());
+        let bar = self.explorer_bar(tree, level, cx);
+        let map = self.explorer_map(entries, other_bytes, cx);
+        let toolbar = self
+            .list_toolbar(cx)
+            .child(div().flex_1())
+            .child(self.tally(Tab::DiskUsage, Some(listed.bytes)));
         let body = if entries.is_empty() && other_bytes == 0 {
             empty_list(
                 Tab::DiskUsage,
@@ -272,7 +278,7 @@ impl Kuizer {
                 .flex_col()
                 .flex_1()
                 .min_h_0()
-                .child(list)
+                .when(count > 0, |this| this.child(self.list_body(list)))
                 .when(other_bytes > 0, |this| {
                     this.child(other_row(
                         other_bytes,
@@ -286,13 +292,9 @@ impl Kuizer {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.explorer_bar(tree, level, cx))
-            .child(self.explorer_map(entries, other_bytes, cx))
-            .child(
-                self.list_toolbar(cx)
-                    .child(div().flex_1())
-                    .child(self.tally(Tab::DiskUsage, Some(listed.bytes))),
-            )
+            .child(bar)
+            .child(map)
+            .child(toolbar)
             .child(table(header, body))
             .child(
                 div()

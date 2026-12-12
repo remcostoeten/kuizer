@@ -628,6 +628,62 @@ fn shift_click_selects_a_range_and_ctrl_click_takes_one_out(cx: &mut TestAppCont
     assert_eq!(click("artifact-row-3", gpui::Modifiers::shift()), 4);
 }
 
+fn tab_to(view: &Entity<Kuizer>, cx: &mut VisualTestContext, id: &'static str) {
+    for _ in 0..80 {
+        if view.read_with(cx, |app, _| app.chrome.ring == Some(id.into())) {
+            return;
+        }
+        cx.simulate_keystrokes("tab");
+    }
+    panic!("Tab never reached {id}");
+}
+
+#[gpui::test]
+fn tab_stops_on_the_list_and_its_keys_work_there(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = projects(dir.path(), 3);
+    let (view, cx) = scan_root(cx, dir.path(), &root, Tab::Artifacts);
+    tab_to(&view, cx, "filter-field");
+    tab_to(&view, cx, "list-stop");
+    draw(cx);
+    assert!(cx.debug_bounds("ring").is_some(), "the list shows the ring");
+    cx.simulate_keystrokes("shift-tab");
+    assert_ne!(
+        view.read_with(cx, |app, _| app.chrome.ring.clone()),
+        Some("filter-field".into()),
+        "the list comes after the whole toolbar"
+    );
+    cx.simulate_keystrokes("tab");
+    cx.simulate_keystrokes("j down k space");
+    assert!(view.read_with(cx, |app, _| app.list_ringed()));
+    view.read_with(cx, |app, _| assert_eq!(app.list.selection.len(), 1));
+}
+
+#[gpui::test]
+fn enter_on_a_section_hands_the_keyboard_to_its_list_and_never_deletes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = projects(dir.path(), 3);
+    let (view, cx) = scan_root(cx, dir.path(), &root, Tab::Artifacts);
+    cx.simulate_keystrokes("space");
+    view.update(cx, |app, cx| app.go_to(Tab::Overview, cx));
+    draw(cx);
+
+    tab_to(&view, cx, Tab::Artifacts.label());
+    cx.simulate_keystrokes("enter enter");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.list.tab, Tab::Artifacts);
+        assert!(app.list_ringed());
+        assert_eq!(app.list.selection.len(), 1);
+        assert!(
+            app.session.cleaning.is_none() && app.overlays.dialog.is_none(),
+            "a double Enter deletes nothing"
+        );
+    });
+    let before = cursor_row(&view, cx);
+    cx.simulate_keystrokes("j");
+    assert_eq!(cursor_row(&view, cx), before + 1);
+}
+
 #[gpui::test]
 fn a_count_repeats_a_motion_and_visual_mode_selects_along_it(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

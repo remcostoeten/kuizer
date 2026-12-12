@@ -426,6 +426,8 @@ struct Chrome {
     focus: FocusHandle,
     stops: RefCell<Stops>,
     ring: Option<ElementId>,
+    /// Whether the last key moved the ring into the list, so a second Enter does not delete.
+    entered: bool,
     reveal_ring: Rc<Cell<bool>>,
     sidebar_scroll: ScrollHandle,
     content: Option<Entity<Pane>>,
@@ -589,6 +591,7 @@ impl Kuizer {
                 focus,
                 stops: RefCell::default(),
                 ring: None,
+                entered: false,
                 reveal_ring: Rc::new(Cell::new(false)),
                 sidebar_scroll: ScrollHandle::new(),
                 content: None,
@@ -1553,7 +1556,7 @@ impl Kuizer {
                         "No project artifacts match these filters",
                     )
                 } else {
-                    list.into_any_element()
+                    self.list_body(list)
                 },
             ))
             .into_any_element()
@@ -1777,7 +1780,7 @@ impl Kuizer {
                         "No issues match this filter",
                     )
                 } else {
-                    list.into_any_element()
+                    self.list_body(list)
                 },
             ))
             .into_any_element()

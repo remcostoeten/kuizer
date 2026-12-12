@@ -6,6 +6,10 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+### Fixed
+
+- The desktop app's lists could not be reached with Tab. The list is now a Tab stop after its filters with a visible focus ring, and opening a section from the sidebar or leaving the filter field with the keyboard moves to its list.
+
 ### Removed
 
 - The `kuizer` AUR package, which compiled kuizer from source and took minutes. Releases publish only `kuizer-bin`, which installs the prebuilt binaries and provides `kuizer`.

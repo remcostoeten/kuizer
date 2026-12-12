@@ -552,7 +552,7 @@ impl Kuizer {
                 if count == 0 {
                     empty_list(page.tab, page.total, page.empty, page.filtered)
                 } else {
-                    list.into_any_element()
+                    self.list_body(list)
                 },
             ))
             .when_some(page.footer, |this, text| {

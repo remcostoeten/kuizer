@@ -328,7 +328,7 @@ impl Kuizer {
                         "No duplicates match this filter",
                     )
                 } else {
-                    list.into_any_element()
+                    self.list_body(list)
                 },
             ))
             .into_any_element();

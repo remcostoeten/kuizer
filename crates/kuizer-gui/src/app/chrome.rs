@@ -629,7 +629,10 @@ impl Kuizer {
                             })
                     }))
             });
-        self.control(item, cx, move |app, _, cx| app.go_to(tab, cx))
+        self.control(item, cx, move |app, _, cx| {
+            app.go_to(tab, cx);
+            app.enter_list();
+        })
     }
 
     pub(super) fn render_statusbar(&self) -> AnyElement {

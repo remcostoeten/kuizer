@@ -297,7 +297,13 @@ impl Kuizer {
         cx: &mut Context<Self>,
     ) {
         let keystroke = &event.keystroke;
-        let repeat = self.list.held.press(event, Instant::now());
+        let pressed = self.keymap.matches(
+            Scope::Control,
+            Key::ControlPress,
+            commands::stroke(keystroke),
+        );
+        let entered = std::mem::take(&mut self.chrome.entered) && pressed;
+        let repeat = self.list.held.press(event, Instant::now()) || entered;
         if self.overlays.menu.is_some() {
             self.menu_key(event, repeat, cx);
             return;
@@ -717,8 +723,13 @@ impl Kuizer {
                 self.list.filters.remove(&self.list.tab);
                 self.list.filtering = false;
                 self.filtered();
+                self.enter_list();
             }
-            Some(Key::ApplyFilter) => self.list.filtering = false,
+            Some(Key::ApplyFilter) => {
+                self.list.filtering = false;
+                self.enter_list();
+                self.chrome.entered = self.list_ringed();
+            }
             Some(Key::FilterDown) => self.move_cursor(Motion::Down),
             Some(Key::FilterUp) => self.move_cursor(Motion::Up),
             _ => {

@@ -1,12 +1,13 @@
 //! The focus ring over the window's controls. Tab and Shift+Tab move it through the buttons,
 //! segments, toggles and sidebar items in window order, the arrow keys step it along, Enter or
-//! Space presses the control it is on and Esc gives the keyboard back to the list.
+//! Space presses the control it is on and Esc gives the keyboard back to the list. The list is a
+//! stop of its own after the controls above it, and while it has the ring its own keys work.
 //!
 //! GPUI focus stays on the root view the whole time. A focused GPUI element that stops being
 //! drawn leaves the window with no key listener on its dispatch path, so a control that
 //! disappears while it has the ring would take the keyboard with it.
 
-use gpui::Keystroke;
+use gpui::{Keystroke, UniformList};
 
 use super::*;
 
@@ -25,10 +26,15 @@ pub(super) enum Region {
 
 const REGIONS: usize = 5;
 
+fn list_stop() -> ElementId {
+    ElementId::from("list-stop")
+}
+
 /// How a key moves the ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Move {
-    /// Tab and Shift+Tab: past either end the ring leaves the controls for the list, and the
+    /// Tab and Shift+Tab: without a ring the step starts at the list, and past either end it goes
+    /// round. On a screen without a list the ring leaves the controls past either end, and the
     /// next step brings it back at the other end.
     Cycle { back: bool },
     /// The arrow keys: the ring stops at the first and the last control.
@@ -80,11 +86,17 @@ impl Stops {
             .map(|stop| Rc::clone(&stop.press))
     }
 
-    /// Where the ring lands after `motion` from `from`, or `None` for the list.
+    /// Where the ring lands after `motion` from `from`, or `None` for no control.
     fn moved(&self, from: Option<&ElementId>, motion: Move) -> Option<ElementId> {
         let ids: Vec<&ElementId> = self.ids().collect();
         let last = ids.len().checked_sub(1)?;
+        let list = ids.iter().position(|id| **id == list_stop());
         let at = from.and_then(|from| ids.iter().position(|id| *id == from));
+        if let (Move::Cycle { back }, Some(list)) = (motion, list) {
+            let step = if back { last } else { 1 };
+            let next = (at.unwrap_or(list) + step) % ids.len();
+            return Some(ids[next].clone());
+        }
         let index = match (motion, at) {
             (Move::Cycle { back: false }, None) => Some(0),
             (Move::Cycle { back: true }, None) => Some(last),
@@ -161,6 +173,29 @@ impl Kuizer {
         self.stop(true, control, Rc::new(press))
     }
 
+    pub(super) fn list_body(&self, list: UniformList) -> AnyElement {
+        let body = div()
+            .id(list_stop())
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(list);
+        self.stop(true, body, Rc::new(|_, _, _| {}))
+            .into_any_element()
+    }
+
+    pub(super) fn enter_list(&mut self) {
+        if self.chrome.ring.is_some() && self.counts(self.list.tab).0 > 0 {
+            self.chrome.ring = Some(list_stop());
+        }
+    }
+
+    pub(super) fn list_ringed(&self) -> bool {
+        self.chrome.ring == Some(list_stop())
+    }
+
     fn stop(&self, enabled: bool, mut control: Stateful<Div>, press: Press) -> Stateful<Div> {
         let Some(id) = control
             .interactivity()
@@ -210,6 +245,9 @@ impl Kuizer {
         let Some(ring) = self.chrome.ring.clone() else {
             return false;
         };
+        if self.list_ringed() {
+            return false;
+        }
         let back = match action {
             Some(key @ (Key::ControlBack | Key::ControlForward))
                 if !matches!(self.session.phase, Phase::Start)
@@ -225,9 +263,13 @@ impl Kuizer {
             let press = self.chrome.stops.borrow().press(&ring).filter(|_| !repeat);
             if let Some(press) = press {
                 press(self, window, cx);
+                self.chrome.entered = self.list_ringed();
             }
         } else if action == Some(Key::Back) {
-            self.chrome.ring = None;
+            self.enter_list();
+            if !self.list_ringed() {
+                self.chrome.ring = None;
+            }
         } else {
             self.chrome.ring = None;
             cx.notify();
@@ -405,14 +447,12 @@ mod tests {
         let (view, cx) = scanned(cx, dir.path(), Tab::Overview);
 
         tab_to(&view, cx, Tab::History.label());
-        cx.simulate_keystrokes("enter");
-        view.read_with(cx, |app, _| assert_eq!(app.list.tab, Tab::History));
         cx.simulate_keystrokes("j");
         assert_ne!(ring(&view, cx), Some(Tab::History.label().into()));
         view.read_with(cx, |app, _| {
             assert_eq!(
                 app.list.tab,
-                Tab::History,
+                Tab::Overview,
                 "a motion moves without pressing"
             );
         });
@@ -420,6 +460,9 @@ mod tests {
         assert_eq!(ring(&view, cx), Some(Tab::History.label().into()));
         cx.simulate_keystrokes("g");
         assert_eq!(ring(&view, cx), None, "a list key gives the keyboard back");
+        tab_to(&view, cx, Tab::History.label());
+        cx.simulate_keystrokes("enter");
+        view.read_with(cx, |app, _| assert_eq!(app.list.tab, Tab::History));
 
         tab_to(&view, cx, "new-scan");
         cx.simulate_keystrokes("enter");
