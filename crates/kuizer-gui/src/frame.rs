@@ -1,8 +1,10 @@
 use gpui::{
     Bounds, BoxShadow, CursorStyle, Decorations, Div, Global, HitboxBehavior, MouseButton,
     PathBuilder, Pixels, Point, ResizeEdge, Size, Stateful, Tiling, TitlebarOptions, Window,
-    WindowDecorations, canvas, div, point, prelude::*, px,
+    WindowDecorations, canvas, div, fill, point, prelude::*, px,
 };
+
+use kuizer::config::WindowControls;
 
 use crate::fallback;
 use crate::theme::{self, size, space, unit};
@@ -69,15 +71,32 @@ pub fn inset(window: &Window) -> Option<Pixels> {
     (cfg!(target_os = "macos") && !window.is_fullscreen()).then_some(TRAFFIC_LIGHTS)
 }
 
-/// @name titlebar_down
-/// @description Handles a left press on the titlebar: a double click maximizes or restores the
-/// window and returns `false`, a single press returns `true` so the next move starts a drag.
+/// @name shows_controls
+/// @description Whether the titlebar holds kuizer's own window buttons. macOS always has its
+/// traffic lights, so `appearance.window_controls` only counts on Linux. `drawn` is whether
+/// kuizer draws the window frame itself.
 ///
 /// @example
-/// let drag = titlebar_down(2, window);
-pub fn titlebar_down(clicks: usize, window: &Window) -> bool {
+/// assert!(shows_controls(WindowControls::Always, false));
+pub fn shows_controls(choice: WindowControls, drawn: bool) -> bool {
+    !cfg!(target_os = "macos")
+        && match choice {
+            WindowControls::Auto => drawn,
+            WindowControls::Always => true,
+            WindowControls::Never => false,
+        }
+}
+
+/// @name titlebar_down
+/// @description Handles a left press on the titlebar: a double click maximizes or restores the
+/// window and returns `false`, a single press returns `true` so the next move starts a drag. The
+/// bar only drags the window when it stands in for a system titlebar.
+///
+/// @example
+/// let drag = titlebar_down(2, WindowControls::Auto, window);
+pub fn titlebar_down(clicks: usize, choice: WindowControls, window: &Window) -> bool {
     if clicks < 2 {
-        return client_drawn(window);
+        return client_drawn(window) || shows_controls(choice, false);
     }
     if cfg!(target_os = "macos") {
         window.titlebar_double_click();
@@ -228,12 +247,12 @@ pub fn resize_edge(
 
 /// @name controls
 /// @description Minimize, maximize or restore, and close buttons for the right of the titlebar,
-/// only when kuizer draws its own decorations and only for the controls the compositor offers.
+/// when `shows_controls` allows them and only for the controls the compositor offers.
 ///
 /// @example
-/// let buttons = controls(window);
-pub fn controls(window: &Window) -> Option<Div> {
-    if !client_drawn(window) {
+/// let buttons = controls(WindowControls::Auto, window);
+pub fn controls(choice: WindowControls, window: &Window) -> Option<Div> {
+    if !shows_controls(choice, client_drawn(window)) {
         return None;
     }
     let offered = window.window_controls();
@@ -244,6 +263,7 @@ pub fn controls(window: &Window) -> Option<Div> {
     };
     Some(
         div()
+            .debug_selector(|| "window-controls".to_owned())
             .flex()
             .flex_none()
             .items_center()
@@ -294,7 +314,16 @@ fn icon(kind: Control) -> impl IntoElement {
         move |bounds, (), window, _| {
             let glyph = unit(size::GLYPH).to_pixels(window.rem_size());
             let origin = bounds.center() - point(glyph / 2., glyph / 2.);
-            let mut path = PathBuilder::stroke(unit(size::HAIR).to_pixels(window.rem_size()));
+            let hair = unit(size::HAIR).to_pixels(window.rem_size());
+            if kind == Control::Minimize {
+                let line = Bounds::new(
+                    origin + point(px(0.), (glyph - hair) / 2.),
+                    gpui::size(glyph, hair),
+                );
+                window.paint_quad(fill(line, theme::muted()));
+                return;
+            }
+            let mut path = PathBuilder::stroke(hair);
             for line in lines(kind) {
                 path.add_polygon(
                     &line.map(|(x, y)| origin + point(glyph * x, glyph * y)),
@@ -311,7 +340,7 @@ fn icon(kind: Control) -> impl IntoElement {
 
 fn lines(kind: Control) -> Vec<[(f32, f32); 2]> {
     match kind {
-        Control::Minimize => vec![[(0., 0.5), (1., 0.5)]],
+        Control::Minimize => Vec::new(),
         Control::Maximize => square(0., 0., 1.),
         Control::Restore => {
             let mut lines = square(0., 0.25, 0.75);

@@ -6,9 +6,21 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-13
+
 ### Added
 
 - A pacman repository for Arch Linux on x86_64. After adding it to `/etc/pacman.conf`, `pacman -Syu kuizer` installs and updates the prebuilt CLI and desktop app. Every release updates it.
+- `appearance.window_controls` is `auto` (default), `always` or `never`, also in the settings. `always` shows the minimize, maximize and close buttons of the desktop app when a window manager is set up without title bars, and makes the title bar drag the window there.
+
+### Changed
+
+- The desktop app starts faster on Linux. It no longer opens every installed font before the first window, only the ones needed for characters its own fonts lack. With 3,431 fonts that are not in memory yet, the first frame came after 0.36 instead of 2.16 seconds. The first start after the update still reads them all.
+- The desktop app shows where each result comes from. The overview splits the reclaimable space into what is in the scanned folders and what is elsewhere on the computer, every section names the folders it covers, and the start screen separates options for the chosen folder from options for the whole computer.
+
+### Fixed
+
+- The minimize button in the desktop app's title bar had no visible icon.
 
 ## [0.3.7] - 2026-12-12
 

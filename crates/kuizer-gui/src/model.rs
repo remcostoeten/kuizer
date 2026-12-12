@@ -297,6 +297,11 @@ impl Report {
     ///
     /// @example
     /// let mut report = Report::empty(&roots, &options);
+    /// Whether `path` lies in one of the scanned folders.
+    pub fn holds(&self, path: &Path) -> bool {
+        self.roots.iter().any(|root| path.starts_with(root))
+    }
+
     pub fn empty(roots: &[PathBuf], options: &ScanOptions) -> Self {
         Self {
             roots: roots.to_vec(),
@@ -598,6 +603,20 @@ pub fn short_path(path: &Path, roots: &[PathBuf]) -> String {
                 .filter(|rest| !rest.as_os_str().is_empty())
         })
         .map_or_else(|| display_path(path), display_path)
+}
+
+/// @name roots_label
+/// @description Names the scanned folders in a few words: the path of a single folder, "your
+/// home folder" for the home directory, or how many folders there are.
+///
+/// @example
+/// assert_eq!(roots_label(&[PathBuf::from("/p")]), "/p");
+pub fn roots_label(roots: &[PathBuf]) -> String {
+    match roots {
+        [root] if platform::home_dir().as_ref() == Some(root) => "your home folder".to_owned(),
+        [root] => display_path(root),
+        _ => format!("{} folders", roots.len()),
+    }
 }
 
 /// @name load

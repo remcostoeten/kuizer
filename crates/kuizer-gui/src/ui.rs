@@ -234,6 +234,17 @@ pub fn note(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+/// A note that holds a folder path and is cut short when there is no room for it.
+pub fn caption_path(text: impl Into<SharedString>) -> Div {
+    theme::mono(div())
+        .flex_initial()
+        .min_w_0()
+        .truncate()
+        .text_size(unit(font::CAPTION))
+        .text_color(theme::faint())
+        .child(text.into())
+}
+
 /// @name frame
 /// @description A panel inside a second hairline border with a cross on each corner.
 ///

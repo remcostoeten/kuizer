@@ -25,6 +25,14 @@ pub enum Tab {
     Issues,
 }
 
+/// Where the items of a section come from, seen from the folders the user chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    Folders,
+    FoldersAndDownloads,
+    Computer,
+}
+
 impl Tab {
     pub const ALL: [Tab; 14] = [
         Self::Overview,
@@ -114,6 +122,23 @@ impl Tab {
             Self::Duplicates => ("file", "files"),
             Self::History => ("cleanup", "cleanups"),
             Self::Issues => ("issue", "issues"),
+        }
+    }
+
+    /// Where this section looks, or `None` for sections that do not list things on disk.
+    pub fn reach(self) -> Option<Reach> {
+        match self {
+            Self::DiskUsage | Self::Artifacts | Self::Repos | Self::Duplicates => {
+                Some(Reach::Folders)
+            }
+            Self::LargeFiles => Some(Reach::FoldersAndDownloads),
+            Self::Caches
+            | Self::AppCaches
+            | Self::Toolchains
+            | Self::Docker
+            | Self::Trash
+            | Self::System => Some(Reach::Computer),
+            Self::Overview | Self::History | Self::Issues => None,
         }
     }
 

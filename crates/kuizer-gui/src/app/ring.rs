@@ -430,16 +430,17 @@ mod tests {
         });
 
         cx.simulate_keystrokes("shift-tab");
+        assert_eq!(ring(&view, cx), Some("opt-repos".into()), "Shift+Tab wraps");
+        let before = view.read_with(cx, |app, _| app.session.options.repos);
+        cx.simulate_keystrokes("space");
+        view.read_with(cx, |app, _| assert_ne!(app.session.options.repos, before));
+        tab_to(&view, cx, "opt-duplicates");
+        cx.simulate_keystrokes("tab");
         assert_eq!(
             ring(&view, cx),
-            Some("opt-one-fs".into()),
-            "Shift+Tab wraps"
+            Some(("depth", 0usize).into()),
+            "Tab follows the rows on screen"
         );
-        let before = view.read_with(cx, |app, _| app.session.options.one_file_system);
-        cx.simulate_keystrokes("space");
-        view.read_with(cx, |app, _| {
-            assert_ne!(app.session.options.one_file_system, before)
-        });
         cx.simulate_keystrokes("escape");
         assert_eq!(ring(&view, cx), None);
 

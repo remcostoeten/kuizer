@@ -2006,6 +2006,21 @@ fn the_keyboard_opens_the_menu_and_chooses_an_item(cx: &mut TestAppContext) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn window_buttons_show_without_client_decorations_when_asked(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (view, cx) = open(cx, dir.path().join("recent"));
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("window-controls").is_none());
+    view.update(cx, |app, cx| {
+        app.config.appearance.window_controls = kuizer::config::WindowControls::Always;
+        cx.notify();
+    });
+    cx.update(|window, cx| window.draw(cx).clear());
+    assert!(cx.debug_bounds("window-controls").is_some());
+}
+
 #[gpui::test]
 fn a_right_click_on_the_titlebar_opens_no_item_menu(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();

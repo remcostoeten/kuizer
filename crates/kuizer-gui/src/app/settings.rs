@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use gpui::{Keystroke, canvas};
 use kuizer::config::{
     self, Accent, Config, DEFAULT_ZOOM, DeleteMode, Density, EditError, MAX_ZOOM, MIN_ZOOM,
-    SettingValue, Sidebar, Theme,
+    SettingValue, Sidebar, Theme, WindowControls,
 };
 use kuizer::keymap::{self, KeyError, Override, Overrides};
 
@@ -59,6 +59,7 @@ pub(super) enum Setting {
     Theme,
     Accent,
     Density,
+    WindowControls,
     Motion,
     SidebarCollapsed,
     Zoom,
@@ -90,6 +91,7 @@ impl Setting {
             Self::Theme => "Theme",
             Self::Accent => "Accent",
             Self::Density => "Density",
+            Self::WindowControls => "Window buttons",
             Self::Motion => "Motion",
             Self::SidebarCollapsed => "Open the sidebar collapsed",
             Self::Zoom => "Interface size",
@@ -115,6 +117,9 @@ impl Setting {
             Self::Theme => "Dark, or light on an off-white background.",
             Self::Accent => "The color of the selection, the focus outline and the bars.",
             Self::Density => "Compact uses shorter list rows and less vertical padding.",
+            Self::WindowControls => {
+                "Minimize, maximize and close in the title bar, on Linux. Auto hides them when the system says it draws its own. Pick Always if your window manager hides its title bars."
+            }
             Self::Motion => "Animate selection, expanding rows and items leaving after a cleanup.",
             Self::SidebarCollapsed => {
                 "Start as a strip of icons. The sidebar shortcut switches it while the app runs."
@@ -168,6 +173,12 @@ impl Setting {
             Self::Theme => Some(Theme::ALL.into_iter().map(Theme::label).collect()),
             Self::Accent => Some(Accent::ALL.into_iter().map(Accent::label).collect()),
             Self::Density => Some(Density::ALL.into_iter().map(Density::label).collect()),
+            Self::WindowControls => Some(
+                WindowControls::ALL
+                    .into_iter()
+                    .map(WindowControls::label)
+                    .collect(),
+            ),
             _ => None,
         }
     }
@@ -175,7 +186,7 @@ impl Setting {
     fn stepped(self) -> bool {
         matches!(
             self,
-            Self::Theme | Self::Accent | Self::Density | Self::Zoom
+            Self::Theme | Self::Accent | Self::Density | Self::WindowControls | Self::Zoom
         )
     }
 
@@ -192,6 +203,10 @@ impl Setting {
             Self::Density => Density::ALL
                 .iter()
                 .position(|density| *density == config.appearance.density)
+                .unwrap_or(0),
+            Self::WindowControls => WindowControls::ALL
+                .iter()
+                .position(|controls| *controls == config.appearance.window_controls)
                 .unwrap_or(0),
             Self::Motion => usize::from(config.appearance.motion),
             Self::SidebarCollapsed => usize::from(config.appearance.sidebar == Sidebar::Collapsed),
@@ -218,6 +233,7 @@ impl Setting {
             Self::Theme => Theme::ALL.len(),
             Self::Accent => Accent::ALL.len(),
             Self::Density => Density::ALL.len(),
+            Self::WindowControls => WindowControls::ALL.len(),
             Self::Zoom => ZOOM_STEPS,
             _ => 2,
         }
@@ -250,6 +266,10 @@ impl Setting {
             Self::Density => {
                 config.appearance.density = Density::ALL[value.min(Density::ALL.len() - 1)];
                 theme::set_density(config.appearance.density);
+            }
+            Self::WindowControls => {
+                config.appearance.window_controls =
+                    WindowControls::ALL[value.min(WindowControls::ALL.len() - 1)];
             }
             Self::Motion => {
                 config.appearance.motion = on;
@@ -304,6 +324,11 @@ impl Setting {
                 "appearance",
                 "density",
                 text(Density::ALL[value.min(Density::ALL.len() - 1)].key()),
+            ),
+            Self::WindowControls => (
+                "appearance",
+                "window_controls",
+                text(WindowControls::ALL[value.min(WindowControls::ALL.len() - 1)].key()),
             ),
             Self::Motion => ("appearance", "motion", SettingValue::Bool(on)),
             Self::SidebarCollapsed => (
@@ -698,6 +723,7 @@ const PAGES: [Page; 8] = [
                 rows: &[
                     Row::Setting(Setting::Motion),
                     Row::Setting(Setting::SidebarCollapsed),
+                    Row::Setting(Setting::WindowControls),
                     Row::Setting(Setting::Zoom),
                     Row::Setting(Setting::UpdateCheck),
                 ],

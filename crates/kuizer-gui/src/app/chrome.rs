@@ -41,8 +41,8 @@ impl Kuizer {
                         .tip(Tooltip::new("Stop the fresh scan").keys(&[&self.key_hint(Scope::GuiBack, Key::Back)]).build()),
                 )
         });
-        let controls = frame::controls(window);
-        let custom = controls.is_some();
+        let controls = frame::controls(self.config.appearance.window_controls, window);
+        let custom = controls.is_some() || frame::client_drawn(window);
         let actions = div()
             .debug_selector(|| "titlebar-actions".to_owned())
             .flex()
@@ -243,6 +243,17 @@ impl Kuizer {
                     .filter(|&bytes| bytes > 0)
                     .map(|bytes| ui::figure(theme::bytes(bytes)).text_color(theme::faint())),
             )
+            .children(self.tab_reach(tab).map(|reach| {
+                ui::caption_path(reach)
+                    .id("page-reach")
+                    .debug_selector(|| "page-reach".to_owned())
+                    .when(tab.reach() == Some(Reach::Computer), |this| {
+                        this.tip(tooltip::plain(format!(
+                            "This section covers the whole computer, whichever folder you scan. You scanned {}",
+                            model::roots_label(&self.session.roots)
+                        )))
+                    })
+            }))
             .child(div().flex_1())
             .children(self.scan_state())
             .when(tab == Tab::Overview, |this| {
@@ -323,7 +334,11 @@ impl Kuizer {
         window: &mut Window,
         _: &mut Context<Self>,
     ) {
-        self.chrome.moving = frame::titlebar_down(event.click_count, window);
+        self.chrome.moving = frame::titlebar_down(
+            event.click_count,
+            self.config.appearance.window_controls,
+            window,
+        );
     }
 
     pub(super) fn titlebar_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
@@ -364,6 +379,27 @@ impl Kuizer {
                 .map(|view| view.delete_runs().count()),
             Tab::Issues => Some(report.issues.len() + report.trash_issues.len()),
         }
+    }
+
+    /// Where a section looks, in a few words.
+    pub(super) fn tab_reach(&self, tab: Tab) -> Option<String> {
+        let roots = &self.session.roots;
+        let reach = tab.reach()?;
+        if reach == Reach::Computer {
+            return Some("this computer".to_owned());
+        }
+        if roots.is_empty() {
+            return None;
+        }
+        let folders = model::roots_label(roots);
+        let whole_home = kuizer::platform::home_dir().is_some_and(|home| roots.contains(&home));
+        let downloads =
+            reach == Reach::FoldersAndDownloads && self.config.big.downloads && !whole_home;
+        Some(if downloads {
+            format!("{folders} and Downloads")
+        } else {
+            folders
+        })
     }
 
     /// The space a section can free, shown next to it in the sidebar.

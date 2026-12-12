@@ -40,7 +40,7 @@ use crate::reveal;
 use crate::snapshot::{self, Forgotten, Recorder, Snapshots};
 use crate::start::{self, Recent, ScanOptions};
 use crate::stats::{Charts, Index, ReportStats, Selection, SelectionStats, Tally};
-use crate::tab::Tab;
+use crate::tab::{Reach, Tab};
 use crate::theme::{self, col, font, size, space, unit};
 use crate::tooltip::{self, Tip, Tooltip};
 use crate::ui::{self, ButtonKind};

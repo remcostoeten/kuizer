@@ -256,7 +256,7 @@ impl Kuizer {
             });
 
         let options = &self.session.options;
-        let categories =
+        let categories = || {
             Category::ALL
                 .into_iter()
                 .fold(div().flex().gap(unit(space::XXS)), |row, category| {
@@ -284,41 +284,46 @@ impl Kuizer {
                             },
                         ),
                     )
-                });
-        let size_segments = start::SIZE_STEPS.into_iter().enumerate().fold(
-            ui::segments(),
-            |row, (index, bytes)| {
-                row.child(self.control(
-                    ui::segment(
-                        ("min-size", index),
-                        start::size_label(bytes),
-                        options.min_size == bytes,
-                    ),
-                    cx,
-                    move |app, _, cx| {
-                        app.session.options.min_size = bytes;
-                        cx.notify();
-                    },
-                ))
-            },
-        );
-        let depth_segments = start::DEPTH_STEPS.into_iter().enumerate().fold(
-            ui::segments(),
-            |row, (index, depth)| {
-                row.child(self.control(
-                    ui::segment(
-                        ("depth", index),
-                        start::depth_label(depth),
-                        options.max_depth == depth,
-                    ),
-                    cx,
-                    move |app, _, cx| {
-                        app.session.options.max_depth = depth;
-                        cx.notify();
-                    },
-                ))
-            },
-        );
+                })
+        };
+        let size_segments = || {
+            start::SIZE_STEPS
+                .into_iter()
+                .enumerate()
+                .fold(ui::segments(), |row, (index, bytes)| {
+                    row.child(self.control(
+                        ui::segment(
+                            ("min-size", index),
+                            start::size_label(bytes),
+                            options.min_size == bytes,
+                        ),
+                        cx,
+                        move |app, _, cx| {
+                            app.session.options.min_size = bytes;
+                            cx.notify();
+                        },
+                    ))
+                })
+        };
+        let depth_segments = || {
+            start::DEPTH_STEPS.into_iter().enumerate().fold(
+                ui::segments(),
+                |row, (index, depth)| {
+                    row.child(self.control(
+                        ui::segment(
+                            ("depth", index),
+                            start::depth_label(depth),
+                            options.max_depth == depth,
+                        ),
+                        cx,
+                        move |app, _, cx| {
+                            app.session.options.max_depth = depth;
+                            cx.notify();
+                        },
+                    ))
+                },
+            )
+        };
         let toggle = |id: &'static str, on: bool, flip: fn(&mut ScanOptions)| {
             self.control(
                 div()
@@ -342,39 +347,41 @@ impl Kuizer {
                 },
             )
         };
-        let developer_toggle = self.control(
-            div()
-                .id("opt-developer")
-                .debug_selector(|| "opt-developer".to_owned())
-                .flex()
-                .items_center()
-                .gap(unit(space::S))
-                .px(unit(space::M))
-                .h(unit(size::SEGMENT))
-                .cursor_pointer()
-                .child(ui::checkbox(options.developer))
-                .child(
-                    div()
-                        .text_color(theme::muted())
-                        .child(if options.developer { "On" } else { "Off" }),
-                ),
-            cx,
-            |app, _, cx| {
-                let next = !app.session.options.developer;
-                app.session.options.set_developer(next, &app.config);
-                cx.notify();
-            },
-        );
+        let developer_toggle = || {
+            self.control(
+                div()
+                    .id("opt-developer")
+                    .debug_selector(|| "opt-developer".to_owned())
+                    .flex()
+                    .items_center()
+                    .gap(unit(space::S))
+                    .px(unit(space::M))
+                    .h(unit(size::SEGMENT))
+                    .cursor_pointer()
+                    .child(ui::checkbox(options.developer))
+                    .child(
+                        div()
+                            .text_color(theme::muted())
+                            .child(if options.developer { "On" } else { "Off" }),
+                    ),
+                cx,
+                |app, _, cx| {
+                    let next = !app.session.options.developer;
+                    app.session.options.set_developer(next, &app.config);
+                    cx.notify();
+                },
+            )
+        };
         let caches_hint = if options.developer {
             "Measure npm, cargo and pip caches, and the caches apps and browsers keep in your home folder"
         } else {
             "Measure the caches apps and browsers keep in your home folder"
         };
-        let options_card = group("Scan options")
+        let folder_options = group("In the chosen folder")
             .child(
                 ui::option_row(
                     "Large files and folders",
-                    "Find large files, heavy folders and old downloads in one fast pass",
+                    "Find large files and heavy folders. Old files in Downloads are listed too",
                 )
                 .child(toggle("opt-big", options.big, |options| {
                     options.big = !options.big;
@@ -389,6 +396,29 @@ impl Kuizer {
                     options.usage = !options.usage;
                 })),
             )
+            .child(
+                ui::option_row(
+                    "Duplicate files",
+                    "After the scan, hash files to find identical copies. Reads every file, so it is slower",
+                )
+                .child(toggle("opt-duplicates", options.duplicates, |options| {
+                    options.duplicates = !options.duplicates;
+                })),
+            )
+            .child(
+                ui::option_row("Folder depth", "How deep to walk below the chosen folder")
+                    .child(depth_segments()),
+            )
+            .child(
+                ui::option_row(
+                    "Stay on one file system",
+                    "Do not follow into other disks or mounts",
+                )
+                .child(toggle("opt-one-fs", options.one_file_system, |options| {
+                    options.one_file_system = !options.one_file_system;
+                })),
+            );
+        let computer_options = group("On the whole computer, whichever folder you choose")
             .child(
                 ui::option_row("Caches", caches_hint).child(toggle(
                     "opt-caches",
@@ -412,35 +442,23 @@ impl Kuizer {
                 .child(toggle("opt-system", options.system, |options| {
                     options.system = !options.system;
                 })),
-            )
-            .child(
-                ui::option_row(
-                    "Duplicate files",
-                    "After the scan, hash files to find identical copies. Reads every file, so it is slower",
-                )
-                .child(toggle("opt-duplicates", options.duplicates, |options| {
-                    options.duplicates = !options.duplicates;
-                })),
-            )
-            .child(
-                ui::option_row("Folder depth", "How deep to walk below the chosen folder")
-                    .child(depth_segments),
-            )
+            );
+        let developer_options = group("Developer")
             .child(
                 ui::option_row(
                     "Developer items",
-                    "Also scan project build artifacts, developer caches, toolchains, Docker/Podman and git repositories",
+                    "Build artifacts and git repositories in the chosen folder, and developer caches, toolchains and Docker/Podman on the whole computer",
                 )
-                .child(developer_toggle),
+                .child(developer_toggle()),
             )
             .when(options.developer, |this| {
                 this.child(
                     ui::option_row("Kinds of artifacts", "Which detected folders to list")
-                        .child(categories),
+                        .child(categories()),
                 )
                 .child(
                     ui::option_row("Smallest item", "Skip artifacts below this size")
-                        .child(size_segments),
+                        .child(size_segments()),
                 )
                 .child(
                     ui::option_row(
@@ -469,16 +487,7 @@ impl Kuizer {
                         options.repos = !options.repos;
                     })),
                 )
-            })
-            .child(
-                ui::option_row(
-                    "Stay on one file system",
-                    "Do not follow into other disks or mounts",
-                )
-                .child(toggle("opt-one-fs", options.one_file_system, |options| {
-                    options.one_file_system = !options.one_file_system;
-                })),
-            );
+            });
 
         div()
             .id("start")
@@ -513,7 +522,9 @@ impl Kuizer {
                     )
                     .child(folder_card)
                     .children(recent_card)
-                    .child(options_card),
+                    .child(folder_options)
+                    .child(computer_options)
+                    .child(developer_options),
             )
             .into_any_element()
     }

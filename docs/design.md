@@ -195,6 +195,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `appearance.theme` | `dark` | `dark` or `light` color theme in the GUI |
 | `appearance.accent` | `orange` | `orange`, `purple`, `blue`, `teal` or `pink`: the color of the selection, the focus outline and the bars in the GUI |
 | `appearance.density` | `compact` | `comfortable` or `compact`: `compact` uses shorter list rows and less vertical padding |
+| `appearance.window_controls` | `auto` | Minimize, maximize and close buttons in the GUI title bar on Linux: `auto` shows them unless the system reports that it draws the title bar, `always` shows them in that case too, `never` hides them |
 | `appearance.zoom` | `100` | GUI interface size in percent, 50 to 200, rounded to steps of ten. The zoom shortcuts change it and save it here |
 | `appearance.update_check` | `false` | Check GitHub releases for a newer version and show a notice; never installs it |
 | `route_shortcuts.enabled` | `true` | Whether `Shift+1` to `Shift+9` switch GUI sidebar sections |

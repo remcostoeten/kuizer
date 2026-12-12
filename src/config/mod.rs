@@ -320,6 +320,7 @@ pub struct AppearanceConfig {
     pub theme: Theme,
     pub accent: Accent,
     pub density: Density,
+    pub window_controls: WindowControls,
     pub zoom: u16,
     pub update_check: bool,
 }
@@ -332,6 +333,7 @@ impl Default for AppearanceConfig {
             theme: Theme::default(),
             accent: Accent::default(),
             density: Density::default(),
+            window_controls: WindowControls::default(),
             zoom: DEFAULT_ZOOM,
             update_check: false,
         }
@@ -454,6 +456,36 @@ impl Density {
         match self {
             Self::Comfortable => "Comfortable",
             Self::Compact => "Compact",
+        }
+    }
+}
+
+/// When the GUI draws its own minimize, maximize and close buttons on Linux.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowControls {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+impl WindowControls {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Always, Self::Never];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Always => "Always",
+            Self::Never => "Never",
         }
     }
 }

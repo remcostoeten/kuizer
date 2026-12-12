@@ -431,6 +431,31 @@ pub fn biggest_wins(report: &Report, cap: usize) -> (Vec<Key>, u64) {
     )
 }
 
+/// @name elsewhere
+/// @description Adds up what the overview counts as reclaimable outside the scanned folders.
+/// Toolchains and Docker objects only count when they are safe, as in the overview total.
+///
+/// @example
+/// let outside = elsewhere(&report);
+pub fn elsewhere(report: &Report) -> u64 {
+    [
+        (Source::Cache, false),
+        (Source::Trash, false),
+        (Source::System, false),
+        (Source::Toolchain, true),
+        (Source::Docker, true),
+    ]
+    .into_iter()
+    .flat_map(|(source, only_safe)| {
+        report
+            .section(source)
+            .filter(move |candidate| !only_safe || candidate.rule.safety == Safety::Safe)
+    })
+    .filter(|candidate| !report.holds(&candidate.path))
+    .map(|candidate| candidate.usage.allocated)
+    .sum()
+}
+
 /// @name ReportStats
 /// @description What the sidebar, the status line, the overview and the history tab add up from
 /// the report. Totals are counted when the report changes and charts the first time a view asks
@@ -450,6 +475,8 @@ pub struct ReportStats {
     pub trash: Totals,
     pub system: Totals,
     pub big: Totals,
+    /// Reclaimable bytes the overview counts that lie outside the scanned folders.
+    pub elsewhere: u64,
     /// Bytes of the project artifacts per category, largest first.
     pub categories: Vec<(Category, u64)>,
     charts: OnceCell<Charts>,
@@ -478,6 +505,7 @@ impl ReportStats {
             trash: Totals::of(report.section(Source::Trash)),
             system: Totals::of(report.system.iter().map(|(_, candidate)| candidate)),
             big: Totals::of(report.section(Source::Big)),
+            elsewhere: elsewhere(report),
             categories: by_category(&report.candidates),
             charts: OnceCell::new(),
         }

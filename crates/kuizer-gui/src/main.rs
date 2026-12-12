@@ -4,6 +4,8 @@ mod chart;
 mod commands;
 mod fallback;
 mod field;
+#[cfg(target_os = "linux")]
+mod fonts;
 mod frame;
 mod glossary;
 mod icon;
@@ -69,6 +71,9 @@ fn start_platform() -> Application {
         eprintln!("{NO_WINDOW_HINT}");
         std::process::exit(1);
     }));
+    #[cfg(target_os = "linux")]
+    let application = fonts::narrowed(Application::new);
+    #[cfg(not(target_os = "linux"))]
     let application = Application::new();
     std::panic::set_hook(previous);
     application
@@ -95,11 +100,12 @@ fn main() -> ExitCode {
         kuizer::config::default_path().as_deref(),
         zoom::legacy_file().as_deref(),
     );
-    kuizer::platform::limit_cache(config.scan.cache_limit.0);
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let roots = kuizer::scan::normalize_roots(&paths);
 
-    start_platform()
+    let application = start_platform();
+    kuizer::platform::limit_cache(config.scan.cache_limit.0);
+    application
         .with_assets(icon::Assets)
         .run(move |cx: &mut App| {
             let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
@@ -145,6 +151,8 @@ fn main() -> ExitCode {
             })
             .detach();
             cx.activate(true);
+            #[cfg(target_os = "linux")]
+            cx.background_spawn(async { fonts::refresh() }).detach();
         });
     ExitCode::SUCCESS
 }

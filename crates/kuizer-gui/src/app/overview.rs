@@ -91,6 +91,14 @@ impl Kuizer {
             .iter()
             .filter_map(|&key| Some((key.0, self.session.index.find(report, key)?)))
             .collect();
+        let outside = picks
+            .iter()
+            .filter(|(_, candidate)| !report.holds(&candidate.path))
+            .count();
+        let mut count = plural(keys.len(), "item");
+        if outside > 0 {
+            count.push_str(&format!(" · {outside} outside the scanned folders"));
+        }
         let key = self.hint(&Command::SelectWins);
         let header = div()
             .flex()
@@ -99,7 +107,7 @@ impl Kuizer {
             .px(unit(space::L))
             .py(unit(space::L))
             .child(ui::title("Biggest safe wins"))
-            .child(ui::note(plural(keys.len(), "item").to_uppercase()));
+            .child(ui::note(count.to_uppercase()));
         let rows =
             picks
                 .into_iter()
@@ -194,8 +202,12 @@ impl Kuizer {
             .into_iter()
             .enumerate()
             .map(|(index, (tab, bytes))| {
+                let label = match self.tab_reach(tab) {
+                    Some(reach) => format!("{} · {reach}", tab.label()),
+                    None => tab.label().to_owned(),
+                };
                 let row = ui::bar_row(
-                    tab.label(),
+                    label,
                     theme::bytes(bytes),
                     theme::share(bytes, largest),
                     theme::bar_mid(),
@@ -287,7 +299,16 @@ impl Kuizer {
         div()
             .flex()
             .flex_col()
-            .child(ui::section_header("Largest folders", explore))
+            .child(ui::section_header(
+                "Largest folders",
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(unit(space::M))
+                    .child(ui::caption_path(model::roots_label(&report.roots)))
+                    .child(explore),
+            ))
             .children(rows)
             .when(empty, |this| this.child(ui::empty("No folders measured")))
     }
@@ -490,6 +511,7 @@ impl Reclaim {
 fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
     let Reclaim { safe, review } = Reclaim::of(report, figures);
     let reclaimable = safe + review;
+    let elsewhere = figures.elsewhere;
     let mut segments = vec![
         Segment {
             label: "Safe".into(),
@@ -570,7 +592,7 @@ fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
                         .flex()
                         .flex_col()
                         .gap(unit(space::S))
-                        .child(ui::caption("Space you can reclaim"))
+                        .child(ui::caption("Space you can reclaim on this computer"))
                         .child(total)
                         .child(
                             div()
@@ -584,7 +606,18 @@ fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
                                     "to review",
                                     Term::Review,
                                 )),
-                        ),
+                        )
+                        .when(elsewhere > 0, |this| {
+                            this.child(
+                                ui::caption_path(format!(
+                                    "{} in {} · {} elsewhere on this computer",
+                                    theme::bytes(reclaimable.saturating_sub(elsewhere)),
+                                    model::roots_label(&report.roots),
+                                    theme::bytes(elsewhere),
+                                ))
+                                .debug_selector(|| "hero-elsewhere".to_owned()),
+                            )
+                        }),
                 )
                 .child(
                     div()
@@ -855,6 +888,15 @@ mod tests {
         view.update(cx, |app, cx| {
             let report = app.report().unwrap();
             let (keys, _) = &app.session.report_stats.charts(report).wins;
+            let outside: u64 = [Source::Cache, Source::System, Source::Trash]
+                .into_iter()
+                .flat_map(|source| report.section(source))
+                .map(|candidate| candidate.usage.allocated)
+                .sum();
+            assert_eq!(
+                app.session.report_stats.elsewhere, outside,
+                "only the artifact lies in the scanned folder"
+            );
             assert_eq!(
                 keys,
                 &[

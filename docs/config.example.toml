@@ -101,6 +101,10 @@ theme = "dark"
 accent = "orange"
 # "comfortable" or "compact": compact uses shorter list rows and less vertical padding.
 density = "compact"
+# Minimize, maximize and close buttons in the GUI title bar, on Linux. "auto" shows them unless the
+# system says it draws its own title bar, "always" also shows them then, for window managers set
+# up to hide title bars, and "never" hides them.
+window_controls = "auto"
 # Interface size in percent, from 50 to 200. Ctrl+= and Ctrl+- (Cmd on macOS) change it in steps
 # of ten while the app runs and save the new size here.
 zoom = 100
