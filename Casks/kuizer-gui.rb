@@ -1,9 +1,9 @@
 cask "kuizer-gui" do
   arch arm: "aarch64", intel: "x86_64"
 
-  version "0.3.6"
-  sha256 arm:   "56183d4e62043eb6487875480de365c4d4f0848a88c143ab8ee904b611568c51",
-         intel: "bee86ac848dab7361db49a0d97e9a83037aace497e3bbea67e5fa5e6b18f71e1"
+  version "0.3.7"
+  sha256 arm:   "1e6310fee224001a09caa0ae37cba4008c8d507ec824f068e62327262c4430fd",
+         intel: "4261bc506d7324dc83249559a0a566532fa6f400ea033a8667ef37af61383a43"
 
   url "https://github.com/remcostoeten/kuizer/releases/download/v#{version}/kuizer-gui-#{arch}-apple-darwin.tar.xz"
   name "kuizer"
