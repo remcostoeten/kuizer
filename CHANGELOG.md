@@ -6,6 +6,10 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+### Added
+
+- A pacman repository for Arch Linux on x86_64. After adding it to `/etc/pacman.conf`, `pacman -Syu kuizer` installs and updates the prebuilt CLI and desktop app. Every release updates it.
+
 ## [0.3.7] - 2026-12-12
 
 ### Added

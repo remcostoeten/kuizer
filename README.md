@@ -156,6 +156,20 @@ yay -S kuizer-bin
 
 Run `kuizer` in a terminal or open kuizer from the application menu. With paru, use `paru -S kuizer-bin`. Nothing is compiled: the package unpacks the release binaries.
 
+To install and update through pacman alone, on x86_64, add this repository to the end of `/etc/pacman.conf`:
+
+```ini
+[kuizer]
+SigLevel = Optional TrustAll
+Server = https://github.com/remcostoeten/kuizer/releases/download/pacman
+```
+
+```bash
+sudo pacman -Syu kuizer
+```
+
+The packages are not signed. pacman downloads them over HTTPS from this GitHub repository, and every release updates them.
+
 ### Debian, Ubuntu, Fedora and openSUSE
 
 Each [release](https://github.com/remcostoeten/kuizer/releases/latest) has `.deb` and `.rpm` packages for x86_64, one for the CLI and one for the desktop app.

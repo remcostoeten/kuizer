@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.render.outputs.version }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PLAN: ${{ inputs.plan }}
@@ -121,3 +123,37 @@ jobs:
             git -C "$repo" commit -m "Release $VERSION"
             git -C "$repo" push origin HEAD:master
           done
+
+  pacman-repo:
+    needs: publish
+    if: needs.publish.outputs.version != ''
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.publish.outputs.version }}
+      BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Build the package and the repository database
+        run: |
+          grep --quiet --line-regexp "pkgver=$VERSION" packaging/aur/kuizer-bin/PKGBUILD
+          mkdir -p target/pacman
+          docker run --rm \
+            --volume "$PWD/packaging/aur:/aur:ro" \
+            --volume "$PWD/target/pacman:/out" \
+            archlinux:base-devel bash /aur/build-repo.sh /out
+          ls -l target/pacman
+      - name: Publish to the pacman release
+        run: |
+          if ! gh release view pacman >/dev/null 2>&1; then
+            gh release create pacman --target "$BRANCH" --prerelease --latest=false \
+              --title "pacman repository" \
+              --notes "Package files for pacman, updated by every release. See Arch Linux in the README for how to add the repository."
+          fi
+          gh release upload pacman --clobber target/pacman/*.pkg.tar.zst
+          gh release upload pacman --clobber target/pacman/kuizer.db target/pacman/kuizer.files
