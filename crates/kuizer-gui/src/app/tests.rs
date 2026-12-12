@@ -920,8 +920,8 @@ fn a_narrow_titlebar_never_overlaps_while_refreshing(cx: &mut TestAppContext) {
     let stale = bounds("stale");
     let actions = bounds("titlebar-actions");
     let titlebar = bounds("titlebar");
-    assert!(brand.right() <= search.left());
-    assert!(search.right() <= stale.left());
+    assert!(brand.right() <= stale.left());
+    assert!(stale.right() <= search.left());
     assert!(actions.right() <= titlebar.right());
 }
 

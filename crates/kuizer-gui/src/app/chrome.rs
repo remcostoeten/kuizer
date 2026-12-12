@@ -43,22 +43,17 @@ impl Kuizer {
         });
         let controls = frame::controls(window);
         let custom = controls.is_some();
-        let small = |button: Stateful<Div>| {
-            button
-                .h(unit(size::SEGMENT))
-                .px(unit(space::M))
-                .text_size(unit(font::SMALL))
-        };
         let actions = div()
             .debug_selector(|| "titlebar-actions".to_owned())
             .flex()
             .flex_none()
             .items_center()
-            .gap(unit(space::XS))
+            .gap(unit(space::M))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.render_search(cx))
             .when(scanning, |this| {
                 this.child(
-                    small(self.button(
+                    self.button(
                         "stop-scan",
                         "Stop here",
                         ButtonKind::Ghost,
@@ -67,7 +62,7 @@ impl Kuizer {
                         |app, _, cx| {
                             app.stop_scan(cx);
                         },
-                    ))
+                    )
                     .tip(
                         Tooltip::new("Stop the scan and keep what it found so far")
                             .keys(&[&self.hint(&Command::StopScan)])
@@ -75,14 +70,14 @@ impl Kuizer {
                     ),
                 )
                 .child(
-                    small(self.button(
+                    self.button(
                         "cancel-scan",
                         "Cancel scan",
                         ButtonKind::Secondary,
                         true,
                         cx,
                         |app, _, cx| app.cancel_scan(cx),
-                    ))
+                    )
                     .tip(
                         Tooltip::new("Stop the scan and go back to the start screen")
                             .keys(&[&self.key_hint(Scope::GuiBack, Key::Back)])
@@ -92,16 +87,17 @@ impl Kuizer {
             })
             .when(finished, |this| {
                 this.child(
-                    small(self.button(
+                    self.icon_button(
                         "new-scan",
+                        Icon::Play,
                         "New scan",
-                        ButtonKind::Ghost,
+                        ButtonKind::Secondary,
                         !busy,
                         cx,
                         |app, _, cx| {
                             app.new_scan(cx);
                         },
-                    ))
+                    )
                     .tip(
                         Tooltip::new("Choose another folder or change the scan options")
                             .keys(&[&self.hint(&Command::NewScan)])
@@ -109,8 +105,9 @@ impl Kuizer {
                     ),
                 )
                 .child(
-                    small(self.button(
+                    self.icon_button(
                         "rescan",
+                        Icon::Rescan,
                         "Rescan",
                         ButtonKind::Ghost,
                         !busy,
@@ -120,9 +117,7 @@ impl Kuizer {
                                 app.rescan(cx);
                             }
                         },
-                    ))
-                    .pl(unit(space::S))
-                    .child(ui::kbd(self.hint(&Command::Rescan)))
+                    )
                     .tip(
                         Tooltip::new("Scan the same folders again with the same options")
                             .keys(&[&self.hint(&Command::Rescan)])
@@ -130,76 +125,48 @@ impl Kuizer {
                     ),
                 )
             });
-        let toggle_here = !start && frame::inset(window).is_some();
         let place = if start {
             div()
                 .id("roots")
                 .min_w_0()
                 .truncate()
-                .text_size(unit(font::SMALL))
                 .text_color(theme::faint())
                 .child("Choose what to scan")
         } else {
             theme::mono(div())
                 .id("roots")
-                .flex_shrink_0()
-                .max_w(unit(size::LABEL))
+                .min_w_0()
                 .truncate()
-                .px(unit(space::S))
-                .py(unit(space::XXS))
-                .rounded(theme::radius_tag())
-                .bg(theme::kbd())
-                .text_size(unit(font::SMALL))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(unit(font::CAPTION))
                 .text_color(theme::muted())
                 .tip(tooltip::plain(roots.clone()))
                 .child(roots)
         };
-        let left = div()
+        let place = div()
             .flex()
             .flex_1()
-            .h_full()
+            .min_w_0()
             .items_center()
-            .gap(unit(space::L))
-            .when(toggle_here, |this| this.child(self.sidebar_toggle(cx)))
-            .when(start, |this| this.child(self.brand()))
-            .child(
-                // Absolute, so the path never sets how narrow this side can get.
-                div().relative().flex_1().h_full().child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .gap(unit(space::L))
-                        .overflow_hidden()
-                        .child(place)
-                        .children(self.scan_state()),
-                ),
-            );
-        let right = div()
-            .flex()
-            .flex_1()
-            .items_center()
-            .justify_end()
-            .gap(unit(space::L))
-            .children(stale)
-            .child(actions)
-            .children(controls);
+            .h(unit(size::BADGE))
+            .pl(unit(space::XL))
+            .border_l_1()
+            .border_color(theme::border())
+            .child(place);
         div()
             .id("titlebar")
             .debug_selector(|| "titlebar".to_owned())
             .flex()
             .flex_none()
             .items_center()
-            .gap(unit(space::L))
+            .gap(unit(space::XL))
             .h(unit(size::BAR))
             .min_h(frame::TITLEBAR)
-            .pl(unit(space::L))
-            .when(start, |this| {
-                this.when_some(frame::inset(window), |this, inset| this.pl(inset))
-            })
-            .pr(unit(if custom { space::S } else { space::L }))
+            .px(unit(space::XL))
+            .when_some(frame::inset(window), |this, inset| this.pl(inset))
+            .when(custom, |this| this.pr(unit(space::M)))
+            .border_b_1()
+            .border_color(theme::border())
+            .bg(theme::panel())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::titlebar_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::titlebar_up))
             .on_mouse_move(cx.listener(Self::titlebar_move))
@@ -208,9 +175,16 @@ impl Kuizer {
                     window.show_window_menu(event.position);
                 })
             })
-            .child(left)
-            .child(self.render_search(cx))
-            .child(right)
+            .child(self.brand())
+            .child(place)
+            .children(stale)
+            .child(actions)
+            .children(controls.map(|controls| {
+                controls
+                    .pl(unit(space::M))
+                    .border_l_1()
+                    .border_color(theme::border())
+            }))
     }
 
     pub(super) fn brand(&self) -> Div {
@@ -218,36 +192,95 @@ impl Kuizer {
             .debug_selector(|| "brand".to_owned())
             .flex()
             .flex_none()
-            .items_center()
-            .gap(unit(space::M))
+            .items_baseline()
+            .text_size(unit(font::BRAND))
+            .line_height(relative(1.))
             .font_weight(FontWeight::SEMIBOLD)
-            .child(logo())
             .child("kuizer")
+            .child(div().text_color(theme::focus()).child("."))
     }
 
-    fn render_sidebar_head(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_sidebar_head(&self, cx: &mut Context<Self>) -> Div {
         let collapsed = self.chrome.collapsed;
-        let toggle_here = frame::inset(window).is_none();
         div()
-            .id("sidebar-head")
             .flex()
             .flex_none()
             .items_center()
             .justify_between()
-            .h(unit(size::BAR))
-            .min_h(frame::TITLEBAR)
+            .pb(unit(space::L))
             .when(collapsed, |this| this.justify_center())
-            .when_some(frame::inset(window), |this, inset| this.pl(inset))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::titlebar_down))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::titlebar_up))
-            .on_mouse_move(cx.listener(Self::titlebar_move))
             .when(!collapsed, |this| {
-                this.child(div().pl(unit(space::M)).child(self.brand()))
+                this.pl(unit(space::M)).child(ui::caption("Workspace"))
             })
-            .when(toggle_here, |this| this.child(self.sidebar_toggle(cx)))
+            .child(self.sidebar_toggle(cx))
     }
 
-    /// Where the scan stands, as a dot and a few words after the root path in the titlebar.
+    /// The bar with the title of the open section, its total, where the scan stands and what
+    /// the section offers as a whole.
+    pub(super) fn render_page_bar(&self, cx: &mut Context<Self>) -> Div {
+        let tab = self.list.tab;
+        let can_select = self.report().is_some() && !self.busy();
+        div()
+            .debug_selector(|| "page-header".to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(unit(space::L))
+            .h(unit(size::PAGE_BAR))
+            .px(unit(space::PAGE))
+            .border_b_1()
+            .border_color(theme::border())
+            .child(
+                theme::display(div())
+                    .id("page-title")
+                    .flex_none()
+                    .text_size(unit(font::HEADING))
+                    .tip(tooltip::plain(tab.term().text()))
+                    .child(tab.label()),
+            )
+            .children(
+                self.tab_bytes(tab)
+                    .filter(|&bytes| bytes > 0)
+                    .map(|bytes| ui::figure(theme::bytes(bytes)).text_color(theme::faint())),
+            )
+            .child(div().flex_1())
+            .children(self.scan_state())
+            .when(tab == Tab::Overview, |this| {
+                this.child(self.overview_switch(cx)).child(
+                    self.icon_button(
+                        "explore-disk",
+                        Icon::Folder,
+                        "Explore disk",
+                        ButtonKind::Secondary,
+                        true,
+                        cx,
+                        |app, _, cx| app.go_to(Tab::DiskUsage, cx),
+                    )
+                    .child(icon::sized(Icon::Arrow, theme::text(), size::CHECK))
+                    .tip(tooltip::term(Tab::DiskUsage.term())),
+                )
+            })
+            .when(tab.grades(), |this| {
+                this.child(
+                    self.icon_button(
+                        "select-safe",
+                        Icon::Check,
+                        "Select safe",
+                        ButtonKind::Secondary,
+                        can_select,
+                        cx,
+                        |app, _, cx| {
+                            if app.list.tab.grades() && !app.busy() {
+                                app.select_safe(cx);
+                            }
+                        },
+                    )
+                    .tip(tooltip::term(Term::SelectSafe)),
+                )
+            })
+    }
+
+    /// Where the scan stands, as a dot and a few words in the bar of the section.
     fn scan_state(&self) -> Option<Stateful<Div>> {
         let (dot, text, tip) = match &self.session.phase {
             Phase::Start => return None,
@@ -261,23 +294,17 @@ impl Kuizer {
                     "The scan was stopped early, so some folders and sections are missing. Rescan to get everything",
                 ),
             ),
-            Phase::Ready(report) => {
-                let text = match kuizer::units::since(Some(report.scanned)).as_str() {
-                    "-" => "Scanned just now".to_owned(),
-                    since => format!("Scanned {since}"),
-                };
-                (theme::ok(), text, None)
-            }
+            Phase::Ready(_) => (theme::bar_strong(), "Scan complete".to_owned(), None),
         };
         Some(
-            div()
+            theme::mono(div())
                 .id("scan-state")
                 .flex()
                 .min_w_0()
                 .items_center()
                 .gap(unit(space::S))
-                .text_size(unit(font::SMALL))
-                .text_color(theme::faint())
+                .text_size(unit(font::CAPTION))
+                .text_color(theme::muted())
                 .when_some(tip, |this, tip| this.tip(tooltip::plain(tip)))
                 .child(
                     div()
@@ -387,6 +414,7 @@ impl Kuizer {
     pub(super) fn tab_figure(&self, tab: Tab) -> Option<String> {
         match self.tab_bytes(tab) {
             Some(bytes) if bytes > 0 => Some(theme::bytes(bytes)),
+            _ if tab == Tab::DiskUsage => None,
             _ => self
                 .tab_count(tab)
                 .filter(|&count| count > 0)
@@ -394,7 +422,7 @@ impl Kuizer {
         }
     }
 
-    /// The button at the start of the titlebar that collapses the sidebar to icons and back.
+    /// The button above the sections that collapses the sidebar to icons and back.
     pub(super) fn sidebar_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let collapsed = self.chrome.collapsed;
         let toggle = div()
@@ -407,8 +435,7 @@ impl Kuizer {
             .size(unit(size::SEGMENT))
             .rounded(theme::radius_control())
             .cursor_pointer()
-            .hover(|style| style.bg(theme::hover()))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .hover(|style| style.bg(theme::control()))
             .tip(
                 Tooltip::new(if collapsed {
                     "Show section names"
@@ -418,81 +445,78 @@ impl Kuizer {
                 .keys(&[&self.hint(&Command::Sidebar)])
                 .build(),
             )
-            .child(icon::view(Icon::Sidebar, theme::muted()));
+            .child(icon::view(
+                if collapsed {
+                    Icon::SidebarOpen
+                } else {
+                    Icon::Sidebar
+                },
+                theme::muted(),
+            ));
         self.control(toggle, cx, |app, _, cx| {
             app.chrome.collapsed = !app.chrome.collapsed;
             cx.notify();
         })
     }
 
-    /// The total the scan can free at the top of the sidebar, with a strip that splits it by
-    /// section and marks the open one.
-    fn render_reclaim(&self) -> Option<Div> {
-        let report = self.report()?;
-        let stats = &self.session.report_stats;
-        let total = stats.space();
-        let parts = [
-            (Tab::Artifacts, stats.artifacts.all.bytes),
-            (Tab::Caches, stats.caches.all.bytes),
-            (Tab::AppCaches, stats.app_caches.all.bytes),
-            (Tab::Docker, stats.docker.all.bytes),
-            (Tab::Toolchains, stats.toolchains.all.bytes),
-            (Tab::Trash, stats.trash.all.bytes),
-            (Tab::System, stats.system.all.bytes),
-            (Tab::LargeFiles, stats.big.all.bytes),
-        ];
-        let split = div()
+    /// Which folders the sections list, and when and how fast they were scanned.
+    fn render_source(&self) -> Div {
+        let scanning = matches!(self.session.phase, Phase::Loading(_)) || self.refreshing();
+        let (title, detail) = match &self.session.phase {
+            _ if scanning => ("Scan in progress", "Reading folders".to_owned()),
+            Phase::Ready(report) => (
+                "Local scan",
+                format!(
+                    "{} · {:.1}s",
+                    match kuizer::units::since(Some(report.scanned)).as_str() {
+                        "-" => "just now".to_owned(),
+                        since => since.to_owned(),
+                    },
+                    report.summary.duration.as_secs_f32()
+                ),
+            ),
+            _ => ("No scan", String::new()),
+        };
+        let roots = self
+            .session
+            .roots
+            .iter()
+            .map(|root| display_path(root))
+            .collect::<Vec<_>>()
+            .join(", ");
+        theme::mono(div())
+            .debug_selector(|| "scan-source".to_owned())
             .flex()
-            .gap(unit(space::XXS))
-            .h(unit(size::TRACK))
-            .children(
-                parts
-                    .into_iter()
-                    .filter(|(_, bytes)| *bytes > 0)
-                    .map(|(tab, bytes)| {
+            .flex_col()
+            .flex_none()
+            .gap(unit(space::XS))
+            .mt(unit(space::M))
+            .pt(unit(space::L))
+            .px(unit(space::M))
+            .border_t_1()
+            .border_color(theme::border())
+            .text_size(unit(font::CAPTION))
+            .text_color(theme::faint())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(unit(space::M))
+                    .child(
                         div()
-                            .h_full()
-                            .w(relative(theme::share(bytes, total)))
-                            .min_w(unit(size::MARKER))
-                            .rounded(theme::radius_bar())
-                            .bg(if tab == self.list.tab {
+                            .flex_none()
+                            .size(unit(size::DOT))
+                            .rounded(theme::radius_pill())
+                            .bg(if scanning {
                                 theme::bar()
                             } else {
-                                theme::bar_rest()
-                            })
-                    }),
-            );
-        let disk = report
-            .disks
-            .first()
-            .and_then(|disk| Some((disk.available?, disk.total?)));
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .px(unit(space::M))
-                .pt(unit(space::XS))
-                .pb(unit(space::L))
-                .child(ui::caption("Reclaimable"))
-                .child(
-                    ui::amount(total, font::FIGURE)
-                        .pt(unit(space::XS))
-                        .pb(unit(space::M)),
-                )
-                .child(split)
-                .children(disk.map(|(free, size)| {
-                    ui::tabular(div())
-                        .pt(unit(space::M))
-                        .text_size(unit(font::CAPTION))
-                        .text_color(theme::faint())
-                        .child(format!(
-                            "{} free of {}",
-                            theme::bytes(free),
-                            theme::bytes(size)
-                        ))
-                })),
-        )
+                                theme::bar_strong()
+                            }),
+                    )
+                    .child(title),
+            )
+            .child(div().truncate().child(roots))
+            .child(div().truncate().child(detail))
     }
 
     pub(super) fn developer_mode(&self) -> bool {
@@ -502,17 +526,14 @@ impl Kuizer {
             })
     }
 
-    pub(super) fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let collapsed = self.chrome.collapsed;
-        let head = self.render_sidebar_head(window, cx);
+        let head = self.render_sidebar_head(cx);
         self.chrome
             .stops
             .borrow_mut()
             .within(Some(self.chrome.sidebar_scroll.clone()));
         let mut items: Vec<AnyElement> = Vec::new();
-        if !collapsed {
-            items.extend(self.render_reclaim().map(IntoElement::into_any_element));
-        }
         for tab in Tab::visible(self.developer_mode()) {
             let heading = tab.heading().map(|heading| {
                 if collapsed {
@@ -521,8 +542,8 @@ impl Kuizer {
                     ui::caption(heading)
                         .flex_none()
                         .px(unit(space::M))
-                        .pt(unit(space::L))
-                        .pb(unit(space::S))
+                        .pt(unit(space::XL))
+                        .pb(unit(space::M))
                         .into_any_element()
                 }
             });
@@ -530,7 +551,8 @@ impl Kuizer {
             items.push(self.render_tab(tab, cx).into_any_element());
         }
         self.chrome.stops.borrow_mut().within(None);
-        let settings = ui::nav_item("sidebar-settings", false)
+        let open = self.overlays.settings.is_some();
+        let settings = ui::nav_item("sidebar-settings", open)
             .debug_selector(|| "sidebar-settings".to_owned())
             .when(collapsed, |this| this.justify_center().px_0())
             .tip(
@@ -538,10 +560,13 @@ impl Kuizer {
                     .keys(&[&self.hint(&Command::Settings)])
                     .build(),
             )
-            .child(icon::view(Icon::Settings, theme::faint()))
+            .child(icon::view(
+                Icon::Settings,
+                if open { theme::focus() } else { theme::muted() },
+            ))
             .when(!collapsed, |this| {
                 this.child(div().flex_1().min_w_0().truncate().child("Settings"))
-                    .child(ui::kbd(self.hint(&Command::Settings)))
+                    .child(ui::figure(self.hint(&Command::Settings)).text_color(theme::faint()))
             });
         let settings = self.control(settings, cx, |app, _, cx| app.open_settings(cx));
         div()
@@ -555,11 +580,12 @@ impl Kuizer {
             } else {
                 size::SIDEBAR
             }))
-            .when_some(frame::inset(window).filter(|_| collapsed), |this, inset| {
-                this.min_w(inset)
-            })
-            .pb(unit(space::SURFACE))
-            .px(unit(space::INSET))
+            .pt(unit(space::L))
+            .pb(unit(space::INSET))
+            .px(unit(if collapsed { space::M } else { space::INSET }))
+            .bg(theme::panel())
+            .border_r_1()
+            .border_color(theme::border())
             .child(head)
             .child(
                 div()
@@ -577,18 +603,16 @@ impl Kuizer {
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .pt(unit(space::S))
-                    .border_t_1()
-                    .border_color(theme::border())
-                    .child(settings),
+                    .pt(unit(space::XL))
+                    .child(settings)
+                    .when(!collapsed, |this| this.child(self.render_source())),
             )
     }
 
     pub(super) fn render_tab(&self, tab: Tab, cx: &mut Context<Self>) -> Stateful<Div> {
-        let active = self.list.tab == tab;
+        let active = self.list.tab == tab && self.overlays.settings.is_none();
         let collapsed = self.chrome.collapsed;
         let figure = self.tab_figure(tab);
-        let warn = tab == Tab::Issues && figure.is_some();
         let shortcuts = &self.config.route_shortcuts;
         let hints = shortcuts.enabled && shortcuts.hints;
         let keys: Vec<String> = self
@@ -613,20 +637,30 @@ impl Kuizer {
                 if active {
                     theme::focus()
                 } else {
-                    theme::faint()
+                    theme::muted()
                 },
             ))
             .when(!collapsed, |this| {
-                this.child(div().flex_1().min_w_0().truncate().child(tab.label()))
+                let hinted = !keys.is_empty();
+                this.group("nav")
+                    .child(div().flex_1().min_w_0().truncate().child(tab.label()))
                     .children(figure.map(|figure| {
                         ui::figure(figure)
-                            .text_size(unit(font::SMALL))
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(match (warn, active) {
-                                (true, _) => theme::review(),
-                                (false, true) => theme::muted(),
-                                (false, false) => theme::faint(),
+                            .text_color(if active {
+                                theme::focus()
+                            } else {
+                                theme::faint()
                             })
+                            .when(hinted, |this| {
+                                this.group_hover("nav", |style| style.opacity(0.))
+                            })
+                    }))
+                    .children(keys.first().cloned().map(|key| {
+                        ui::figure(key)
+                            .absolute()
+                            .right(unit(space::M))
+                            .opacity(0.)
+                            .group_hover("nav", |style| style.opacity(1.))
                     }))
             });
         self.control(item, cx, move |app, _, cx| {
@@ -636,21 +670,32 @@ impl Kuizer {
     }
 
     pub(super) fn render_statusbar(&self) -> AnyElement {
-        div()
+        let scanned = match &self.session.phase {
+            Phase::Ready(report) if !self.refreshing() => {
+                match kuizer::units::since(Some(report.scanned)).as_str() {
+                    "-" => "Scanned just now".to_owned(),
+                    since => format!("Scanned {since}"),
+                }
+            }
+            Phase::Failed(_) => "Scan failed".to_owned(),
+            _ => "Scanning".to_owned(),
+        };
+        theme::mono(div())
             .flex()
             .flex_none()
             .items_center()
-            .gap(unit(space::L))
+            .gap(unit(space::XL))
             .h(unit(size::STATUS))
-            .pl(unit(space::S))
-            .pr(unit(space::GUTTER))
+            .px(unit(space::L))
             .border_t_1()
             .border_color(theme::border())
-            .text_size(unit(font::SMALL))
+            .bg(theme::panel())
+            .text_size(unit(font::CAPTION))
             .text_color(theme::faint())
             .child(self.render_mode())
-            .child(self.render_hints())
+            .child(div().flex_none().child(scanned))
             .children(self.render_position())
+            .child(self.render_hints())
             .into_any_element()
     }
 
@@ -658,10 +703,10 @@ impl Kuizer {
         let mode = self.mode();
         let review = self.list.selection.stats().total().review.count;
         let (fill, color) = match mode {
-            keys::Mode::Normal => (theme::hover(), theme::muted()),
+            keys::Mode::Normal => (theme::control(), theme::text()),
             keys::Mode::Visual | keys::Mode::Record => (theme::bar(), theme::on_accent()),
             keys::Mode::Filter => (theme::review_soft(), theme::review()),
-            keys::Mode::Confirm => (theme::danger_solid(), theme::on_danger()),
+            keys::Mode::Confirm => (theme::danger_soft(), theme::danger()),
             keys::Mode::Palette
             | keys::Mode::Settings
             | keys::Mode::Menu
@@ -682,11 +727,13 @@ impl Kuizer {
                     .justify_center()
                     .h(unit(size::CHIP))
                     .min_w(unit(size::MODE))
-                    .px(unit(space::M))
+                    .px(unit(space::S))
                     .rounded(theme::radius_tag())
+                    .border_1()
+                    .border_color(theme::border())
                     .bg(fill)
+                    .text_size(unit(font::TINY))
                     .text_color(color)
-                    .font_weight(FontWeight::SEMIBOLD)
                     .child(mode.label().to_uppercase())
                     .when(mode == keys::Mode::Visual, |this| {
                         this.tip(
@@ -800,7 +847,8 @@ impl Kuizer {
             .flex_1()
             .min_w_0()
             .items_center()
-            .gap(unit(space::L))
+            .justify_end()
+            .gap(unit(space::XL))
             .overflow_hidden()
             .children(
                 hints
@@ -811,7 +859,7 @@ impl Kuizer {
                             .flex()
                             .flex_none()
                             .items_center()
-                            .gap(unit(space::XS))
+                            .gap(unit(space::S))
                             .child(ui::kbd(key))
                             .child(label)
                     }),
@@ -832,28 +880,4 @@ impl Kuizer {
                 .child(format!("{}/{}", row + 1, self.list.rows.len())),
         )
     }
-}
-
-/// The kuizer mark: three bars of falling length on the accent.
-fn logo() -> Div {
-    let line = |width: f32| {
-        div()
-            .w(unit(width))
-            .h(unit(size::MARKER))
-            .rounded(theme::radius_dot())
-            .bg(theme::on_accent())
-    };
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .justify_center()
-        .gap(unit(size::HAIR))
-        .size(unit(size::CHECK))
-        .pl(unit(space::XS))
-        .rounded(theme::radius_tag())
-        .bg(theme::bar())
-        .child(line(size::SWATCH))
-        .child(line(size::DOT))
-        .child(line(size::TRACK))
 }

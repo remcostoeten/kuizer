@@ -317,7 +317,7 @@ impl Kuizer {
                 ..
             })
         ) {
-            self.overlays.toast = None;
+            self.drop_toast(cx);
         }
         let Some((outcome, history)) = message else {
             self.settle(cleaning, HashMap::new(), cx);
@@ -377,7 +377,7 @@ impl Kuizer {
             .collect();
         for key in &deselected {
             self.list.selection.remove(key);
-            self.session.flow.mark(*key);
+            self.session.flow.mark(*key, false);
         }
         if let Phase::Ready(report) = &mut self.session.phase {
             report.history = history;
@@ -396,7 +396,12 @@ impl Kuizer {
     }
 
     pub(super) fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let toast = self.overlays.toast.as_ref()?;
+        let open = self.overlays.toast.is_some();
+        let toast = self
+            .overlays
+            .toast
+            .as_ref()
+            .or(self.overlays.toast_leaving.as_ref())?;
         let dismiss = || {
             self.button(
                 "dismiss-toast",
@@ -552,7 +557,7 @@ impl Kuizer {
                     .child(dismiss()),
             ),
         };
-        Some(panel.into_any_element())
+        Some(ui::rise("toast-rise", open, panel))
     }
 
     pub(super) fn render_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -572,8 +577,9 @@ impl Kuizer {
             Dialog::Finished(finished) => panel
                 .child(
                     div()
+                        .font_family(theme::DISPLAY_FONT)
+                        .font_weight(FontWeight::LIGHT)
                         .text_size(unit(font::TITLE))
-                        .font_weight(FontWeight::SEMIBOLD)
                         .child(if finished.removed == 0 {
                             "Nothing was deleted".to_owned()
                         } else {
@@ -644,7 +650,8 @@ impl Kuizer {
         )
     }
 
-    /// The floating bar that sums up the selection and deletes it, over the bottom of the list.
+    /// The bar docked under the list that sums up the selection and deletes it. It slides out of
+    /// the bottom edge, and whatever floats above it moves along.
     pub(super) fn render_summary(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (stats, shown) = self.session.flow.bar()?;
         let total = stats.total();
@@ -654,8 +661,8 @@ impl Kuizer {
         let lasting = lasting(&stats, mode);
         let trash = self.trashes(&stats);
         let note = match (trash, lasting) {
-            (false, _) => "deleted for good".to_owned(),
-            (true, 0) => "moved to the trash".to_owned(),
+            (false, _) => "Items will be deleted permanently.".to_owned(),
+            (true, 0) => "Items will move to the trash.".to_owned(),
             (true, lasting) => format!(
                 "{} to the trash, {} deleted for good",
                 count - lasting,
@@ -671,100 +678,111 @@ impl Kuizer {
         };
         let ready = self.report().is_some() && !self.busy();
         let lock = self.trash_lock();
-        let bar = floating(div().id("summary-bar"))
+        let close = div()
+            .id("summary-close")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(unit(size::SEGMENT))
+            .rounded(theme::radius_control())
+            .cursor_pointer()
+            .hover(|style| style.bg(theme::hover()))
+            .tip(tooltip::plain("Clear the selection in every tab"))
+            .child(icon::view(Icon::Close, theme::muted()))
+            .on_click(cx.listener(|app, _: &ClickEvent, _, cx| app.clear_selection(cx)));
+        let bar = div()
+            .id("summary-bar")
             .debug_selector(|| "summary-bar".to_owned())
             .flex()
             .items_center()
             .gap(unit(space::L))
-            .min_w(unit(size::SUMMARY))
-            .max_w_full()
-            .p(unit(space::S))
-            .when(shown < 1.0, |this| {
-                this.opacity(shown)
-                    .relative()
-                    .top(unit(space::M * (1.0 - shown)))
-            })
-            .child(
-                theme::mono(ui::tabular(div()))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .h(unit(size::TILE))
-                    .min_w(unit(size::TILE))
-                    .px(unit(space::M))
-                    .rounded(theme::radius_control())
-                    .bg(theme::tile_selected())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(count.to_string()),
-            )
-            .child(
-                ui::tabular(div())
-                    .id("summary-selection")
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(unit(space::XS))
-                    .text_color(theme::muted())
-                    .tip(selection_details(stats))
-                    .child("selected ·")
-                    .child(
-                        div()
-                            .text_color(theme::text())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(theme::bytes(total.all.bytes)),
-                    ),
-            )
-            .when(review > 0, |this| {
-                this.child(
-                    ui::tag(
-                        "summary-review",
-                        format!("{review} review"),
-                        ui::Tone::Review,
-                    )
-                    .tip(tooltip::term(Term::Review)),
-                )
-            })
-            .child(div().flex_1())
+            .w_full()
+            .h(unit(size::SUMMARY_HEIGHT))
+            .px(unit(space::GUTTER))
+            .border_t_1()
+            .border_color(theme::border())
+            .bg(theme::elevated())
+            .occlude()
+            .when(shown < 1.0, |this| this.opacity(shown))
+            .child(close)
             .child(
                 div()
-                    .debug_selector(move || {
-                        if trash && lasting == 0 {
-                            "trash-note".to_owned()
-                        } else {
-                            "permanent-warning".to_owned()
-                        }
-                    })
+                    .flex()
+                    .flex_col()
+                    .flex_1()
                     .min_w_0()
-                    .truncate()
-                    .text_size(unit(font::SMALL))
-                    .text_color(theme::faint())
-                    .child(note),
+                    .gap(unit(space::XXS))
+                    .child(
+                        div()
+                            .id("summary-selection")
+                            .flex()
+                            .items_baseline()
+                            .gap(unit(space::L))
+                            .font_weight(FontWeight::MEDIUM)
+                            .tip(selection_details(stats))
+                            .child(format!("{} selected", plural(count, "item")))
+                            .child(
+                                ui::figure(theme::bytes(total.all.bytes))
+                                    .text_color(theme::focus()),
+                            ),
+                    )
+                    .child(
+                        theme::mono(div())
+                            .flex()
+                            .text_size(unit(font::CAPTION))
+                            .text_color(theme::muted())
+                            .when(review > 0, |this| {
+                                this.child(
+                                    div()
+                                        .id("summary-review")
+                                        .flex_none()
+                                        .text_color(theme::review())
+                                        .tip(tooltip::term(Term::Review))
+                                        .child(format!("{review} review ·\u{a0}")),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .debug_selector(move || {
+                                        if trash && lasting == 0 {
+                                            "trash-note".to_owned()
+                                        } else {
+                                            "permanent-warning".to_owned()
+                                        }
+                                    })
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(note),
+                            ),
+                    ),
             )
             .child(
                 self.button(
                     "clear",
                     "Clear",
-                    ButtonKind::Ghost,
+                    ButtonKind::Secondary,
                     ready,
                     cx,
-                    |app, _, cx| {
-                        if !app.busy() {
-                            app.list.selection.clear();
-                            app.close_remove(cx);
-                            cx.notify();
-                        }
-                    },
+                    |app, _, cx| app.clear_selection(cx),
                 )
                 .flex_none()
-                .pr(unit(space::S))
                 .child(ui::kbd(self.key_hint(Scope::Dialog, Key::Back)))
                 .tip(tooltip::plain("Clear the selection in every tab")),
             )
             .child(
-                self.button(
+                self.icon_button(
                     "trash",
-                    self.delete_label(&stats),
+                    Icon::Trash,
+                    if trash {
+                        self.delete_label(&stats).to_owned()
+                    } else {
+                        format!(
+                            "{} {}",
+                            self.delete_label(&stats),
+                            theme::bytes(total.all.bytes)
+                        )
+                    },
                     if trash {
                         ButtonKind::Primary
                     } else {
@@ -775,33 +793,29 @@ impl Kuizer {
                     |app, _, cx| app.delete(None, cx),
                 )
                 .flex_none()
-                .h(unit(size::TILE))
-                .pl(unit(space::M))
-                .pr(unit(space::S))
-                .gap(unit(space::S))
-                .map(|this| {
-                    let ink = if trash {
-                        theme::on_primary()
-                    } else {
-                        theme::on_danger()
-                    };
-                    let fill = if trash {
-                        theme::kbd()
-                    } else {
-                        theme::kbd_on_danger()
-                    };
-                    this.child(ui::kbd_on(
-                        self.key_hint(Scope::Dialog, Key::Confirm),
-                        fill,
-                        ink,
-                    ))
-                })
+                .child(ui::kbd(self.key_hint(Scope::Dialog, Key::Confirm)))
                 .map(|this| match lock {
                     Some(reason) => this.tip(tooltip::plain(reason)),
                     None => this.tip(tooltip::term(Term::Trash)),
                 }),
             );
-        Some(bar.into_any_element())
+        Some(
+            div()
+                .flex_none()
+                .w_full()
+                .h(unit(size::SUMMARY_HEIGHT * shown))
+                .child(bar)
+                .into_any_element(),
+        )
+    }
+
+    fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        self.list.selection.clear();
+        self.close_remove(cx);
+        cx.notify();
     }
 
     /// Whether removing these items moves any of them to the trash. An empty selection answers
@@ -873,8 +887,8 @@ fn selection_details(
     }
 }
 
-/// The look shared by the bars that float over the bottom of the list: the selection summary,
-/// the toast and the branch confirmation.
+/// The look shared by the bars that float over the bottom of the list: the toast and the
+/// confirmations.
 pub(super) fn floating(bar: Stateful<Div>) -> Stateful<Div> {
     bar.rounded(theme::radius_dialog())
         .bg(theme::elevated())

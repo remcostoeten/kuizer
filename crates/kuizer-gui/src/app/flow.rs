@@ -27,11 +27,25 @@ impl Look {
     }
 }
 
-/// When the summary bar last appeared or went away, and the selection it sums up.
+/// When a row was last toggled, and how far its checkbox was filled at that moment.
+struct Mark {
+    at: Instant,
+    from: f32,
+}
+
+/// When the summary bar last appeared or went away, how visible it was at that moment, and the
+/// selection it sums up.
 struct Shown {
     at: Instant,
     open: bool,
+    from: f32,
     stats: SelectionStats,
+}
+
+impl Shown {
+    fn visible(&self, now: Instant) -> f32 {
+        toward(self.from, self.open, self.at, now)
+    }
 }
 
 /// What a finished cleanup lets go of: `removed` rows fade out and leave the report once the
@@ -46,23 +60,23 @@ struct Settling {
 
 #[derive(Default)]
 pub(super) struct Flow {
-    marks: HashMap<Key, Instant>,
+    marks: HashMap<Key, Mark>,
     bar: Option<Shown>,
     settling: Option<Settling>,
 }
 
 impl Flow {
-    /// Starts the checkbox of a row blending toward its new state. A burst of toggles keeps
-    /// only the latest few, so a held key never grows the map.
-    pub(super) fn mark(&mut self, key: Key) {
+    /// Starts the checkbox of a row blending toward `checked`, from wherever an earlier toggle
+    /// left it. A burst of toggles keeps only the latest few, so a held key never grows the map.
+    pub(super) fn mark(&mut self, key: Key, checked: bool) {
         if motion::reduced() {
             return;
         }
         let now = Instant::now();
-        self.marks
-            .retain(|_, at| now.saturating_duration_since(*at) < motion::STEP);
+        let from = self.check(key, !checked, now);
+        self.marks.retain(|_, mark| fresh(mark.at, now));
         if self.marks.len() < MARKS {
-            self.marks.insert(key, now);
+            self.marks.insert(key, Mark { at: now, from });
         }
     }
 
@@ -78,13 +92,16 @@ impl Flow {
             }
             None if !open => {}
             bar => {
+                let now = Instant::now();
+                let from = bar.as_ref().map_or(0.0, |shown| shown.visible(now));
                 let stats = match bar {
                     Some(shown) if !open => shown.stats,
                     _ => stats,
                 };
                 *bar = Some(Shown {
-                    at: Instant::now(),
+                    at: now,
                     open,
+                    from,
                     stats,
                 });
             }
@@ -93,12 +110,17 @@ impl Flow {
 
     pub(super) fn bar(&self) -> Option<(SelectionStats, f32)> {
         let shown = self.bar.as_ref()?;
-        let blend = progress(shown.at, Instant::now());
-        match (shown.open, blend < 1.0) {
-            (true, _) => Some((shown.stats, blend)),
-            (false, true) => Some((shown.stats, 1.0 - blend)),
-            (false, false) => None,
-        }
+        let visible = shown.visible(Instant::now());
+        (shown.open || visible > 0.0).then_some((shown.stats, visible))
+    }
+
+    /// Whether the summary bar is still rising or sinking, so it needs another frame.
+    pub(super) fn bar_moving(&self) -> bool {
+        !motion::reduced()
+            && self
+                .bar
+                .as_ref()
+                .is_some_and(|shown| fresh(shown.at, Instant::now()))
     }
 
     /// Whether a row is still blending, so the window draws another frame.
@@ -107,16 +129,17 @@ impl Flow {
             return false;
         }
         let now = Instant::now();
-        let fresh = |at: Instant| now.saturating_duration_since(at) < motion::STEP;
         self.settling.is_some()
-            || deleting.is_some_and(fresh)
-            || self.bar.as_ref().is_some_and(|shown| fresh(shown.at))
-            || self.marks.values().any(|at| fresh(*at))
+            || deleting.is_some_and(|at| fresh(at, now))
+            || self.marks.values().any(|mark| fresh(mark.at, now))
     }
 
     fn check(&self, key: Key, checked: bool, now: Instant) -> f32 {
-        let blend = self.marks.get(&key).map_or(1.0, |at| progress(*at, now));
-        if checked { blend } else { 1.0 - blend }
+        self.marks
+            .get(&key)
+            .map_or(f32::from(u8::from(checked)), |mark| {
+                toward(mark.from, checked, mark.at, now)
+            })
     }
 }
 
@@ -209,8 +232,8 @@ impl Kuizer {
         self.refresh_map(cx);
     }
 
-    /// Follows the selection for the summary bar and asks for the next frame while any row or
-    /// the bar is still blending.
+    /// Follows the selection for the summary bar and asks for the next frame while any row is
+    /// still blending. The bar asks for its own frames in `Dock`.
     pub(super) fn animate_rows(&mut self, window: &mut Window) {
         self.session.flow.observe(self.list.selection.stats());
         if self.session.flow.moving(
@@ -233,6 +256,16 @@ impl Kuizer {
     }
 }
 
+fn fresh(since: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(since) < motion::STEP
+}
+
+/// Where a value that left `from` at `since` is now, on its way to 1 when `on` and 0 otherwise.
+fn toward(from: f32, on: bool, since: Instant, now: Instant) -> f32 {
+    let target = f32::from(u8::from(on));
+    from + (target - from) * progress(since, now)
+}
+
 fn progress(since: Instant, now: Instant) -> f32 {
     if motion::reduced() {
         return 1.0;
@@ -250,5 +283,36 @@ fn faded(color: Rgba, weight: f32) -> Rgba {
     Rgba {
         a: color.a * weight,
         ..color
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_toggle_part_way_continues_from_where_the_last_one_was() {
+        let key = (Source::Artifact, 1);
+        let start = Instant::now();
+        let early = start + motion::STEP / 10;
+        let mut flow = Flow::default();
+        flow.marks.insert(
+            key,
+            Mark {
+                at: start,
+                from: 0.0,
+            },
+        );
+        let part = flow.check(key, true, early);
+        assert!(part > 0.0 && part < 1.0);
+        flow.marks.insert(
+            key,
+            Mark {
+                at: early,
+                from: part,
+            },
+        );
+        assert!((flow.check(key, false, early) - part).abs() < f32::EPSILON);
+        assert!(flow.check(key, false, early + motion::STEP).abs() < f32::EPSILON);
     }
 }

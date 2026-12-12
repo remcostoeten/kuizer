@@ -19,7 +19,7 @@ Website and documentation: [kuizer.app](https://kuizer.app), [kuizer.app/docs](h
 </p>
 
 <p align="center">
-  <img src="docs/gui/overview.png" width="100%" alt="The kuizer desktop app after scanning ~/projects: totals for project artifacts, caches and duplicates, with the largest projects and caches listed" />
+  <img src="docs/gui/overview.png" width="100%" alt="The kuizer desktop app after a scan: how much space can be reclaimed on a disk scale, the biggest safe wins and the space each section takes" />
 </p>
 <p align="center">
   <sub>The desktop app on Linux. The same scan runs in the terminal as <code>kuizer</code>.</sub>
@@ -114,7 +114,7 @@ Each run records its policy name in `kuizer history`, and `kuizer dashboard` gro
 The sidebar lists the general cleanup sections before the developer ones. The Overview shows a disk usage bar and the biggest safe wins across sources. Shift+1 to Shift+9 jump to Overview, Disk Explorer, App caches, Trash, System, Large files, Project artifacts, Developer caches and Toolchains; Ctrl+Tab and the command palette reach every section, including Docker, Git repositories, Duplicates, History and Issues. The Disk Explorer shows the measured folders as a treemap. Pressing `m` opens the space map: the scanned folders and developer caches as tiles sized by what they hold. Enter or a click opens a folder and shows each item inside as its own tile; Backspace goes back.
 
 <p align="center">
-  <img src="docs/gui/artifacts.png" width="100%" alt="The project artifacts list with several rows selected and the floating summary bar showing the item count and total size before they are deleted" />
+  <img src="docs/gui/artifacts.png" width="100%" alt="The project artifacts list with three rows selected and the selection bar under the list showing the item count and total size before they are deleted" />
 </p>
 
 In a list, `j`/`k` or the arrow keys move the cursor, Space selects a row, Shift-click selects a range, and `/` filters by path or name. While anything is selected, a bar above the status bar shows the item count, total size, how many items are marked `review` and whether they are deleted for good or moved to the trash. For project artifacts, developer caches, app caches, toolchains and Docker objects, Enter, Delete or `d` deletes the selection at once; a held key never deletes. Emptying rows from Trash opens an inline confirmation in the footer warning that the deletion cannot be undone. Large files are personal files: Select all and range selection skip them, they always move to the trash, and the inline confirmation requires typing the item count first. They can be filtered by file kind. System rows are cleaned through each package tool's own command, with `pkexec` asking for administrator rights where needed. Right-click a row, or press the Menu key or Shift+F10, to reveal it in the file manager, copy its path, delete only that item, or exclude it from every later scan.
@@ -122,7 +122,7 @@ In a list, `j`/`k` or the arrow keys move the cursor, Space selects a row, Shift
 Ctrl+K (Cmd+K on macOS) opens a command palette with every action, section and recent folder, and `?` lists all shortcuts. Settings sit in the sidebar footer and behind Ctrl+, (Cmd+,): a dark or light theme, motion on or off, how the sidebar opens and whether the section keys show. They write to the same config file the CLI reads. Ctrl+B collapses the sidebar to a strip of icons. Tab and Shift+Tab move a focus ring through every button, toggle, sidebar item and the list itself. Enter or Space presses a control, Enter on a section opens it and moves to its list, and Esc goes back to the list.
 
 <p align="center">
-  <img src="docs/gui/light.png" width="100%" alt="The desktop app in the light theme with the settings panel open over the overview" />
+  <img src="docs/gui/light.png" width="100%" alt="The settings page of the desktop app in the light theme" />
 </p>
 
 ```sh

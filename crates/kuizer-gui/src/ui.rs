@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, Div, ElementId, FontFeatures, FontWeight, ParentElement,
-    Rgba, SharedString, Stateful, Styled, div, prelude::*, relative,
+    PathBuilder, Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, relative,
 };
 
 use crate::glossary::Term;
@@ -25,52 +25,90 @@ pub fn button(
     kind: ButtonKind,
     enabled: bool,
 ) -> Stateful<Div> {
-    let (background, foreground, hover, hover_text) = match kind {
+    button_base(id, kind, enabled).child(label.into())
+}
+
+/// A button with an icon in front of its label.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon: Icon,
+    label: impl Into<SharedString>,
+    kind: ButtonKind,
+    enabled: bool,
+) -> Stateful<Div> {
+    button_base(id, kind, enabled)
+        .child(icon::sized(icon, kind.ink(), size::GLYPH + space::XXS))
+        .child(label.into())
+}
+
+impl ButtonKind {
+    fn ink(self) -> Rgba {
+        match self {
+            Self::Primary => theme::focus(),
+            Self::Secondary => theme::text(),
+            Self::Ghost => theme::muted(),
+            Self::Danger => theme::danger(),
+        }
+    }
+}
+
+fn button_base(id: impl Into<ElementId>, kind: ButtonKind, enabled: bool) -> Stateful<Div> {
+    let (background, border, hover, pressed) = match kind {
         ButtonKind::Primary => (
-            theme::primary(),
-            theme::on_primary(),
-            theme::text(),
-            theme::on_primary(),
+            theme::selected(),
+            theme::action_border(),
+            theme::selected_hover(),
+            theme::selected_pressed(),
         ),
         ButtonKind::Secondary => (
+            theme::control(),
+            theme::border(),
             theme::hover(),
-            theme::text(),
-            theme::border_strong(),
-            theme::text(),
+            theme::pressed(),
         ),
         ButtonKind::Ghost => (
             theme::transparent(),
-            theme::muted(),
+            theme::transparent(),
+            theme::control(),
             theme::hover(),
-            theme::text(),
         ),
         ButtonKind::Danger => (
-            theme::danger_solid(),
-            theme::on_danger(),
+            theme::danger_soft(),
+            theme::danger_border(),
             theme::danger_hover(),
-            theme::on_danger(),
+            theme::danger_pressed(),
         ),
     };
     let base = div()
         .id(id)
         .flex()
         .items_center()
-        .gap(unit(space::M))
+        .gap(unit(space::S))
         .h(unit(size::CONTROL))
-        .px(unit(space::L))
-        .rounded(theme::radius_button())
-        .text_size(unit(font::BODY))
-        .font_weight(if kind == ButtonKind::Danger {
-            FontWeight::SEMIBOLD
+        .px(unit(if kind == ButtonKind::Ghost {
+            space::S
         } else {
-            FontWeight::MEDIUM
-        })
+            space::INSET
+        }))
+        .rounded(theme::radius_button())
+        .border_1()
+        .border_color(border)
+        .font_family(theme::FONT)
+        .text_size(unit(font::SMALL))
+        .font_weight(FontWeight::MEDIUM)
         .bg(background)
-        .text_color(foreground)
-        .child(label.into());
+        .text_color(kind.ink());
     if enabled {
         base.cursor_pointer()
-            .hover(move |style| style.bg(hover).text_color(hover_text))
+            .hover(move |style| {
+                let style = style.bg(hover);
+                if kind == ButtonKind::Ghost {
+                    style.text_color(theme::text())
+                } else {
+                    style
+                }
+            })
+            .active(move |style| style.bg(pressed))
     } else {
         base.opacity(theme::DISABLED)
     }
@@ -86,12 +124,7 @@ pub fn check_mark(weight: f32) -> Div {
         a: color.a * weight,
         ..color
     };
-    check_box(if weight >= 0.5 {
-        theme::bar()
-    } else {
-        theme::border_strong()
-    })
-    .when(weight > 0.0, |this| {
+    check_box(theme::mix(theme::bar(), theme::faint(), weight)).when(weight > 0.0, |this| {
         this.bg(faded(theme::bar())).child(icon::sized(
             Icon::Check,
             faded(theme::on_accent()),
@@ -132,25 +165,21 @@ pub fn switch(on: bool) -> Div {
         .w(unit(size::SWITCH))
         .h(unit(size::SWITCH_HEIGHT))
         .p(unit(space::XXS))
-        .rounded(theme::radius_pill())
+        .rounded(theme::radius_control())
         .border_1()
-        .border_color(if on {
-            theme::bar()
+        .border_color(if on { theme::bar() } else { theme::border() })
+        .bg(if on {
+            theme::selected()
         } else {
-            theme::border_strong()
+            theme::control()
         })
-        .bg(if on { theme::bar() } else { theme::track() })
         .child(
             div()
                 .size(unit(
                     size::SWITCH_HEIGHT - 2. * space::XXS - 2. * size::HAIR,
                 ))
-                .rounded(theme::radius_pill())
-                .bg(if on {
-                    theme::on_accent()
-                } else {
-                    theme::muted()
-                }),
+                .rounded(theme::radius_checkbox())
+                .bg(if on { theme::bar() } else { theme::faint() }),
         )
 }
 
@@ -160,87 +189,142 @@ pub fn card(title: impl Into<SharedString>) -> Div {
         .flex_col()
         .min_w_0()
         .gap(unit(space::L))
-        .p(unit(space::GUTTER))
+        .px(unit(space::XL))
+        .pt(unit(space::L))
+        .pb(unit(space::XL))
         .rounded(theme::radius_panel())
-        .bg(theme::elevated())
+        .bg(theme::panel())
         .border_1()
         .border_color(theme::border())
-        .child(heading(title))
+        .child(self::title(title))
+}
+
+/// The title of a panel or a dialog, in the light serif.
+pub fn title(text: impl Into<SharedString>) -> Div {
+    theme::display(div())
+        .text_size(unit(font::TITLE))
+        .text_color(theme::text())
+        .child(text.into())
+}
+
+/// @name section_header
+/// @description The title of an unframed part of a page with a small note at the right end.
+///
+/// @example
+/// ui::section_header("Largest folders", ui::note("3 FOLDERS"))
+pub fn section_header(title: impl Into<SharedString>, end: impl IntoElement) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap(unit(space::M))
+        .pt(unit(space::L))
+        .pb(unit(space::L))
+        .child(self::title(title))
+        .child(end)
+}
+
+/// A count or total next to a title, in the smallest monospace type.
+pub fn note(text: impl Into<SharedString>) -> Div {
+    theme::mono(div())
+        .flex_none()
+        .text_size(unit(font::TINY))
+        .text_color(theme::faint())
+        .child(text.into())
+}
+
+/// @name frame
+/// @description A panel inside a second hairline border with a cross on each corner.
+///
+/// @example
+/// ui::frame(div().child(rows))
+pub fn frame(content: Div) -> Div {
+    const REACH: f32 = 7.;
+    let cross = || {
+        theme::mono(div())
+            .absolute()
+            .text_size(unit(font::BODY))
+            .line_height(unit(font::BODY))
+            .text_color(theme::faint())
+            .child("+")
+    };
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .p(unit(space::XS - size::HAIR))
+        .rounded(theme::radius_dialog())
+        .border_1()
+        .border_color(theme::border())
+        .child(
+            content
+                .flex()
+                .flex_col()
+                .flex_1()
+                .rounded(theme::radius_tag())
+                .border_1()
+                .border_color(theme::border())
+                .bg(theme::panel()),
+        )
+        .child(cross().top(unit(-REACH)).left(unit(-REACH / 2.)))
+        .child(cross().top(unit(-REACH)).right(unit(-REACH / 2.)))
+        .child(cross().bottom(unit(-REACH)).left(unit(-REACH / 2.)))
+        .child(cross().bottom(unit(-REACH)).right(unit(-REACH / 2.)))
+}
+
+/// @name hatch
+/// @description A hatched band that separates two parts of a page, with its number and name at
+/// the right end.
+///
+/// @example
+/// ui::hatch("01 / RECLAIM")
+pub fn hatch(label: impl Into<SharedString>) -> Div {
+    let lines = canvas(
+        |_, _, _| {},
+        |area, (), window, _| {
+            let rem = window.rem_size();
+            let step = unit(size::HATCH_STEP).to_pixels(rem);
+            let mut path = PathBuilder::stroke(unit(size::HAIR / 2.).to_pixels(rem));
+            let mut x = area.left() - area.size.height;
+            while x < area.right() {
+                path.move_to(point(x, area.bottom()));
+                path.line_to(point(x + area.size.height, area.top()));
+                x += step;
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, theme::border());
+            }
+        },
+    )
+    .absolute()
+    .size_full();
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_end()
+        .h(unit(size::HATCH))
+        .pr(unit(space::XL))
+        .overflow_hidden()
+        .border_t_1()
+        .border_b_1()
+        .border_color(theme::border())
+        .child(lines)
+        .child(
+            note(label)
+                .relative()
+                .px(unit(space::M))
+                .bg(theme::background()),
+        )
 }
 
 pub fn heading(title: impl Into<SharedString>) -> Div {
     theme::label(div())
         .text_color(theme::faint())
         .child(title.into().to_uppercase())
-}
-
-/// @name amount
-/// @description A size set as a figure: the number at `size` and its unit smaller and muted
-/// after it, as the sidebar total and section headers show it.
-///
-/// @example
-/// ui::amount(bytes, font::FIGURE)
-pub fn amount(bytes: u64, size: f32) -> Div {
-    let text = theme::bytes(bytes);
-    let (number, suffix) = text.split_once(' ').unwrap_or((text.as_str(), ""));
-    tabular(
-        div()
-            .flex()
-            .items_baseline()
-            .gap(unit(space::XS))
-            .child(
-                div()
-                    .text_size(unit(size))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(number.to_owned()),
-            )
-            .child(
-                div()
-                    .text_size(unit(font::BODY))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::muted())
-                    .child(suffix.to_owned()),
-            ),
-    )
-}
-
-/// @name gauge
-/// @description The short bar next to a size in a table row, filled to `fraction`.
-///
-/// @example
-/// ui::gauge(0.4, theme::bar_mid(), theme::track())
-pub fn gauge(fraction: f32, fill: Rgba, track: Rgba) -> Div {
-    div()
-        .flex_none()
-        .w(unit(size::GAUGE))
-        .h(unit(size::TRACK))
-        .rounded(theme::radius_bar())
-        .bg(track)
-        .overflow_hidden()
-        .child(
-            div()
-                .h_full()
-                .w(relative(fraction.clamp(0.0, 1.0)))
-                .min_w(unit(size::SLIVER))
-                .rounded(theme::radius_bar())
-                .bg(fill),
-        )
-}
-
-/// @name tone_of
-/// @description The neutral fill for a size: stronger for larger sizes, so the biggest items
-/// stand out in a list without a hue.
-///
-/// @example
-/// let fill = ui::tone_of(candidate.usage.allocated);
-pub fn tone_of(bytes: u64) -> Rgba {
-    const MB: u64 = 1 << 20;
-    match bytes {
-        _ if bytes >= 1 << 30 => theme::bar_strong(),
-        _ if bytes >= 100 * MB => theme::bar_mid(),
-        _ if bytes >= MB => theme::bar_soft(),
-        _ => theme::bar_rest(),
-    }
 }
 
 /// @name caption
@@ -277,9 +361,8 @@ pub fn stat(
                 .child(label.into()),
         )
         .child(tabular(
-            div()
+            theme::display(div())
                 .text_size(unit(font::FIGURE))
-                .font_weight(FontWeight::SEMIBOLD)
                 .child(value.into()),
         ))
         .child(
@@ -291,6 +374,7 @@ pub fn stat(
         )
 }
 
+/// A name, a thin bar filled to `fraction` and a value on one line, with a rule under it.
 pub fn bar_row(
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,
@@ -298,36 +382,41 @@ pub fn bar_row(
     fill: Rgba,
 ) -> Div {
     div()
+        .group("bar-row")
         .flex()
-        .flex_col()
-        .gap(unit(space::XS))
+        .flex_none()
+        .items_center()
+        .gap(unit(space::L))
+        .h(unit(size::SPACE_ROW))
+        .border_b_1()
+        .border_color(theme::border())
+        .text_size(unit(font::SMALL))
+        .text_color(theme::muted())
+        .hover(|style| style.text_color(theme::text()))
         .child(
             div()
-                .flex()
-                .gap(unit(space::M))
-                .child(div().flex_1().min_w_0().truncate().child(label.into()))
-                .child(tabular(
-                    div()
-                        .flex_none()
-                        .text_color(theme::muted())
-                        .child(value.into()),
-                )),
+                .flex_1()
+                .min_w_0()
+                .max_w(unit(size::LABEL))
+                .truncate()
+                .child(label.into()),
         )
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .h(unit(size::TRACK))
-                .w_full()
-                .rounded(theme::radius_bar())
                 .bg(theme::track())
                 .child(
                     div()
                         .h_full()
                         .w(relative(fraction))
                         .min_w(unit(size::SLIVER))
-                        .rounded(theme::radius_bar())
-                        .bg(fill),
+                        .bg(fill)
+                        .group_hover("bar-row", |style| style.bg(theme::bar())),
                 ),
         )
+        .child(figure(value).min_w(unit(size::FIGURE)))
 }
 
 pub fn empty(text: impl Into<SharedString>) -> Div {
@@ -335,6 +424,29 @@ pub fn empty(text: impl Into<SharedString>) -> Div {
         .p(unit(space::GUTTER))
         .text_color(theme::faint())
         .child(text.into())
+}
+
+/// @name rise
+/// @description Lets a bar over the bottom of the content rise in when it opens and sink away
+/// when it closes, over one motion step. With `appearance.motion` off it stands still.
+///
+/// @example
+/// let bar = rise("toast-rise", open, panel);
+pub fn rise(id: &'static str, open: bool, bar: impl Styled + IntoElement + 'static) -> AnyElement {
+    if motion::reduced() {
+        return bar.into_any_element();
+    }
+    bar.with_animation(
+        (id, usize::from(open)),
+        Animation::new(motion::STEP).with_easing(motion::ease_out),
+        move |bar, progress| {
+            let shown = if open { progress } else { 1.0 - progress };
+            bar.opacity(shown)
+                .relative()
+                .top(unit(space::M * (1.0 - shown)))
+        },
+    )
+    .into_any_element()
 }
 
 /// @name appear
@@ -375,36 +487,44 @@ pub fn segment(
 ) -> Stateful<Div> {
     div()
         .id(id)
-        .px(unit(space::L))
-        .h(unit(size::SEGMENT))
+        .relative()
         .flex()
+        .flex_none()
         .items_center()
-        .rounded(theme::radius_tag())
+        .h(unit(size::SEGMENT))
+        .px(unit(space::INSET))
         .cursor_pointer()
         .text_size(unit(font::SMALL))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(if active {
             theme::text()
         } else {
             theme::muted()
         })
-        .when(active, |this| {
-            this.bg(theme::border_strong())
-                .font_weight(FontWeight::MEDIUM)
+        .bg(if active {
+            theme::hover()
+        } else {
+            theme::background()
         })
         .when(!active, |this| {
-            this.hover(|style| style.bg(theme::hover()).text_color(theme::text()))
+            this.hover(|style| style.bg(theme::control()).text_color(theme::text()))
+                .active(|style| style.bg(theme::hover()))
         })
         .child(label.into())
 }
 
+/// The bordered box around the choices of a segmented control. Its fill shows through the gaps
+/// as the rules between the choices.
 pub fn segments() -> Div {
     div()
         .flex()
         .flex_none()
-        .gap(unit(space::XXS))
-        .p(unit(space::XXS))
+        .gap(unit(size::HAIR))
         .rounded(theme::radius_control())
-        .bg(theme::background())
+        .border_1()
+        .border_color(theme::border())
+        .bg(theme::border())
+        .overflow_hidden()
 }
 
 pub fn option_row(label: impl Into<SharedString>, hint: impl Into<SharedString>) -> Div {
@@ -412,6 +532,7 @@ pub fn option_row(label: impl Into<SharedString>, hint: impl Into<SharedString>)
         .flex()
         .items_center()
         .gap(unit(space::XL))
+        .min_h(unit(size::INPUT))
         .py(unit(space::row_y()))
         .border_t_1()
         .border_color(theme::border())
@@ -438,7 +559,7 @@ pub fn kbd(key: impl Into<SharedString>) -> Div {
 
 /// A key badge on a filled control, in the colors that read on that fill.
 pub fn kbd_on(key: impl Into<SharedString>, fill: Rgba, color: Rgba) -> Div {
-    div()
+    theme::mono(div())
         .flex()
         .flex_none()
         .items_center()
@@ -447,10 +568,11 @@ pub fn kbd_on(key: impl Into<SharedString>, fill: Rgba, color: Rgba) -> Div {
         .h(unit(size::KEY))
         .px(unit(space::XS))
         .rounded(theme::radius_tag())
+        .border_1()
+        .border_color(theme::border())
         .bg(fill)
         .text_color(color)
-        .font_weight(FontWeight::MEDIUM)
-        .map(theme::label)
+        .text_size(unit(font::TINY))
         .child(key.into())
 }
 
@@ -463,34 +585,22 @@ pub enum Tone {
 }
 
 pub fn tag(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone) -> Stateful<Div> {
-    let (background, foreground) = match tone {
-        Tone::Neutral => (theme::kbd(), theme::muted()),
-        Tone::Safe => (theme::transparent(), theme::faint()),
-        Tone::Review => (theme::review_soft(), theme::review()),
-        Tone::Danger => (theme::transparent(), theme::danger()),
-    };
-    theme::label(div())
+    theme::mono(div())
         .id(id)
         .flex()
         .flex_none()
         .items_center()
-        .gap(unit(space::S))
         .h(unit(size::BADGE))
-        .when(matches!(tone, Tone::Neutral | Tone::Review), |this| {
-            this.px(unit(space::S))
-        })
+        .px(unit(space::S - size::HAIR))
         .rounded(theme::radius_tag())
-        .bg(background)
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(foreground)
-        .when(tone == Tone::Safe, |this| {
-            this.child(
-                div()
-                    .size(unit(size::DOT))
-                    .flex_none()
-                    .rounded(theme::radius_pill())
-                    .bg(theme::ok()),
-            )
+        .border_1()
+        .border_color(theme::border())
+        .bg(theme::kbd())
+        .text_size(unit(font::TINY))
+        .text_color(match tone {
+            Tone::Neutral | Tone::Safe => theme::muted(),
+            Tone::Review => theme::review(),
+            Tone::Danger => theme::danger(),
         })
         .child(label.into())
 }
@@ -510,19 +620,16 @@ pub fn tabular<E: Styled>(mut element: E) -> E {
 }
 
 /// @name figure
-/// @description A size or count in a table or the sidebar: tabular digits, right aligned, with
-/// more weight than the text around it.
+/// @description A size or count in a table or the sidebar: monospace and right aligned.
 ///
 /// @example
 /// ui::figure(theme::bytes(bytes))
 pub fn figure(value: impl Into<SharedString>) -> Div {
-    tabular(
-        div()
-            .flex_none()
-            .text_right()
-            .font_weight(FontWeight::MEDIUM)
-            .child(value.into()),
-    )
+    theme::mono(div())
+        .flex_none()
+        .text_right()
+        .text_size(unit(font::CAPTION))
+        .child(value.into())
 }
 
 /// @name marker
@@ -549,20 +656,25 @@ pub fn nav_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .flex_none()
         .items_center()
         .gap(unit(space::M))
-        .h(unit(size::row()))
+        .h(unit(size::NAV))
         .px(unit(space::M))
         .rounded(theme::radius_control())
+        .border_1()
+        .border_color(if active {
+            theme::selected_border()
+        } else {
+            theme::transparent()
+        })
         .cursor_pointer()
         .text_color(if active {
-            theme::text()
+            theme::focus()
         } else {
             theme::muted()
         })
-        .when(active, |this| {
-            this.bg(theme::hover()).font_weight(FontWeight::MEDIUM)
-        })
+        .when(active, |this| this.bg(theme::selected()))
         .when(!active, |this| {
-            this.hover(|style| style.bg(theme::hover_row()).text_color(theme::text()))
+            this.hover(|style| style.bg(theme::control()).text_color(theme::text()))
+                .active(|style| style.bg(theme::hover()))
         })
 }
 
@@ -583,6 +695,8 @@ pub fn toolbar() -> Div {
         .min_h(unit(size::toolbar()))
         .px(unit(space::GUTTER))
         .py(unit(space::bar_y()))
+        .border_b_1()
+        .border_color(theme::border())
         .text_color(theme::muted())
 }
 

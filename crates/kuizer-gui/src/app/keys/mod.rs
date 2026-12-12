@@ -769,6 +769,7 @@ impl Kuizer {
             self.list.filtering = false;
             self.list.asked = None;
         }
+        self.overlays.settings = None;
         self.list.tab = tab;
         self.ensure_map(cx);
         if tab == Tab::Duplicates {
@@ -1294,7 +1295,7 @@ impl Kuizer {
     fn scan_folder(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.list.selection.clear();
         self.list.rows.clear();
-        self.overlays.toast = None;
+        self.drop_toast(cx);
         self.session.stale = None;
         self.set_phase(Phase::Start, cx);
         self.show_folder(path);

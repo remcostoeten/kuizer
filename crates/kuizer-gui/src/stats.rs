@@ -483,18 +483,6 @@ impl ReportStats {
         }
     }
 
-    /// Everything the space bar and the stat cards count as removable.
-    pub fn space(&self) -> u64 {
-        self.artifacts.all.bytes
-            + self.caches.all.bytes
-            + self.app_caches.all.bytes
-            + self.toolchains.all.bytes
-            + self.docker.all.bytes
-            + self.trash.all.bytes
-            + self.system.all.bytes
-            + self.big.all.bytes
-    }
-
     pub fn charts(&self, report: &Report) -> &Charts {
         self.charts.get_or_init(|| {
             let mut projects = report.by_project();

@@ -5,6 +5,8 @@ use super::confirm::Explored;
 use super::*;
 use crate::squarify::{self, Rect};
 
+/// How much of the page the list takes next to the treemap.
+const LIST_SHARE: f32 = 0.37;
 /// The size the layout assumes before the treemap has been painted once.
 const FALLBACK: (f32, f32) = (960., 240.);
 /// The smallest tile, in pixels, that shows its name and size.
@@ -240,12 +242,8 @@ impl Kuizer {
         let (other_bytes, other_count) =
             level.map_or((0, 0), |node| (node.other_bytes, node.other_count));
         let header = table_header()
-            .child(div().w(unit(size::ICON)))
-            .child(column(col::XXL).child("NAME"))
-            .child(div().flex_1().child("SHARE"))
-            .child(head(col::M, "Size", Term::Size).text_right())
-            .child(column(col::M).text_right().child("FILES"))
-            .child(column(size::ACTIONS).text_right().child(""));
+            .child(div().flex_1().child("NAME"))
+            .child(head(col::M, "Size", Term::Size).text_right());
         let listed = self.listed(Tab::DiskUsage);
         let count = listed.slots.len();
         let list = self
@@ -280,11 +278,7 @@ impl Kuizer {
                 .min_h_0()
                 .when(count > 0, |this| this.child(self.list_body(list)))
                 .when(other_bytes > 0, |this| {
-                    this.child(other_row(
-                        other_bytes,
-                        other_count,
-                        level.map_or(0, |node| node.allocated),
-                    ))
+                    this.child(other_row(other_bytes, other_count))
                 })
                 .into_any_element()
         };
@@ -292,16 +286,37 @@ impl Kuizer {
             .flex()
             .flex_col()
             .size_full()
-            .child(bar)
-            .child(map)
             .child(toolbar)
-            .child(table(header, body))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_basis(relative(1. - LIST_SHARE))
+                            .min_w_0()
+                            .border_r_1()
+                            .border_color(theme::border())
+                            .child(bar)
+                            .child(map),
+                    )
+                    .child(
+                        table(header, body)
+                            .flex_basis(relative(LIST_SHARE))
+                            .min_w_0(),
+                    ),
+            )
             .child(
                 div()
                     .debug_selector(|| "explorer-footer".to_owned())
                     .flex_none()
                     .px(unit(space::GUTTER))
                     .py(unit(space::S))
+                    .border_t_1()
+                    .border_color(theme::border())
                     .text_size(unit(font::SMALL))
                     .text_color(theme::muted())
                     .child(format!(
@@ -422,8 +437,8 @@ impl Kuizer {
             .flex_none()
             .items_center()
             .gap(unit(space::L))
-            .px(unit(space::GUTTER))
-            .py(unit(space::S))
+            .px(unit(space::XL))
+            .py(unit(space::L))
             .child(up)
             .child(
                 div()
@@ -435,6 +450,8 @@ impl Kuizer {
                     .items_center()
                     .gap(unit(space::XXS))
                     .overflow_hidden()
+                    .font_family(theme::MONO_FONT)
+                    .text_size(unit(font::CAPTION))
                     .children(crumbs),
             )
             .child(
@@ -501,21 +518,18 @@ impl Kuizer {
                 .into_any_element()
         };
         div()
-            .flex_none()
-            .px(unit(space::GUTTER))
-            .pb(unit(space::M))
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .px(unit(space::XL))
+            .pb(unit(space::XL))
             .child(
                 div()
                     .id("explorer-map")
                     .debug_selector(|| "explorer-map".to_owned())
                     .relative()
-                    .h(unit(size::MAP))
-                    .w_full()
+                    .size_full()
                     .overflow_hidden()
-                    .rounded(theme::radius_panel())
-                    .bg(theme::elevated())
-                    .border_1()
-                    .border_color(theme::border())
                     .child(probe)
                     .child(layer),
             )
@@ -551,15 +565,19 @@ impl Kuizer {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .gap(unit(size::HAIR))
-            .px(unit(space::S))
-            .py(unit(space::XS))
+            .justify_end()
+            .gap(unit(space::XXS))
+            .px(unit(space::INSET))
+            .py(unit(space::M))
+            .rounded(theme::radius_checkbox())
             .bg(fill)
-            .when(node.is_dir, |this| {
-                this.border_1().border_color(theme::border_strong())
+            .border_1()
+            .border_color(if focused {
+                theme::focus()
+            } else {
+                theme::border()
             })
-            .when(focused, |this| this.border_2().border_color(theme::focus()))
-            .hover(|style| style.opacity(theme::DIM))
+            .hover(|style| style.border_color(theme::focus()))
             .when_some(edge, |this, edge| {
                 this.child(
                     div()
@@ -576,13 +594,17 @@ impl Kuizer {
                     div()
                         .truncate()
                         .text_size(unit(font::SMALL))
-                        .text_color(theme::text())
+                        .text_color(if focused {
+                            theme::focus()
+                        } else {
+                            theme::text()
+                        })
                         .child(node.name.clone()),
                 )
             })
             .when(labelled, |this| {
                 this.child(
-                    div()
+                    theme::mono(div())
                         .truncate()
                         .text_size(unit(font::CAPTION))
                         .text_color(theme::muted())
@@ -600,7 +622,7 @@ impl Kuizer {
             .top(relative(rect.y / height))
             .w(relative(rect.w / width))
             .h(relative(rect.h / height))
-            .p(unit(size::HAIR))
+            .p(unit(space::XXS))
             .cursor_pointer()
             .tip(details.build())
             .on_click(cx.listener(move |app, _: &ClickEvent, _, cx| {
@@ -634,14 +656,10 @@ impl Kuizer {
         let entries = self.explorer_children();
         let listed = self.listed(Tab::DiskUsage);
         let cursor = self.cursor_target();
-        let largest = self.explorer_level().map_or_else(
-            || entries.iter().map(|node| node.allocated).sum(),
-            |node| node.allocated,
-        );
         range
             .filter_map(|row| {
                 let node = entries.get(listed.slots.get(row)?.0)?;
-                Some(self.explorer_row(row, node, largest, cursor.as_ref(), cx))
+                Some(self.explorer_row(row, node, cursor.as_ref(), cx))
             })
             .collect()
     }
@@ -650,7 +668,6 @@ impl Kuizer {
         &self,
         index: usize,
         node: &UsageNode,
-        whole: u64,
         cursor: Option<&Target>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -658,15 +675,8 @@ impl Kuizer {
         let row = table_row(("explorer-row", key), false)
             .debug_selector(move || format!("explorer-row-{index}"));
         let target = Target::Row(Tab::DiskUsage, node.path.clone());
-        let refusal = self.explorer_refusal(&node.path);
-        let open_path = node.path.clone();
-        let reveal_path = node.path.clone();
-        let trash_path = node.path.clone();
         let cursor_path = node.path.clone();
         let is_dir = node.is_dir;
-        let action = |id: &'static str, label: &'static str| {
-            ui::segment((id, key), label, false).debug_selector(move || format!("{id}-{index}"))
-        };
         self.menu_row(row, target, cursor, cx)
             .child(icon::view(
                 if node.is_dir {
@@ -677,82 +687,34 @@ impl Kuizer {
                 theme::muted(),
             ))
             .child(
-                column(col::XXL)
+                div()
                     .id(("explorer-name", key))
                     .flex()
+                    .flex_1()
+                    .min_w_0()
                     .items_center()
                     .gap(unit(space::S))
                     .overflow_hidden()
-                    .tip(tooltip::path(&node.path))
+                    .font_family(theme::FONT)
+                    .text_size(unit(font::SMALL))
+                    .tip(
+                        Tooltip::details(node.name.clone())
+                            .row("Files", grouped(node.files))
+                            .note(display_path(&node.path))
+                            .build(),
+                    )
                     .child(div().truncate().child(node.name.clone()))
                     .when(node.protected, |this| {
                         this.child(
-                            ui::tag(("explorer-protected", key), "Protected", ui::Tone::Neutral)
+                            ui::tag(("explorer-protected", key), "protected", ui::Tone::Neutral)
                                 .debug_selector(move || format!("explorer-protected-{index}")),
                         )
                     }),
             )
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h(unit(size::TRACK))
-                    .rounded(theme::radius_bar())
-                    .bg(theme::track())
-                    .when(node.allocated > 0, |this| {
-                        this.child(
-                            div()
-                                .h_full()
-                                .w(relative(theme::share(node.allocated, whole)))
-                                .min_w(unit(size::SLIVER))
-                                .rounded(theme::radius_bar())
-                                .bg(theme::bar()),
-                        )
-                    }),
-            )
-            .child(
                 column(col::M)
                     .text_right()
-                    .font_weight(FontWeight::MEDIUM)
                     .child(theme::bytes(node.allocated)),
-            )
-            .child(
-                column(col::M)
-                    .text_right()
-                    .text_color(theme::muted())
-                    .child(grouped_files(node.files)),
-            )
-            .child(
-                column(size::ACTIONS)
-                    .flex()
-                    .justify_end()
-                    .gap(unit(space::XXS))
-                    .when(is_dir, |this| {
-                        this.child(action("explorer-open", "Open").on_click(cx.listener(
-                            move |app, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                app.explorer_open(&open_path);
-                                cx.notify();
-                            },
-                        )))
-                    })
-                    .child(action("explorer-reveal", "Reveal").on_click(cx.listener(
-                        move |app, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            app.reveal_path(reveal_path.clone(), cx);
-                        },
-                    )))
-                    .child(match refusal {
-                        Some(reason) => action("explorer-trash", "Trash")
-                            .opacity(theme::DISABLED)
-                            .tip(tooltip::plain(reason)),
-                        None => action("explorer-trash", "Trash").on_click(cx.listener(
-                            move |app, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                app.explorer_delete(&trash_path, cx);
-                            },
-                        )),
-                    }),
             )
             .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
                 app.list.filtering = false;
@@ -769,46 +731,26 @@ impl Kuizer {
     }
 }
 
-fn grouped_files(files: u64) -> String {
-    plural(usize::try_from(files).unwrap_or(usize::MAX), "file")
-}
-
 /// The row under the list for the entries too small to keep on their own.
-fn other_row(bytes: u64, count: u64, whole: u64) -> Div {
-    ui::tabular(div())
+fn other_row(bytes: u64, count: u64) -> Div {
+    theme::mono(div())
         .debug_selector(|| "explorer-other".to_owned())
         .flex()
         .flex_none()
         .items_center()
-        .gap(unit(space::M))
+        .gap(unit(space::XL))
         .h(unit(size::row()))
         .px(unit(space::GUTTER))
+        .text_size(unit(font::CAPTION))
         .text_color(theme::faint())
-        .child(div().w(unit(size::ICON)))
-        .child(column(col::XXL).truncate().child("Other smaller items"))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .h(unit(size::TRACK))
-                .rounded(theme::radius_bar())
-                .bg(theme::track())
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(theme::share(bytes, whole)))
-                        .min_w(unit(size::SLIVER))
-                        .rounded(theme::radius_bar())
-                        .bg(theme::bar_rest()),
-                ),
+                .truncate()
+                .child(format!("{} smaller items", grouped(count))),
         )
         .child(column(col::M).text_right().child(theme::bytes(bytes)))
-        .child(
-            column(col::M)
-                .text_right()
-                .child(plural(usize::try_from(count).unwrap_or(usize::MAX), "item")),
-        )
-        .child(column(size::ACTIONS))
 }
 
 fn rest_tile(rect: Rect, (width, height): (f32, f32), bytes: u64) -> AnyElement {

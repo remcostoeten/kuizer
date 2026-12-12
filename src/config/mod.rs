@@ -388,6 +388,7 @@ impl Theme {
 #[serde(rename_all = "kebab-case")]
 pub enum Accent {
     #[default]
+    Orange,
     Purple,
     Blue,
     Teal,
@@ -395,7 +396,13 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub const ALL: [Self; 4] = [Self::Purple, Self::Blue, Self::Teal, Self::Pink];
+    pub const ALL: [Self; 5] = [
+        Self::Orange,
+        Self::Purple,
+        Self::Blue,
+        Self::Teal,
+        Self::Pink,
+    ];
 
     /// @name Accent::key
     /// @description The value of `appearance.accent` that selects this color.
@@ -404,6 +411,7 @@ impl Accent {
     /// assert_eq!(Accent::Teal.key(), "teal");
     pub const fn key(self) -> &'static str {
         match self {
+            Self::Orange => "orange",
             Self::Purple => "purple",
             Self::Blue => "blue",
             Self::Teal => "teal",
@@ -414,6 +422,7 @@ impl Accent {
     /// Human-readable label shown in the settings UI.
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Orange => "Orange",
             Self::Purple => "Purple",
             Self::Blue => "Blue",
             Self::Teal => "Teal",
@@ -426,8 +435,8 @@ impl Accent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum Density {
-    #[default]
     Comfortable,
+    #[default]
     Compact,
 }
 

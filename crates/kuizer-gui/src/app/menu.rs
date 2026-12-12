@@ -1,5 +1,3 @@
-use gpui::{Animation, AnimationExt};
-
 use super::*;
 
 pub(super) struct Leaving {
@@ -422,27 +420,7 @@ impl Kuizer {
             _ => return None,
         };
         let bar = self.exclude_bar(path, pattern, focus, cx);
-        if motion::reduced() {
-            return Some(bar.into_any_element());
-        }
-        let open = focus.is_some();
-        Some(
-            bar.with_animation(
-                if open {
-                    "exclude-confirm-in"
-                } else {
-                    "exclude-confirm-out"
-                },
-                Animation::new(motion::STEP).with_easing(motion::ease_out),
-                move |bar, progress| {
-                    let shown = if open { progress } else { 1.0 - progress };
-                    bar.opacity(shown)
-                        .relative()
-                        .top(unit(space::M * (1.0 - shown)))
-                },
-            )
-            .into_any_element(),
-        )
+        Some(ui::rise("exclude-confirm-rise", focus.is_some(), bar))
     }
 
     fn exclude_bar(
@@ -463,12 +441,7 @@ impl Kuizer {
             .w(unit(size::SUMMARY))
             .max_w_full()
             .p(unit(space::L))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .truncate()
-                    .child(format!("Always exclude {shown}?")),
-            )
+            .child(ui::title(format!("Always exclude {shown}?")).truncate())
             .child(
                 div()
                     .text_size(unit(font::SMALL))
@@ -642,6 +615,7 @@ impl Kuizer {
                     .size_full(),
             )
             .child(ui::marker().debug_selector(|| "cursor".to_owned()))
+            .border_color(theme::focus())
         })
         .when_some(look, |this, look| self.flow_row(this, look))
         .when(open, |this| this.bg(theme::hover()))
@@ -678,6 +652,7 @@ impl Kuizer {
             .min_w(unit(size::MENU))
             .py(unit(space::XS))
             .rounded(theme::radius_panel())
+            .shadow_lg()
             .bg(theme::elevated())
             .border_1()
             .border_color(theme::border_strong())
@@ -701,7 +676,7 @@ impl Kuizer {
                     .flex()
                     .items_center()
                     .gap(unit(space::XL))
-                    .h(unit(size::CONTROL))
+                    .h(unit(size::NAV))
                     .mx(unit(space::XS))
                     .px(unit(space::M))
                     .rounded(theme::radius_control())

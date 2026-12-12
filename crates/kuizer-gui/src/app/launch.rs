@@ -21,16 +21,17 @@ impl Kuizer {
             .min_w_0()
             .overflow_hidden()
             .h(unit(size::INPUT))
-            .px(unit(space::L))
+            .px(unit(space::INSET))
             .rounded(theme::radius_control())
-            .bg(theme::background())
+            .font_family(theme::MONO_FONT)
+            .bg(theme::panel())
             .border_1()
             .border_color(if self.start.folder_error.is_some() {
                 theme::danger()
             } else if typing {
                 theme::focus()
             } else {
-                theme::border_strong()
+                theme::border()
             })
             .cursor(CursorStyle::IBeam)
             .tip(
@@ -115,7 +116,10 @@ impl Kuizer {
                     cx.notify();
                 },
             ));
-        let folder_card = ui::card("What to scan")
+        let folder_card = div()
+            .flex()
+            .flex_col()
+            .gap(unit(space::L))
             .child(div().flex().child(scope))
             .child(
                 div()
@@ -124,8 +128,9 @@ impl Kuizer {
                     .gap(unit(space::M))
                     .child(field)
                     .child(
-                        self.button(
+                        self.icon_button(
                             "browse",
+                            Icon::Folder,
                             "Choose folder",
                             ButtonKind::Secondary,
                             true,
@@ -134,11 +139,13 @@ impl Kuizer {
                                 app.choose_folder(cx);
                             },
                         )
+                        .h(unit(size::INPUT))
                         .tip(tooltip::plain("Pick a folder with the system dialog")),
                     )
                     .child(
-                        self.button(
+                        self.icon_button(
                             "start-scan",
+                            Icon::Play,
                             "Start scan",
                             ButtonKind::Primary,
                             true,
@@ -147,6 +154,7 @@ impl Kuizer {
                                 app.start_scan(cx);
                             },
                         )
+                        .h(unit(size::INPUT))
                         .tip(
                             Tooltip::new("Scan the chosen folder")
                                 .keys(&[&self.key_hint(Scope::Folder, Key::StartScan)])
@@ -179,7 +187,7 @@ impl Kuizer {
 
         let recent_card =
             (!self.start.recent.paths.is_empty()).then(|| {
-                ui::card("Recent folders").child(
+                group("Recent folders").child(
                     div().flex().flex_col().children(
                         self.start
                             .recent
@@ -197,14 +205,18 @@ impl Kuizer {
                                     .flex()
                                     .items_center()
                                     .gap(unit(space::M))
-                                    .h(unit(size::CONTROL))
-                                    .px(unit(space::M))
-                                    .rounded(theme::radius_control())
+                                    .relative()
+                                    .h(unit(size::NAV))
+                                    .px(unit(space::XS))
+                                    .border_b_1()
+                                    .border_color(theme::border())
                                     .cursor_pointer()
-                                    .hover(|style| style.bg(theme::hover()))
+                                    .hover(|style| style.bg(theme::control()))
+                                    .child(icon::view(Icon::Folder, theme::muted()))
                                     .child(
-                                        div()
+                                        theme::mono(div())
                                             .id(("recent-path", index))
+                                            .text_size(unit(font::CAPTION))
                                             .flex_1()
                                             .min_w_0()
                                             .truncate()
@@ -212,7 +224,7 @@ impl Kuizer {
                                             .text_color(if missing {
                                                 theme::faint()
                                             } else {
-                                                theme::text()
+                                                theme::muted()
                                             })
                                             .child(label),
                                     )
@@ -358,7 +370,7 @@ impl Kuizer {
         } else {
             "Measure the caches apps and browsers keep in your home folder"
         };
-        let options_card = ui::card("Scan options")
+        let options_card = group("Scan options")
             .child(
                 ui::option_row(
                     "Large files and folders",
@@ -476,12 +488,13 @@ impl Kuizer {
             .items_center()
             .size_full()
             .overflow_y_scroll()
-            .p(unit(space::XXL))
+            .px(unit(space::XXL))
+            .py(unit(size::INPUT))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(unit(space::XL))
+                    .gap(unit(space::XXL))
                     .w_full()
                     .max_w(unit(size::PAGE))
                     .child(
@@ -490,13 +503,12 @@ impl Kuizer {
                             .flex_col()
                             .gap(unit(space::XS))
                             .child(
-                                div()
-                                    .text_size(unit(font::HEADING))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                theme::display(div())
+                                    .text_size(unit(font::START))
                                     .child("Start a scan"),
                             )
                             .child(div().text_color(theme::muted()).child(
-                                "kuizer finds your largest files and folders, app caches, trash, system caches and duplicates — with optional developer cleanup. Nothing is removed until you select items and confirm.",
+                                "Choose what to measure. Nothing is removed until you select it.",
                             )),
                     )
                     .child(folder_card)
@@ -595,7 +607,7 @@ impl Kuizer {
         self.list.rows.clear();
         self.session.previous_scan = None;
         self.session.growth = None;
-        self.overlays.toast = None;
+        self.drop_toast(cx);
         self.set_phase(Phase::Start, cx);
         cx.notify();
     }
@@ -692,8 +704,8 @@ impl Kuizer {
                     .min_w_0()
                     .gap(unit(space::XXS))
                     .child(
-                        div()
-                            .font_weight(FontWeight::MEDIUM)
+                        theme::display(div())
+                            .text_size(unit(font::HEADING))
                             .child(self.list.tab.label()),
                     )
                     .child(
@@ -744,6 +756,14 @@ impl Kuizer {
             )
             .into_any_element()
     }
+}
+
+/// A part of the start screen: a small label and the rows under it.
+fn group(title: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(ui::caption(title).pb(unit(space::M)))
 }
 
 pub(super) fn step_row(
@@ -850,7 +870,7 @@ pub(super) fn step_dot(step: Step, state: &State) -> AnyElement {
         State::Done(_) => dot.bg(theme::faint()).into_any_element(),
         State::Active(_) => chart::breathe(
             ElementId::Name(format!("step-dot-{step:?}").into()),
-            dot.bg(theme::primary()),
+            dot.bg(theme::bar()),
         ),
         State::Pending => dot
             .border_1()
@@ -865,7 +885,7 @@ pub(super) fn found_card(activity: &Activity, roots: &[PathBuf]) -> Div {
         .flex()
         .items_center()
         .justify_between()
-        .child(ui::heading("Largest found so far"))
+        .child(ui::title("Largest found so far"))
         .child(
             ui::tabular(div())
                 .debug_selector(|| "found-total".to_owned())
@@ -917,9 +937,9 @@ pub(super) fn found_card(activity: &Activity, roots: &[PathBuf]) -> Div {
         .flex_col()
         .min_w_0()
         .gap(unit(space::L))
-        .p(unit(space::GUTTER))
+        .p(unit(space::XL))
         .rounded(theme::radius_panel())
-        .bg(theme::elevated())
+        .bg(theme::panel())
         .border_1()
         .border_color(theme::border())
         .child(total);

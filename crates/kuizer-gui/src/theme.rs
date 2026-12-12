@@ -1,7 +1,6 @@
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use gpui::{Hsla, Pixels, Rems, Rgba, SharedString, Styled, hsla, px, rems, rgb, rgba};
+use gpui::{FontWeight, Hsla, Pixels, Rems, Rgba, Styled, hsla, px, rems, rgb, rgba};
 use kuizer::config::{Accent, Density, Theme};
 use kuizer::detect::Category;
 use kuizer::units::ByteSize;
@@ -22,63 +21,62 @@ pub mod space {
     pub const L: f32 = 12.;
     pub const XL: f32 = 16.;
     pub const XXL: f32 = 24.;
-    /// The left and right edge shared by the titlebar, sidebar items, lists and status bar.
-    pub const GUTTER: f32 = XL;
-    /// The inset of a sidebar item inside the sidebar, so item text starts at the gutter.
-    pub const INSET: f32 = M;
-    /// The gap between the inset content surface and the window edges around it.
-    pub const SURFACE: f32 = M;
+    /// The left and right edge shared by toolbars, lists and their footers.
+    pub const GUTTER: f32 = 22.;
+    /// The left and right edge of the section title and of pages without a table.
+    pub const PAGE: f32 = 28.;
+    /// The inset of a sidebar item inside the sidebar.
+    pub const INSET: f32 = 10.;
 
     use super::compact;
 
     /// The vertical padding of rows that grow with their text, such as settings rows.
     pub fn row_y() -> f32 {
-        if compact() { XS } else { M }
+        if compact() { M } else { L }
     }
 
     /// The vertical padding of a toolbar around its controls.
     pub fn bar_y() -> f32 {
-        if compact() { XXS } else { XS }
-    }
-
-    /// The space above a section's title.
-    pub fn section() -> f32 {
         if compact() { M } else { L }
     }
 }
 
 /// The type scale.
 pub mod font {
-    pub const CAPTION: f32 = 11.;
-    pub const SMALL: f32 = 12.;
-    pub const BODY: f32 = 13.;
-    pub const TITLE: f32 = 15.;
-    pub const HEADING: f32 = 18.;
+    pub const TINY: f32 = 9.;
+    pub const CAPTION: f32 = 10.;
+    pub const SMALL: f32 = 11.;
+    pub const BODY: f32 = 12.;
+    pub const TITLE: f32 = 19.;
+    pub const HEADING: f32 = 24.;
     pub const FIGURE: f32 = 24.;
-    pub const DISPLAY: f32 = 32.;
+    pub const START: f32 = 32.;
+    pub const BRAND: f32 = 23.;
+    pub const DISPLAY: f32 = 56.;
+    /// The unit set after a figure at `DISPLAY`.
+    pub const DISPLAY_UNIT: f32 = 27.;
 }
 
 /// Fixed heights and widths of controls, bars and panels.
 pub mod size {
     pub const HAIR: f32 = 1.;
     pub const MARKER: f32 = 2.;
-    pub const DOT: f32 = 6.;
-    pub const ICON: f32 = 16.;
-    pub const CHECK: f32 = 14.;
+    pub const DOT: f32 = 5.;
+    pub const ICON: f32 = 14.;
+    pub const CHECK: f32 = 12.;
     pub const GLYPH: f32 = 10.;
     pub const KEY: f32 = 16.;
-    pub const BADGE: f32 = 18.;
+    pub const BADGE: f32 = 16.;
     pub const CHIP: f32 = 20.;
-    pub const SEGMENT: f32 = 24.;
-    pub const CONTROL: f32 = 28.;
-    pub const TILE: f32 = 30.;
-    pub const INPUT: f32 = 32.;
+    pub const SEGMENT: f32 = 26.;
+    pub const CONTROL: f32 = 27.;
+    pub const INPUT: f32 = 34.;
     pub const STATUS: f32 = 32.;
-    pub const BAR: f32 = 36.;
+    pub const BAR: f32 = 40.;
     pub const SIDEBAR: f32 = 220.;
     pub const SIDEBAR_COLLAPSED: f32 = 48.;
-    pub const METER: f32 = 12.;
-    pub const TRACK: f32 = 4.;
+    pub const METER: f32 = 27.;
+    pub const TRACK: f32 = 3.;
     /// The least a bar or a bar segment draws of a nonzero value, so it stays visible.
     pub const SLIVER: f32 = 2.;
     /// The height of the composition strip above a list.
@@ -86,11 +84,11 @@ pub mod size {
     /// The width of the size bar next to a size in a table row.
     pub const GAUGE: f32 = 44.;
     /// The narrowest the mode tag of the status bar gets, so its width holds between modes.
-    pub const MODE: f32 = 68.;
-    pub const SWATCH: f32 = 8.;
+    pub const MODE: f32 = 56.;
+    pub const SWATCH: f32 = 6.;
     pub const LEGEND: f32 = 10.;
     pub const CARET: f32 = 14.;
-    pub const COLUMNS: f32 = 88.;
+    pub const COLUMNS: f32 = 97.;
     pub const CHART: f32 = 120.;
     pub const MAP: f32 = 200.;
     pub const STAT: f32 = 140.;
@@ -98,44 +96,57 @@ pub mod size {
     pub const LABEL: f32 = 240.;
     pub const KEYS: f32 = 250.;
     pub const FILTER: f32 = 300.;
-    /// The widest the command palette trigger in the titlebar gets.
-    pub const TRIGGER: f32 = 340.;
     pub const LIST: f32 = 340.;
-    pub const MENU: f32 = 220.;
+    pub const MENU: f32 = 225.;
     pub const DIALOG: f32 = 520.;
-    /// The narrowest the floating selection summary gets while there is room for it.
+    /// The width of the confirmations that rise over the bottom of the list.
     pub const SUMMARY: f32 = 540.;
-    /// The height of the floating selection summary: a tile, its padding and its border.
-    pub const SUMMARY_HEIGHT: f32 = TILE + 2. * super::space::S + 2. * HAIR;
-    pub const PALETTE: f32 = 560.;
-    pub const PAGE: f32 = 760.;
+    /// The height of the selection bar docked under the list.
+    pub const SUMMARY_HEIGHT: f32 = 58.;
+    pub const PALETTE: f32 = 520.;
+    pub const PAGE: f32 = 778.;
     pub const SHORTCUTS: f32 = 820.;
-    pub const SETTINGS: f32 = 840.;
-    pub const SETTINGS_HEIGHT: f32 = 560.;
-    pub const SETTINGS_CONTENT: f32 = 600.;
+    pub const SETTINGS_CONTENT: f32 = 650.;
     pub const CARD: f32 = 168.;
     pub const PREVIEW: f32 = 72.;
-    pub const SETTINGS_NAV: f32 = 200.;
-    pub const SWITCH: f32 = 32.;
-    pub const SWITCH_HEIGHT: f32 = 18.;
+    pub const SETTINGS_NAV: f32 = 184.;
+    pub const SWITCH: f32 = 29.;
+    pub const SWITCH_HEIGHT: f32 = 16.;
     /// How far below the titlebar the command palette opens.
-    pub const DROP: f32 = 72.;
+    pub const DROP: f32 = 110.;
+
+    /// The height of a sidebar item and of a row in a menu.
+    pub const NAV: f32 = 31.;
+    /// The height of the bar with the title of a section.
+    pub const PAGE_BAR: f32 = 64.;
+    /// The height of the hatched band between two parts of the overview.
+    pub const HATCH: f32 = 24.;
+    /// The distance between two lines of a hatched band.
+    pub const HATCH_STEP: f32 = 7.;
+    /// The height of a named item in the overview.
+    pub const WIN: f32 = 41.;
+    /// The height of a bar row in the overview.
+    pub const SPACE_ROW: f32 = 28.;
+    /// The least room a size takes at the end of a bar row.
+    pub const FIGURE: f32 = 58.;
+    /// The height of a tick under the disk bar.
+    pub const TICK: f32 = 4.;
 
     use super::compact;
 
     /// The height of a one-line row. Every row of a virtualized list takes its height from here
     /// or from `row_tall`, so the list stays uniform.
     pub fn row() -> f32 {
-        if compact() { 24. } else { 28. }
+        if compact() { 28. } else { 36. }
     }
 
     /// The height of a row with a second line of detail.
     pub fn row_tall() -> f32 {
-        if compact() { 32. } else { 40. }
+        if compact() { 38. } else { 44. }
     }
 
     pub fn toolbar() -> f32 {
-        if compact() { 32. } else { 40. }
+        if compact() { 44. } else { 52. }
     }
 }
 
@@ -187,49 +198,31 @@ pub fn configure(theme: Theme, accent: Accent) {
     ACCENT.store(slot, Ordering::Relaxed);
 }
 
-/// The accent-colored parts of the palette, each as a dark and a light value.
-struct Tint {
-    accent: (u32, u32),
-    focus: (u32, u32),
-    selected: (u32, u32),
-    tile: (u32, u32),
-}
-
-fn tint_of(accent: Accent) -> Tint {
+fn tint_of(accent: Accent) -> (u32, u32) {
     match accent {
-        Accent::Purple => Tint {
-            accent: (0x007e_64fb, 0x006c_35f5),
-            focus: (0x0096_8dfa, 0x006c_35f5),
-            selected: (0x001a_1726, 0x00f5_f5fd),
-            tile: (0x0033_2d5d, 0x00dc_dcfa),
-        },
-        Accent::Blue => Tint {
-            accent: (0x003b_82f6, 0x0014_63e6),
-            focus: (0x005a_96ff, 0x0014_63e6),
-            selected: (0x0015_1a24, 0x00f0_f5ff),
-            tile: (0x002c_3a55, 0x00bc_d2f5),
-        },
-        Accent::Teal => Tint {
-            accent: (0x000f_9f92, 0x000a_8577),
-            focus: (0x0022_b8a9, 0x000a_8577),
-            selected: (0x0014_1e1e, 0x00ed_f9f7),
-            tile: (0x0027_474a, 0x00b3_e3dc),
-        },
-        Accent::Pink => Tint {
-            accent: (0x00e8_508f, 0x00d6_246e),
-            focus: (0x00f0_66a0, 0x00d6_246e),
-            selected: (0x0022_1720, 0x00ff_f1f6),
-            tile: (0x004f_2f40, 0x00f2_bdd2),
-        },
+        Accent::Orange => (0x00ff_8e41, 0x00ac_4700),
+        Accent::Purple => (0x0096_8dfa, 0x006c_35f5),
+        Accent::Blue => (0x005a_96ff, 0x0014_63e6),
+        Accent::Teal => (0x0022_b8a9, 0x000a_7567),
+        Accent::Pink => (0x00f0_66a0, 0x00c8_1e64),
     }
 }
 
-fn tint() -> Tint {
-    tint_of(Accent::ALL[ACCENT.load(Ordering::Relaxed)])
+fn accent_in(theme: Theme) -> Rgba {
+    let accent = Accent::ALL[ACCENT.load(Ordering::Relaxed)];
+    let (dark, light_value) = tint_of(accent);
+    pick_in(theme, dark, light_value)
 }
 
-fn shade(theme: Theme, (dark, light_value): (u32, u32)) -> Rgba {
-    pick_in(theme, dark, light_value)
+/// `front` laid over `back` at `weight`, as one solid color.
+pub fn mix(front: Rgba, back: Rgba, weight: f32) -> Rgba {
+    let blend = |front: f32, back: f32| back + (front - back) * weight;
+    Rgba {
+        r: blend(front.r, back.r),
+        g: blend(front.g, back.g),
+        b: blend(front.b, back.b),
+        a: 1.,
+    }
 }
 
 /// @name accent_of
@@ -239,7 +232,8 @@ fn shade(theme: Theme, (dark, light_value): (u32, u32)) -> Rgba {
 /// @example
 /// let dot = accent_of(Accent::Teal);
 pub fn accent_of(accent: Accent) -> Rgba {
-    shade(current(), tint_of(accent).accent)
+    let (dark, light_value) = tint_of(accent);
+    pick(dark, light_value)
 }
 
 fn light() -> bool {
@@ -282,7 +276,7 @@ pub fn swatch(theme: Theme) -> Swatch {
         panel: panel_in(theme),
         text: text_in(theme),
         muted: muted_in(theme),
-        accent: bar_in(theme),
+        accent: accent_in(theme),
     }
 }
 
@@ -291,7 +285,7 @@ fn pick_alpha(dark: u32, light_value: u32) -> Rgba {
 }
 
 fn background_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x000f_1011, 0x00ff_ffff)
+    pick_in(theme, 0x0011_1010, 0x00ff_ffff)
 }
 
 pub fn background() -> Rgba {
@@ -303,69 +297,106 @@ pub fn transparent() -> Rgba {
 }
 
 pub fn shadow() -> Hsla {
-    hsla(0., 0., 0., if light() { 0.14 } else { 0.55 })
+    hsla(0., 0., 0., if light() { 0.14 } else { 0.35 })
 }
 
 /// The tight contact shadow under a floating bar, paired with `shadow`.
 pub fn shadow_contact() -> Hsla {
-    hsla(0., 0., 0., if light() { 0.1 } else { 0.5 })
+    hsla(0., 0., 0., if light() { 0.1 } else { 0.3 })
 }
 
 pub fn scrim() -> Rgba {
-    pick_alpha(0x0000_00a0, 0x1111_1466)
+    pick_alpha(0x1110_10b3, 0xffff_ffb3)
 }
 
 fn panel_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x0018_191b, 0x00fa_fafa)
+    pick_in(theme, 0x0016_1616, 0x00ff_ffff)
 }
 
+/// The titlebar, the sidebar, the status bar and the inside of framed panels and fields.
 pub fn panel() -> Rgba {
     panel_in(current())
 }
 
+/// Floating panels and the selection bar.
 pub fn elevated() -> Rgba {
-    pick(0x001d_1e21, 0x00ff_ffff)
+    pick(0x001e_1e1e, 0x00f5_f5f5)
+}
+
+/// The fill of a button.
+pub fn control() -> Rgba {
+    pick(0x001e_1e1e, 0x00f0_f0f0)
 }
 
 pub fn hover() -> Rgba {
-    pick(0x0025_262a, 0x00f0_f0f0)
+    pick(0x0025_2525, 0x00e0_e0e0)
 }
 
-/// The faint tint under a pointer resting on a list row or a sidebar item, softer than `hover`
-/// so it never reads as the cursor.
+/// The fill under a pointer resting on a list row or a sidebar item, softer than the cursor.
 pub fn hover_row() -> Rgba {
-    pick_alpha(0xffff_ff09, 0x0000_0008)
+    pick(0x0016_1616, 0x00f5_f5f5)
 }
 
-/// The fill of a key badge and of the root path chip.
+/// The fill of a key badge and of a tag.
 pub fn kbd() -> Rgba {
-    pick_alpha(0xffff_ff12, 0x0000_000f)
+    pick(0x001a_1a1a, 0x00f0_f0f0)
 }
 
+/// The fill of a selected row, the open section and the main action.
 pub fn selected() -> Rgba {
-    shade(current(), tint().selected)
+    mix(focus(), background(), 0.12)
 }
 
-/// The outline of whatever has the keyboard: the open section, a focused field.
+/// `selected` under a pointer.
+pub fn selected_hover() -> Rgba {
+    mix(focus(), background(), 0.2)
+}
+
+/// `selected` while it is pressed.
+pub fn selected_pressed() -> Rgba {
+    mix(focus(), background(), 0.3)
+}
+
+/// The fill of a button while it is pressed.
+pub fn pressed() -> Rgba {
+    pick(0x0033_3333, 0x00cf_cfcf)
+}
+
+/// The border of the open section.
+pub fn selected_border() -> Rgba {
+    mix(focus(), border(), 0.22)
+}
+
+/// The border of the main action.
+pub fn action_border() -> Rgba {
+    mix(focus(), border(), 0.4)
+}
+
+/// The color of whatever has the keyboard: the open section, a focused field.
 pub fn focus() -> Rgba {
-    shade(current(), tint().focus)
+    accent_in(current())
 }
 
 /// The tint over the row that has the keyboard.
 pub fn cursor() -> Rgba {
-    pick_alpha(0xffff_ff14, 0x0000_0012)
+    pick_alpha(0xffff_ff0d, 0x0000_000d)
 }
 
 pub fn border() -> Rgba {
-    pick(0x0026_272b, 0x00e3_e3e3)
+    pick(0x002b_2b2b, 0x00d4_d4d4)
+}
+
+/// The rule between two rows of a table, softer than `border`.
+pub fn border_row() -> Rgba {
+    mix(border(), background(), 0.65)
 }
 
 pub fn border_strong() -> Rgba {
-    pick(0x003a_3c42, 0x00c7_c7c7)
+    pick(0x003d_3d3d, 0x00b8_b8b8)
 }
 
 fn text_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x00f7_f8f8, 0x000d_0d0d)
+    pick_in(theme, 0x00fa_fafa, 0x000a_0a0a)
 }
 
 pub fn text() -> Rgba {
@@ -373,7 +404,7 @@ pub fn text() -> Rgba {
 }
 
 fn muted_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x00a3_a7ae, 0x004d_4d4d)
+    pick_in(theme, 0x00a1_a1a1, 0x0069_6969)
 }
 
 pub fn muted() -> Rgba {
@@ -381,20 +412,16 @@ pub fn muted() -> Rgba {
 }
 
 pub fn faint() -> Rgba {
-    pick(0x006b_6f76, 0x008f_8f8f)
-}
-
-fn bar_in(theme: Theme) -> Rgba {
-    shade(theme, tint().accent)
+    pick(0x0089_8989, 0x0069_6969)
 }
 
 pub fn bar() -> Rgba {
-    bar_in(current())
+    accent_in(current())
 }
 
 /// Text and glyphs drawn on top of the accent color.
 pub fn on_accent() -> Rgba {
-    rgb(0x00ff_ffff)
+    pick(0x0011_1010, 0x00ff_ffff)
 }
 
 /// The status dot of an item that is safe to remove.
@@ -403,67 +430,59 @@ pub fn ok() -> Rgba {
 }
 
 pub fn bar_strong() -> Rgba {
-    pick(0x00c4_c7cc, 0x004d_4d4d)
+    pick(0x0095_9595, 0x0055_5555)
 }
 
 pub fn bar_mid() -> Rgba {
-    pick(0x0072_767d, 0x008f_8f8f)
+    pick(0x0055_5555, 0x0086_8686)
 }
 
 pub fn bar_soft() -> Rgba {
-    pick(0x005e_6168, 0x00b0_b0b0)
+    pick(0x0044_4444, 0x00a8_a8a8)
 }
 
 pub fn bar_rest() -> Rgba {
-    pick(0x0035_373c, 0x00d4_d4d4)
+    pick(0x0033_3333, 0x00ce_cece)
 }
 
 pub fn track() -> Rgba {
-    pick(0x0023_2428, 0x00ec_ecec)
+    pick(0x001a_1a1a, 0x00ec_ecec)
 }
 
 pub fn review() -> Rgba {
-    pick_alpha(0xffd2_36e6, 0x9a63_08f2)
+    pick(0x00fa_d033, 0x0079_5700)
 }
 
 pub fn review_soft() -> Rgba {
-    pick_alpha(0xc2a3_6e24, 0x9a63_081a)
+    pick_alpha(0xfad0_331f, 0x7957_001a)
 }
 
 pub fn danger() -> Rgba {
-    pick_alpha(0xff66_7fbf, 0xc826_46e6)
+    pick(0x00ff_6a86, 0x00b6_143f)
+}
+
+/// The border of the button that deletes for good.
+pub fn danger_border() -> Rgba {
+    mix(danger(), border(), 0.4)
 }
 
 /// The fill of the button that deletes for good.
-pub fn danger_solid() -> Rgba {
-    pick(0x00ff_667f, 0x00c8_2646)
+pub fn danger_soft() -> Rgba {
+    mix(danger(), background(), 0.12)
 }
 
 pub fn danger_hover() -> Rgba {
-    pick(0x00ff_8fa1, 0x00a8_1e3a)
+    mix(danger(), background(), 0.2)
 }
 
-/// Text and glyphs drawn on `danger_solid`.
-pub fn on_danger() -> Rgba {
-    pick(0x000d_0d0d, 0x00ff_ffff)
-}
-
-/// The fill of a key badge on `danger_solid`.
-pub fn kbd_on_danger() -> Rgba {
-    rgba(0x0d0d_0d29)
-}
-
-pub fn primary() -> Rgba {
-    pick(0x00ff_ffff, 0x000d_0d0d)
-}
-
-pub fn on_primary() -> Rgba {
-    pick(0x000d_0d0d, 0x00ff_ffff)
+/// `danger_soft` while it is pressed.
+pub fn danger_pressed() -> Rgba {
+    mix(danger(), background(), 0.3)
 }
 
 /// A folder tile of the space map: set back from the items it holds.
 pub fn tile_folder() -> Rgba {
-    pick(0x001b_1b1b, 0x00f0_f0f0)
+    pick(0x001e_1e1e, 0x00f0_f0f0)
 }
 
 /// The "n smaller" tile of the space map.
@@ -498,7 +517,7 @@ pub fn tile_edge(category: Category) -> Rgba {
 }
 
 pub fn tile_selected() -> Rgba {
-    shade(current(), tint().tile)
+    selected_hover()
 }
 
 pub fn radius_button() -> Pixels {
@@ -517,14 +536,9 @@ pub fn radius_dialog() -> Pixels {
     px(6.)
 }
 
-/// The inset content surface that sits beside the sidebar.
-pub fn radius_surface() -> Pixels {
-    px(8.)
-}
-
 /// Key badges, tags and chips.
 pub fn radius_tag() -> Pixels {
-    px(2.)
+    px(3.)
 }
 
 pub fn radius_checkbox() -> Pixels {
@@ -535,45 +549,17 @@ pub fn radius_dot() -> Pixels {
     px(1.)
 }
 
-pub fn radius_bar() -> Pixels {
-    px(1.)
-}
-
 pub fn radius_pill() -> Pixels {
     px(999.)
 }
 
-pub const FONT_CANDIDATES: [&str; 7] = [
-    "Schibsted Grotesk",
-    "PP Neue Montreal",
-    "Geist",
-    "Inter",
-    "IBM Plex Sans",
-    "Zed Plex Sans",
-    "Noto Sans",
-];
+pub const FONT: &str = "Figtree";
 
-/// The typefaces for labels, table headings and key badges, in order of preference.
-pub const MONO_CANDIDATES: [&str; 7] = [
-    "IBM Plex Mono",
-    "PP Neue Montreal Mono",
-    "Geist Mono",
-    "JetBrains Mono",
-    "Noto Sans Mono",
-    "DejaVu Sans Mono",
-    "Menlo",
-];
+/// The typeface of page titles, panel titles and the largest figures.
+pub const DISPLAY_FONT: &str = "Newsreader";
 
-static MONO: OnceLock<SharedString> = OnceLock::new();
-
-/// @name set_mono
-/// @description Remembers the monospace typeface the window found installed, for `label`.
-///
-/// @example
-/// set_mono("Geist Mono".into());
-pub fn set_mono(font: SharedString) {
-    let _ = MONO.set(font);
-}
+/// The typeface of labels, sizes, paths and key badges.
+pub const MONO_FONT: &str = "JetBrains Mono";
 
 /// @name label
 /// @description Styles a small label the way table headings and card titles are set: in the
@@ -585,13 +571,15 @@ pub fn label<E: Styled>(element: E) -> E {
     mono(element.text_size(unit(font::CAPTION)))
 }
 
-/// @name mono_family
-/// @description The monospace typeface the window found installed, if any.
+/// @name display
+/// @description Sets an element in the light serif used for titles and the largest figures.
 ///
 /// @example
-/// let family = theme::mono_family();
-pub fn mono_family() -> Option<SharedString> {
-    MONO.get().cloned()
+/// theme::display(div()).text_size(unit(font::HEADING)).child("Overview")
+pub fn display<E: Styled>(element: E) -> E {
+    element
+        .font_family(DISPLAY_FONT)
+        .font_weight(FontWeight::LIGHT)
 }
 
 /// @name mono
@@ -601,10 +589,7 @@ pub fn mono_family() -> Option<SharedString> {
 /// @example
 /// theme::mono(div()).child(path)
 pub fn mono<E: Styled>(element: E) -> E {
-    match MONO.get() {
-        Some(font) => element.font_family(font.clone()),
-        None => element,
-    }
+    element.font_family(MONO_FONT)
 }
 
 pub fn bytes(value: u64) -> String {

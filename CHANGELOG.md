@@ -6,9 +6,28 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-12
+
+### Added
+
+- `appearance.accent` has a fifth color, `orange`, also in the settings.
+
+### Changed
+
+- The desktop app has a new design: warm black surfaces with hairline borders, light serif titles, monospace figures and an orange accent. The titlebar spans the window, every section has a bar with its title and actions, the selection bar is docked under the list, and the settings open as a page instead of a dialog.
+- The overview shows what can be reclaimed on a disk scale, the biggest safe wins, the sections by size, the largest folders and the space removed per month. The breakdowns of project artifacts follow below.
+- The disk explorer shows the treemap next to the folder list. The Open, Reveal and Trash buttons in each row are gone; the keys and the item menu do the same.
+- `appearance.accent` defaults to `orange` and `appearance.density` to `compact`. A config that sets either key keeps its value.
+- Motion in the desktop app: toasts rise in and sink out, the selection bar slides out of the bottom edge and the toast above it moves along, buttons and sidebar items recolor while pressed, and a row toggled twice in quick succession continues from where it was. A frame of the toast, a confirmation or the selection bar no longer redraws the list behind it.
+- The desktop app bundles Figtree, JetBrains Mono and Newsreader instead of Schibsted Grotesk.
+
 ### Fixed
 
 - The desktop app's lists could not be reached with Tab. The list is now a Tab stop after its filters with a visible focus ring, and opening a section from the sidebar or leaving the filter field with the keyboard moves to its list.
+
+### Security
+
+- Updated `serde_json` to a version without RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
 
 ### Removed
 

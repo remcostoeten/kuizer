@@ -34,31 +34,19 @@ use kuizer::config::Config;
 
 use crate::app::Kuizer;
 
-const BUNDLED_FONTS: [&[u8]; 3] = [
-    include_bytes!("../assets/fonts/SchibstedGrotesk-Regular.ttf"),
-    include_bytes!("../assets/fonts/SchibstedGrotesk-Medium.ttf"),
-    include_bytes!("../assets/fonts/SchibstedGrotesk-SemiBold.ttf"),
+const BUNDLED_FONTS: [&[u8]; 5] = [
+    include_bytes!("../assets/fonts/Figtree-Regular.ttf"),
+    include_bytes!("../assets/fonts/Figtree-Medium.ttf"),
+    include_bytes!("../assets/fonts/Figtree-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/Newsreader-Light.ttf"),
 ];
 
 fn register_fonts(cx: &App) {
     let fonts = BUNDLED_FONTS.into_iter().map(Cow::Borrowed).collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
-        eprintln!("kuizer-gui: cannot load the bundled font: {error}");
+        eprintln!("kuizer-gui: cannot load the bundled fonts: {error}");
     }
-}
-
-fn font(cx: &App) -> SharedString {
-    let installed = cx.text_system().all_font_names();
-    let first = |candidates: &[&'static str]| {
-        candidates
-            .iter()
-            .find(|candidate| installed.iter().any(|name| name == *candidate))
-            .map(|name| SharedString::from(*name))
-    };
-    if let Some(mono) = first(&theme::MONO_CANDIDATES) {
-        theme::set_mono(mono);
-    }
-    first(&theme::FONT_CANDIDATES).unwrap_or_else(|| SharedString::from(".SystemUIFont"))
 }
 
 const NO_WINDOW_HINT: &str = "kuizer-gui needs a graphical session with a working GPU driver (Vulkan on Linux, Metal on macOS). Install the Vulkan driver for your GPU, or run `kuizer` in a terminal for the same scan and cleanup in the terminal UI.";
@@ -116,7 +104,7 @@ fn main() -> ExitCode {
         .run(move |cx: &mut App| {
             let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
             register_fonts(cx);
-            let font = font(cx);
+            let font = SharedString::from(theme::FONT);
             if let Some(reason) = problem {
                 fallback::remember(reason, font.clone());
             }

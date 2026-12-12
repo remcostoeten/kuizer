@@ -80,7 +80,7 @@ mod tests;
 use keys::{found, found_path, keep_visible, shows_run};
 use lists::{Line, Lists};
 use map::SpaceMap;
-use pane::{Chrome as ChromeView, Pane};
+use pane::{Chrome as ChromeView, Dock, Pane};
 use repos::{GitJob, GitScope};
 use ring::{Region, Stops};
 use session::spawn_worker;
@@ -378,7 +378,6 @@ struct ListView {
     hidden: HashSet<Category>,
     rows: Vec<usize>,
     rows_bytes: u64,
-    rows_max: u64,
     path_room: Rc<Cell<f32>>,
     rows_filter: Option<RowsFilter>,
     rows_generation: u64,
@@ -408,6 +407,8 @@ struct Overlays {
     dialog: Option<Dialog>,
     toast: Option<Toast>,
     toast_task: Option<Task<()>>,
+    /// The toast that just went away, while it sinks out.
+    toast_leaving: Option<Toast>,
     menu: Option<Menu>,
     palette: Option<Palette>,
     palette_cache: RefCell<Option<(keys::PaletteKey, Rc<[keys::Entry]>)>>,
@@ -434,6 +435,7 @@ struct Chrome {
     view: Option<Entity<ChromeView>>,
     cache_content: bool,
     loader: Option<Entity<chart::Loader>>,
+    dock: Option<Entity<Dock>>,
 }
 
 pub struct Kuizer {
@@ -531,7 +533,6 @@ impl Kuizer {
                 hidden: HashSet::new(),
                 rows: Vec::new(),
                 rows_bytes: 0,
-                rows_max: 0,
                 path_room: Rc::new(Cell::new(0.)),
                 rows_filter: None,
                 rows_generation: 0,
@@ -575,6 +576,7 @@ impl Kuizer {
                 dialog: None,
                 toast: None,
                 toast_task: None,
+                toast_leaving: None,
                 menu: None,
                 palette: None,
                 palette_cache: RefCell::default(),
@@ -598,6 +600,7 @@ impl Kuizer {
                 view: None,
                 cache_content: cfg!(not(test)),
                 loader: None,
+                dock: None,
             },
             diagnostics: Default::default(),
         };
@@ -694,6 +697,7 @@ impl Kuizer {
     }
 
     fn show_toast(&mut self, notice: Notice, cx: &mut Context<Self>) {
+        self.overlays.toast_leaving = None;
         self.overlays.toast = Some(Toast {
             notice,
             shown: Duration::ZERO,
@@ -715,8 +719,7 @@ impl Kuizer {
                     if toast.shown < TOAST_TIME {
                         return Some(TOAST_TIME - toast.shown);
                     }
-                    app.overlays.toast = None;
-                    app.redraw_chrome(cx);
+                    app.drop_toast(cx);
                     None
                 });
                 match next {
@@ -737,9 +740,30 @@ impl Kuizer {
             })
         );
         if self.overlays.toast.is_some() && !pinned {
-            self.overlays.toast = None;
+            self.drop_toast(cx);
             cx.notify();
         }
+    }
+
+    /// Takes the toast away. Keys stop reaching it at once; what is left on screen sinks out
+    /// over one motion step.
+    fn drop_toast(&mut self, cx: &mut Context<Self>) {
+        let Some(toast) = self.overlays.toast.take() else {
+            return;
+        };
+        self.redraw_chrome(cx);
+        if motion::reduced() {
+            return;
+        }
+        self.overlays.toast_leaving = Some(toast);
+        self.overlays.toast_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(motion::STEP).await;
+            this.update(cx, |app, cx| {
+                app.overlays.toast_leaving = None;
+                app.redraw_chrome(cx);
+            })
+            .ok();
+        }));
     }
 
     fn quit(&mut self, _: &Quit, _window: &mut Window, cx: &mut Context<Self>) {
@@ -796,7 +820,6 @@ impl Kuizer {
         let Phase::Ready(report) = &self.session.phase else {
             self.list.rows.clear();
             self.list.rows_bytes = 0;
-            self.list.rows_max = 0;
             self.list.rows_filter = None;
             return;
         };
@@ -844,11 +867,12 @@ impl Kuizer {
                 .map(|(index, _)| index)
                 .collect();
         }
-        (self.list.rows_bytes, self.list.rows_max) =
-            self.list.rows.iter().fold((0, 0), |(sum, max), &index| {
-                let bytes = report.candidates[index].usage.allocated;
-                (sum + bytes, max.max(bytes))
-            });
+        self.list.rows_bytes = self
+            .list
+            .rows
+            .iter()
+            .map(|&index| report.candidates[index].usage.allocated)
+            .sum();
         self.list.rows_filter = Some(filter);
     }
 
@@ -948,8 +972,9 @@ impl Kuizer {
         if !self.list.selection.remove(&(source, id)) {
             self.select((source, id));
         }
+        let checked = self.list.selection.contains(&(source, id));
         self.close_remove(cx);
-        self.session.flow.mark((source, id));
+        self.session.flow.mark((source, id), checked);
         cx.notify();
     }
 
@@ -1097,7 +1122,7 @@ impl Kuizer {
                     .flex()
                     .flex_col()
                     .size_full()
-                    .child(page_header(self.list.tab, self.tab_bytes(self.list.tab)))
+                    .child(self.render_page_bar(cx))
                     .children(pending)
                     .child(div().flex().flex_col().flex_1().min_h_0().child(list))
                     .into_any_element()
@@ -1220,56 +1245,48 @@ impl Kuizer {
                 _ => theme::bar_rest(),
             }
         };
-        let strip = div()
-            .flex()
-            .gap(unit(space::XXS))
-            .h(unit(size::STRIP))
-            .children(categories.iter().filter(|(_, _, bytes)| *bytes > 0).map(
-                |&(rank, category, bytes)| {
+        let strip = div().flex().h(unit(size::STRIP)).children(
+            categories
+                .iter()
+                .filter(|(_, _, bytes)| *bytes > 0)
+                .map(|&(rank, category, bytes)| {
                     div()
                         .h_full()
                         .w(relative(theme::share(bytes, whole)))
                         .min_w(unit(size::MARKER))
-                        .rounded(theme::radius_bar())
                         .bg(tone(rank, !self.list.hidden.contains(&category)))
-                },
-            ));
-        let chips = categories.iter().map(|&(rank, category, bytes)| {
+                }),
+        );
+        let chips = categories.iter().map(|&(_, category, bytes)| {
             let shown = !self.list.hidden.contains(&category);
             let chip = div()
                 .id(category.as_str())
+                .relative()
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(unit(space::S))
                 .px(unit(space::S))
                 .h(unit(size::SEGMENT))
-                .rounded(theme::radius_control())
+                .rounded(theme::radius_tag())
+                .border_1()
+                .border_color(if shown {
+                    theme::action_border()
+                } else {
+                    theme::border()
+                })
+                .when(shown, |this| this.bg(theme::selected()))
                 .cursor_pointer()
                 .text_size(unit(font::SMALL))
                 .text_color(if shown {
-                    theme::muted()
+                    theme::focus()
                 } else {
                     theme::faint()
                 })
-                .hover(|style| style.bg(theme::hover()).text_color(theme::text()))
+                .hover(|style| style.bg(theme::hover()))
                 .tip(tooltip::term(Term::category(category)))
-                .child(
-                    div()
-                        .flex_none()
-                        .size(unit(size::SWATCH))
-                        .rounded(theme::radius_dot())
-                        .when(shown, |this| this.bg(tone(rank, true)))
-                        .when(!shown, |this| {
-                            this.border_1().border_color(theme::border_strong())
-                        }),
-                )
-                .child(theme::mono(div()).child(category.as_str()))
-                .child(
-                    ui::tabular(div())
-                        .text_color(theme::faint())
-                        .child(theme::bytes(bytes)),
-                );
+                .child(category.as_str())
+                .child(ui::figure(theme::bytes(bytes)));
             self.control(chip, cx, move |app, _, cx| {
                 if !app.list.hidden.remove(&category) {
                     app.list.hidden.insert(category);
@@ -1282,18 +1299,18 @@ impl Kuizer {
             .flex()
             .flex_col()
             .flex_none()
-            .gap(unit(space::S))
-            .px(unit(space::GUTTER))
-            .pt(unit(space::M))
-            .child(strip)
             .child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(unit(space::XXS))
-                    .ml(unit(-space::S))
+                    .items_center()
+                    .gap(unit(space::S))
+                    .px(unit(space::GUTTER))
+                    .py(unit(space::S))
+                    .child(ui::caption("Category").pr(unit(space::S)))
                     .children(chips),
             )
+            .child(strip)
     }
 
     fn render_artifacts(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1325,12 +1342,7 @@ impl Kuizer {
                     },
                 ),
             )
-            .child(
-                head(col::XL, "Size", Term::Size)
-                    .text_right()
-                    .pr(unit(size::GAUGE + space::M))
-                    .text_color(theme::muted()),
-            )
+            .child(head(col::S, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(head(col::M, "Category", Term::Category))
             .child(head(col::L, "Rule", Term::Rule))
@@ -1358,7 +1370,6 @@ impl Kuizer {
                     return Vec::new();
                 };
                 let cursor = app.cursor_target();
-                let largest = app.list.rows_max.max(1);
                 range
                     .filter_map(|row| {
                         let candidate = &report.candidates[*app.list.rows.get(row)?];
@@ -1406,8 +1417,9 @@ impl Kuizer {
                                         })
                                 })
                                 .child(
-                                    column(col::XL)
+                                    theme::mono(column(col::S))
                                         .id(("artifact-size", id))
+                                        .text_size(unit(font::CAPTION))
                                         .flex()
                                         .items_center()
                                         .justify_end()
@@ -1436,20 +1448,7 @@ impl Kuizer {
                                                         .text_color(theme::faint())
                                                         .child(suffix.to_owned()),
                                                 ),
-                                        )
-                                        .child(if checked {
-                                            ui::gauge(
-                                                theme::share(bytes, largest).sqrt(),
-                                                theme::bar(),
-                                                theme::tile_selected(),
-                                            )
-                                        } else {
-                                            ui::gauge(
-                                                theme::share(bytes, largest).sqrt(),
-                                                ui::tone_of(bytes),
-                                                theme::track(),
-                                            )
-                                        }),
+                                        ),
                                 )
                                 .child(column(col::S).flex().child(if look.deleting {
                                     ui::tag(("artifact-safety", id), "deleting", ui::Tone::Danger)
@@ -1460,8 +1459,9 @@ impl Kuizer {
                                         })
                                 }))
                                 .child(
-                                    theme::mono(column(col::M))
+                                    column(col::M)
                                         .id(("artifact-category", id))
+                                        .font_family(theme::FONT)
                                         .text_size(unit(font::SMALL))
                                         .text_color(theme::muted())
                                         .tip(tooltip::term(Term::category(candidate.rule.category)))
@@ -1471,7 +1471,7 @@ impl Kuizer {
                                     column(col::L)
                                         .id(("artifact-rule", id))
                                         .truncate()
-                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::faint())
                                         .tip(Self::item_tip(key, cx, |candidate, _| {
                                             Tooltip::new(format!(
                                                 "{} Ecosystem: {}.",
@@ -1499,7 +1499,7 @@ impl Kuizer {
                                         .flex_1()
                                         .min_w_0()
                                         .overflow_hidden()
-                                        .text_size(unit(font::SMALL))
+                                        .text_size(unit(font::CAPTION))
                                         .when(look.deleting, |this| {
                                             this.line_through()
                                                 .text_decoration_color(theme::faint())
@@ -1510,22 +1510,11 @@ impl Kuizer {
                                         .child(
                                             div()
                                                 .flex_none()
-                                                .text_color(if bright {
-                                                    theme::muted()
-                                                } else {
-                                                    theme::faint()
-                                                })
+                                                .text_color(theme::faint())
                                                 .child(folder),
                                         )
                                         .child(
-                                            div()
-                                                .flex_none()
-                                                .text_color(if bright {
-                                                    theme::text()
-                                                } else {
-                                                    theme::muted()
-                                                })
-                                                .child(leaf),
+                                            div().flex_none().text_color(theme::text()).child(leaf),
                                         ),
                                 )
                                 .on_click(cx.listener(move |app, event: &ClickEvent, _, cx| {
@@ -1544,8 +1533,8 @@ impl Kuizer {
             .flex()
             .flex_col()
             .size_full()
-            .child(self.render_categories(cx))
             .child(toolbar)
+            .child(self.render_categories(cx))
             .child(table(
                 header,
                 if self.list.rows.is_empty() {
@@ -1810,15 +1799,16 @@ impl Kuizer {
                     .w_full()
                     .h(unit(size::row_tall()))
                     .px(unit(space::GUTTER))
+                    .border_b_1()
+                    .border_color(theme::border_row())
                     .debug_selector(move || format!("issue-row-{row}"));
                 Some(
                     self.menu_row(line, Target::Issue(issue.path.clone()), cursor.as_ref(), cx)
                         .child(
-                            div()
+                            theme::mono(lists::path_text(&issue.path))
                                 .id((path_id, index))
-                                .truncate()
-                                .tip(tooltip::path(&issue.path))
-                                .child(display_path(&issue.path)),
+                                .text_size(unit(font::CAPTION))
+                                .tip(tooltip::path(&issue.path)),
                         )
                         .child(
                             div()
@@ -1862,9 +1852,8 @@ impl Render for Kuizer {
         .size_full();
         let content = self.content_pane(cx);
         let chrome = self.chrome_view(cx);
+        let dock = self.dock_view(cx);
         let dialog = self.render_dialog(cx);
-        self.region(Region::Toast);
-        let toast = self.render_toast(cx);
         let menu = self.render_menu(cx);
         let palette = self.render_palette(cx);
         let shortcuts = self.render_shortcuts(cx);
@@ -1873,47 +1862,8 @@ impl Render for Kuizer {
         self.region(Region::Titlebar);
         let titlebar = self.render_titlebar(window, cx);
         self.region(Region::Sidebar);
-        let sidebar = (!start).then(|| self.render_sidebar(window, cx));
-        self.region(Region::Statusbar);
+        let sidebar = (!start).then(|| self.render_sidebar(cx));
         let statusbar = (!start).then(|| self.render_statusbar());
-        let summary = if start { None } else { self.render_summary(cx) };
-        let branches = if start {
-            None
-        } else {
-            self.render_branch_confirm(cx)
-        };
-        let exclude = if start {
-            None
-        } else {
-            self.render_exclude_confirm(cx)
-        };
-        let remove = if start {
-            None
-        } else {
-            self.render_remove_confirm(cx)
-        };
-        let floating = (toast.is_some()
-            || summary.is_some()
-            || branches.is_some()
-            || exclude.is_some()
-            || remove.is_some())
-        .then(|| {
-            div()
-                .absolute()
-                .bottom(unit(space::L))
-                .left_0()
-                .right_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(unit(space::S))
-                .px(unit(space::XL))
-                .children(toast)
-                .children(branches)
-                .children(exclude)
-                .children(remove)
-                .children(summary)
-        });
         let root = div()
             .relative()
             .flex()
@@ -1937,58 +1887,36 @@ impl Render for Kuizer {
             .on_action(cx.listener(Self::toggle_palette))
             .on_action(cx.listener(Self::quit))
             .child(wheel)
+            .child(titlebar)
             .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .pt(unit(space::SURFACE))
-                    .when(sidebar.is_none(), |this| this.pl(unit(space::SURFACE)))
-                    .children(sidebar)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .mr(unit(space::SURFACE))
-                            .mb(unit(space::SURFACE))
-                            .rounded(theme::radius_surface())
-                            .bg(theme::panel())
-                            .border_1()
-                            .border_color(theme::border())
-                            .overflow_hidden()
-                            .child(titlebar)
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(content)
-                                    .when(self.working(), |this| {
-                                        this.child(
-                                            div().absolute().top_0().left_0().right_0().child(
-                                                self.chrome
-                                                    .loader
-                                                    .get_or_insert_with(|| {
-                                                        cx.new(|_| chart::Loader)
-                                                    })
-                                                    .clone(),
-                                            ),
-                                        )
-                                    })
-                                    .children(floating),
+                div().flex().flex_1().min_h_0().children(sidebar).child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h_0()
+                        .child(content)
+                        .when(self.working(), |this| {
+                            this.child(
+                                div().absolute().top_0().left_0().right_0().child(
+                                    self.chrome
+                                        .loader
+                                        .get_or_insert_with(|| cx.new(|_| chart::Loader))
+                                        .clone(),
+                                ),
                             )
-                            .children(statusbar),
-                    ),
+                        })
+                        .child(dock)
+                        .children(settings),
+                ),
             )
+            .children(statusbar)
             .children(dialog)
             .children(menu)
             .children(palette)
             .children(shortcuts)
-            .children(settings)
             .child(div().absolute().size_0().child(chrome))
             .child(tooltip::layer(cx));
         frame::frame(root, window)
@@ -2040,6 +1968,9 @@ fn empty_list(
         SharedString::from(name),
         div()
             .flex_1()
+            .flex()
+            .justify_center()
+            .pt(unit(size::PAGE_BAR))
             .debug_selector(move || selector)
             .child(ui::empty(text)),
     )
@@ -2054,49 +1985,6 @@ fn framed(toolbar: Div, body: AnyElement) -> AnyElement {
         .child(toolbar)
         .child(div().flex().flex_col().flex_1().min_h_0().child(body))
         .into_any_element()
-}
-
-/// The title of a section and one line on what it holds, above its toolbar, with the space the
-/// section can free on the right.
-fn page_header(tab: Tab, bytes: Option<u64>) -> Div {
-    div()
-        .debug_selector(|| "page-header".to_owned())
-        .flex()
-        .flex_none()
-        .items_end()
-        .gap(unit(space::XL))
-        .px(unit(space::GUTTER))
-        .pt(unit(space::section()))
-        .pb(unit(space::XS))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(unit(space::XXS))
-                .child(
-                    div()
-                        .text_size(unit(font::HEADING))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(tab.label()),
-                )
-                .child(
-                    div()
-                        .text_size(unit(font::SMALL))
-                        .text_color(theme::faint())
-                        .child(tab.term().text()),
-                ),
-        )
-        .children(bytes.filter(|&bytes| bytes > 0).map(|bytes| {
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .items_end()
-                .child(ui::caption("Reclaimable"))
-                .child(ui::amount(bytes, font::FIGURE))
-        }))
 }
 
 /// A table: the column header on top and the rows filling what is left below it, edge to edge
@@ -2118,7 +2006,8 @@ fn scroll(id: &'static str) -> gpui::Stateful<Div> {
         .flex_col()
         .gap(unit(space::XL))
         .size_full()
-        .p(unit(space::GUTTER))
+        .px(unit(space::PAGE))
+        .py(unit(space::XXL))
         .overflow_y_scroll()
 }
 
@@ -2138,24 +2027,27 @@ fn table_header() -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .gap(unit(space::M))
-        .h(unit(size::row()))
+        .gap(unit(space::XL))
+        .h(unit(size::INPUT))
         .px(unit(space::GUTTER))
-        .border_t_1()
+        .text_size(unit(font::TINY))
         .border_b_1()
         .border_color(theme::border())
         .text_color(theme::faint())
 }
 
 fn table_row(id: (&'static str, u64), checked: bool) -> gpui::Stateful<Div> {
-    ui::tabular(div())
+    theme::mono(div())
         .id(gpui::ElementId::NamedInteger(id.0.into(), id.1))
         .flex()
         .items_center()
-        .gap(unit(space::M))
+        .gap(unit(space::XL))
         .w_full()
         .h(unit(size::row()))
         .px(unit(space::GUTTER))
+        .border_b_1()
+        .border_color(theme::border_row())
+        .text_size(unit(font::CAPTION))
         .cursor_pointer()
         .when(checked, |this| this.bg(theme::selected()))
         .when(!checked, |this| {
@@ -2163,9 +2055,9 @@ fn table_row(id: (&'static str, u64), checked: bool) -> gpui::Stateful<Div> {
         })
 }
 
-/// The width `text` takes in the monospace typeface at the small type size.
+/// The width `text` takes in the monospace typeface at the caption size.
 fn mono_width(window: &Window, text: &str, rem: Pixels) -> Pixels {
-    let font = theme::mono_family().map_or_else(|| window.text_style().font(), gpui::font);
+    let font = gpui::font(theme::MONO_FONT);
     let run = gpui::TextRun {
         len: text.len(),
         font,
@@ -2174,7 +2066,7 @@ fn mono_width(window: &Window, text: &str, rem: Pixels) -> Pixels {
         underline: None,
         strikethrough: None,
     };
-    let font_size = rem * (font::SMALL / theme::REM);
+    let font_size = rem * (font::CAPTION / theme::REM);
     window
         .text_system()
         .layout_line(text, font_size, &[run], None)

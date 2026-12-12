@@ -97,10 +97,10 @@ motion = true
 sidebar = "expanded"
 # "dark" or "light". The light theme uses an off-white background.
 theme = "dark"
-# "purple", "blue", "teal" or "pink": the color of the selection, the focus outline and the bars.
-accent = "purple"
+# "orange", "purple", "blue", "teal" or "pink": the color of the selection, the focus outline and the bars.
+accent = "orange"
 # "comfortable" or "compact": compact uses shorter list rows and less vertical padding.
-density = "comfortable"
+density = "compact"
 # Interface size in percent, from 50 to 200. Ctrl+= and Ctrl+- (Cmd on macOS) change it in steps
 # of ten while the app runs and save the new size here.
 zoom = 100

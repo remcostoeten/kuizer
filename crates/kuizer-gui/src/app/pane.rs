@@ -53,7 +53,64 @@ impl Render for Chrome {
     }
 }
 
+/// What floats over the bottom of the content: the toast, the confirmations and the selection
+/// bar. It is a view of its own, so each frame of their motion leaves the cached content alone.
+pub(super) struct Dock {
+    app: WeakEntity<Kuizer>,
+}
+
+impl Render for Dock {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(app) = self.app.upgrade() else {
+            return div().into_any_element();
+        };
+        if app.read(cx).session.flow.bar_moving() {
+            window.request_animation_frame();
+        }
+        app.update(cx, |app, cx| app.render_dock(cx))
+    }
+}
+
 impl Kuizer {
+    fn render_dock(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.region(Region::Toast);
+        let toast = self.render_toast(cx);
+        self.region(Region::Statusbar);
+        let mut bars: Vec<AnyElement> = toast.into_iter().collect();
+        let mut docked = 0.0;
+        if !matches!(self.session.phase, Phase::Start) {
+            let summary = self.render_summary(cx);
+            bars.extend(self.render_branch_confirm(cx));
+            bars.extend(self.render_exclude_confirm(cx));
+            bars.extend(self.render_remove_confirm(cx));
+            docked = self.session.flow.bar().map_or(0.0, |(_, shown)| shown);
+            bars.extend(summary);
+        }
+        if bars.is_empty() {
+            return div().into_any_element();
+        }
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(unit(space::S))
+            .pb(unit(space::L * (1.0 - docked)))
+            .children(bars)
+            .into_any_element()
+    }
+
+    pub(super) fn dock_view(&mut self, cx: &mut Context<Self>) -> Entity<Dock> {
+        let app = cx.weak_entity();
+        self.chrome
+            .dock
+            .get_or_insert_with(|| cx.new(|_| Dock { app }))
+            .clone()
+    }
+
     pub(super) fn redraw_chrome(&self, cx: &mut Context<Self>) {
         match &self.chrome.view {
             Some(chrome) => {
@@ -151,6 +208,15 @@ mod tests {
         view.update(cx, |app, cx| app.redraw_chrome(cx));
         draw(cx);
         assert_eq!(renders(&view, cx), before, "a hover mark is chrome only");
+
+        let dock = view.read_with(cx, |app, _| app.chrome.dock.clone().expect("the dock"));
+        cx.update(|_, cx| cx.notify(dock.entity_id()));
+        draw(cx);
+        assert_eq!(
+            renders(&view, cx),
+            before,
+            "a frame of a toast or the selection bar reuses the content"
+        );
 
         view.update(cx, |app, cx| {
             app.session.cancel = Some(Cancel::new());

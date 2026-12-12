@@ -17,8 +17,8 @@ pub(super) type Press = Rc<dyn Fn(&mut Kuizer, &mut Window, &mut Context<Kuizer>
 /// The parts of the window that hold controls, in Tab order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Region {
-    Sidebar,
     Titlebar,
+    Sidebar,
     Content,
     Statusbar,
     Toast,
@@ -161,6 +161,29 @@ impl Kuizer {
         press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
         self.control_if(enabled, ui::button(id, label, kind, enabled), cx, press)
+    }
+
+    /// Like `button`, with an icon in front of the label.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one more than `button`, which it mirrors"
+    )]
+    pub(super) fn icon_button(
+        &self,
+        id: impl Into<ElementId>,
+        icon: Icon,
+        label: impl Into<SharedString>,
+        kind: ButtonKind,
+        enabled: bool,
+        cx: &Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        self.control_if(
+            enabled,
+            ui::icon_button(id, icon, label, kind, enabled),
+            cx,
+            press,
+        )
     }
 
     /// Adds `control` to the Tab order without handling its clicks, for a control whose click
@@ -345,13 +368,13 @@ mod tests {
         };
         let tab = Move::Cycle { back: false };
         let shift_tab = Move::Cycle { back: true };
-        assert_eq!(ring(None, tab), Some("sidebar-toggle".into()));
-        assert_eq!(ring(Some("sidebar-toggle"), tab), Some("search".into()));
-        assert_eq!(ring(Some("search"), tab), Some("filter".into()));
+        assert_eq!(ring(None, tab), Some("search".into()));
+        assert_eq!(ring(Some("search"), tab), Some("sidebar-toggle".into()));
+        assert_eq!(ring(Some("sidebar-toggle"), tab), Some("filter".into()));
         assert_eq!(ring(Some("safe"), tab), Some("trash".into()));
         assert_eq!(ring(Some("trash"), tab), None, "past the end is the list");
         assert_eq!(ring(None, shift_tab), Some("trash".into()));
-        assert_eq!(ring(Some("sidebar-toggle"), shift_tab), None);
+        assert_eq!(ring(Some("search"), shift_tab), None);
         assert_eq!(
             ring(Some("trash"), Move::Step { back: false }),
             Some("trash".into())

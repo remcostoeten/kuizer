@@ -43,9 +43,7 @@ pub fn composition(id: &'static str, segments: &[Segment], whole: u64) -> Div {
         .flex()
         .w_full()
         .h(unit(size::METER))
-        .gap(unit(size::HAIR))
-        .overflow_hidden()
-        .bg(theme::track())
+        .gap(unit(space::XS - size::HAIR))
         .children(
             segments
                 .iter()
@@ -58,19 +56,23 @@ pub fn composition(id: &'static str, segments: &[Segment], whole: u64) -> Div {
                         .debug_selector(move || format!("{id}-{index}"))
                         .h_full()
                         .w(relative(share))
-                        .min_w(unit(size::SLIVER))
+                        .min_w(unit(size::SLIVER + space::S))
                         .flex_shrink()
+                        .rounded(theme::radius_checkbox())
+                        .border_1()
+                        .border_color(theme::border())
                         .bg(segment.fill)
-                        .hover(|style| style.opacity(theme::DIM))
+                        .hover(|style| style.border_color(theme::focus()))
                         .tip(segment_tip(segment, share))
                 }),
         );
-    let legend = div()
+    let legend = theme::mono(div())
         .flex()
         .flex_wrap()
-        .gap_x(unit(space::XL))
+        .gap_x(unit(space::XXL))
         .gap_y(unit(space::S))
-        .text_size(unit(font::SMALL))
+        .pt(unit(space::M))
+        .text_size(unit(font::CAPTION))
         .children(segments.iter().enumerate().map(|(index, segment)| {
             div()
                 .id(ElementId::NamedInteger(legend_id(id), index as u64))
@@ -78,23 +80,108 @@ pub fn composition(id: &'static str, segments: &[Segment], whole: u64) -> Div {
                 .group("legend")
                 .flex()
                 .items_center()
-                .gap(unit(space::S))
-                .child(swatch(segment.fill))
+                .gap(unit(space::M))
+                .text_color(theme::muted())
+                .child(swatch(segment.fill).border_1().border_color(
+                    if segment.fill == theme::panel() {
+                        theme::faint()
+                    } else {
+                        segment.fill
+                    },
+                ))
                 .child(
                     div()
-                        .text_color(theme::muted())
+                        .font_family(theme::FONT)
                         .group_hover("legend", |style| style.text_color(theme::text()))
-                        .child(segment.label.clone()),
+                        .child(segment.label.to_lowercase()),
                 )
-                .child(div().child(theme::bytes(segment.bytes)))
+                .child(theme::bytes(segment.bytes))
                 .tip(segment_tip(segment, theme::share(segment.bytes, whole)))
         }));
     div()
         .flex()
         .flex_col()
-        .gap(unit(space::L))
+        .gap(unit(space::XS))
         .child(bar)
+        .child(ruler(whole))
         .child(legend)
+}
+
+/// The scale under a disk bar: a tick per round step of the disk's unit, and the full size at
+/// the end.
+fn ruler(whole: u64) -> Div {
+    let tick = |label: String| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(unit(space::XXS))
+            .child(
+                div()
+                    .w(unit(size::HAIR))
+                    .h(unit(size::TICK))
+                    .bg(theme::border()),
+            )
+            .child(label)
+    };
+    theme::mono(div())
+        .relative()
+        .h(unit(size::KEY))
+        .w_full()
+        .text_size(unit(font::TINY))
+        .text_color(theme::faint())
+        .children(
+            ticks(whole)
+                .into_iter()
+                .map(|(at, label)| tick(label).absolute().top_0().left(relative(at))),
+        )
+        .child(
+            tick(theme::bytes(whole))
+                .absolute()
+                .top_0()
+                .right_0()
+                .items_end(),
+        )
+}
+
+/// @name ticks
+/// @description Where a scale from zero to `whole` bytes puts its labels: round numbers of the
+/// largest unit that fits, at most ten, as a fraction of the width and the number. The end of
+/// the scale is left free for the full size.
+///
+/// @example
+/// assert_eq!(ticks(1 << 30)[0], (0.0, "0".to_owned()));
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "tick positions only need a few significant digits"
+)]
+fn ticks(whole: u64) -> Vec<(f32, String)> {
+    const LAST: f32 = 0.92;
+    const MOST: f64 = 10.;
+    if whole < 1 << 20 {
+        return vec![(0., "0".to_owned())];
+    }
+    let unit = [1_u64 << 40, 1 << 30, 1 << 20]
+        .into_iter()
+        .find(|unit| whole >= *unit)
+        .unwrap_or(1);
+    let size = whole as f64 / unit as f64;
+    let step = [0.1, 0.2, 0.5, 1., 2., 5., 10., 20., 50., 100., 200.]
+        .into_iter()
+        .find(|step| size / step <= MOST)
+        .unwrap_or(500.);
+    (0..=10_u32)
+        .map(|index| f64::from(index) * step)
+        .map(|value| ((value / size) as f32, value))
+        .take_while(|(at, _)| *at < LAST)
+        .map(|(at, value)| {
+            let label = if step < 1. && value > 0. {
+                format!("{value:.1}")
+            } else {
+                format!("{value:.0}")
+            };
+            (at, label)
+        })
+        .collect()
 }
 
 fn segment_tip(
@@ -130,17 +217,17 @@ pub fn columns(
         .unwrap_or(0);
     div()
         .flex()
-        .gap(unit(space::XS))
+        .gap(unit(space::M))
         .w_full()
         .children(buckets.iter().enumerate().map(|(index, bucket)| {
             let value = measure.of(bucket);
             let height = theme::share(value, largest);
             let fill = if value == 0 {
                 theme::border()
-            } else if value == largest {
+            } else if index + 1 == buckets.len() {
                 theme::bar_strong()
             } else {
-                theme::bar()
+                theme::bar_mid()
             };
             div()
                 .id((id, index))
@@ -163,6 +250,8 @@ pub fn columns(
                         .flex_col()
                         .justify_end()
                         .h(unit(size::COLUMNS))
+                        .border_b_1()
+                        .border_color(theme::border())
                         .child(
                             div()
                                 .w_full()
@@ -170,16 +259,16 @@ pub fn columns(
                                 .min_h(unit(size::MARKER))
                                 .bg(fill)
                                 .group_hover(format!("{id}-{index}"), |style| {
-                                    style.bg(theme::primary())
+                                    style.bg(theme::bar())
                                 }),
                         ),
                 )
                 .child(
-                    div()
+                    theme::mono(div())
                         .truncate()
-                        .text_size(unit(font::CAPTION))
+                        .text_size(unit(font::TINY))
                         .text_color(theme::faint())
-                        .child(bucket.label.clone()),
+                        .child(bucket.label.to_uppercase()),
                 )
         }))
 }
@@ -274,6 +363,21 @@ mod tests {
         assert_eq!(percent(0.004), "under 1%");
         assert_eq!(percent(0.256), "26%");
         assert_eq!(percent(1.), "100%");
+    }
+
+    #[test]
+    fn a_disk_scale_uses_round_steps_and_leaves_room_for_the_size() {
+        let labels =
+            |whole| -> Vec<String> { ticks(whole).into_iter().map(|(_, label)| label).collect() };
+        assert_eq!(
+            labels(911 << 30),
+            ["0", "100", "200", "300", "400", "500", "600", "700", "800"]
+        );
+        assert_eq!(
+            labels(3 << 39),
+            ["0", "0.2", "0.4", "0.6", "0.8", "1.0", "1.2"]
+        );
+        assert_eq!(labels(0), ["0"]);
     }
 
     #[test]

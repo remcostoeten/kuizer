@@ -193,8 +193,8 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `appearance.motion` | `true` | Animations in the GUI: state transitions, tooltips, loaders and skeletons. GPUI 0.2.2 cannot read the system reduced-motion setting, so this key is the only switch; off makes state changes instant |
 | `appearance.sidebar` | `expanded` | `expanded` shows the GUI sidebar with labels, `collapsed` opens it as a strip of icons |
 | `appearance.theme` | `dark` | `dark` or `light` color theme in the GUI |
-| `appearance.accent` | `purple` | `purple`, `blue`, `teal` or `pink`: the color of the selection, the focus outline and the bars in the GUI |
-| `appearance.density` | `comfortable` | `comfortable` or `compact`: `compact` uses shorter list rows and less vertical padding |
+| `appearance.accent` | `orange` | `orange`, `purple`, `blue`, `teal` or `pink`: the color of the selection, the focus outline and the bars in the GUI |
+| `appearance.density` | `compact` | `comfortable` or `compact`: `compact` uses shorter list rows and less vertical padding |
 | `appearance.zoom` | `100` | GUI interface size in percent, 50 to 200, rounded to steps of ten. The zoom shortcuts change it and save it here |
 | `appearance.update_check` | `false` | Check GitHub releases for a newer version and show a notice; never installs it |
 | `route_shortcuts.enabled` | `true` | Whether `Shift+1` to `Shift+9` switch GUI sidebar sections |

@@ -512,7 +512,7 @@ impl Kuizer {
         .flex_1()
         .w_full()
         .when(!self.list.selection.is_empty(), |this| {
-            this.pb(unit(size::SUMMARY_HEIGHT + space::L))
+            this.pb(unit(size::SUMMARY_HEIGHT))
         })
     }
 
@@ -842,6 +842,8 @@ impl Kuizer {
                 column(col::XXL)
                     .id(("system-name", id))
                     .truncate()
+                    .font_family(theme::FONT)
+                    .text_size(unit(font::SMALL))
                     .tip(tooltip::plain(format!(
                         "{}  {}",
                         item.manager.name(),
@@ -1157,7 +1159,8 @@ impl Kuizer {
                         this.child(
                             div()
                                 .truncate()
-                                .text_size(unit(font::SMALL))
+                                .font_family(theme::FONT)
+                                .text_size(unit(font::CAPTION))
                                 .text_color(theme::faint())
                                 .child(item.note.clone()),
                         )
@@ -1197,19 +1200,40 @@ fn size_cell(id: (&'static str, u64), candidate: &Candidate) -> Stateful<Div> {
         .id(id)
         .text_right()
         .tip(size_details(candidate, &[]))
-        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme::text())
         .child(theme::bytes(candidate.usage.allocated))
 }
 
 fn path_cell(id: (&'static str, u64), path: &Path) -> Stateful<Div> {
+    path_text(path).id(id).flex_1().tip(tooltip::path(path))
+}
+
+/// A path with its folders dimmed and its last part in the text color.
+pub(super) fn path_text(path: &Path) -> Div {
+    split_path(&display_path(path))
+}
+
+/// `path_text` for a path that is already shortened for display.
+pub(super) fn split_path(shown: &str) -> Div {
+    let cut = shown.rfind('/').map_or(0, |at| at + 1);
+    let (folder, leaf) = shown.split_at(cut);
     div()
-        .id(id)
-        .flex_1()
+        .flex()
         .min_w_0()
-        .truncate()
-        .text_color(theme::muted())
-        .tip(tooltip::path(path))
-        .child(display_path(path))
+        .overflow_hidden()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(theme::faint())
+                .child(folder.to_owned()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_color(theme::text())
+                .child(leaf.to_owned()),
+        )
 }
 
 fn cache_cells(
@@ -1227,7 +1251,7 @@ fn cache_cells(
             .id((size_id, id))
             .text_right()
             .tip(size_details(candidate, &[]))
-            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme::text())
             .child(theme::bytes(candidate.usage.allocated)),
     )
     .child(
@@ -1247,7 +1271,13 @@ fn cache_cells(
                 .child(group_label(group)),
         )
     })
-    .child(column(col::XXL).truncate().child(cache.name.clone()))
+    .child(
+        column(col::XXL)
+            .truncate()
+            .font_family(theme::FONT)
+            .text_size(unit(font::SMALL))
+            .child(cache.name.clone()),
+    )
     .child(
         column(col::XS)
             .text_right()
@@ -1262,18 +1292,16 @@ fn cache_cells(
             .flex_1()
             .min_w_0()
             .child(
-                div()
+                path_text(&candidate.path)
                     .id((path_id, id))
-                    .truncate()
-                    .text_color(theme::muted())
-                    .tip(tooltip::path(&candidate.path))
-                    .child(display_path(&candidate.path)),
+                    .tip(tooltip::path(&candidate.path)),
             )
             .when(!cache.note.is_empty(), |this| {
                 this.child(
                     div()
                         .truncate()
-                        .text_size(unit(font::SMALL))
+                        .font_family(theme::FONT)
+                        .text_size(unit(font::CAPTION))
                         .text_color(theme::faint())
                         .child(cache.note.clone()),
                 )

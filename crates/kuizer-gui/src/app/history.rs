@@ -40,9 +40,8 @@ impl Kuizer {
                     .max_w(unit(size::BAR))
                     .h(gpui::relative(theme::share(run.total.bytes, tallest)))
                     .min_h(unit(size::SLIVER))
-                    .rounded_t(theme::radius_bar())
-                    .bg(theme::bar())
-                    .hover(|style| style.bg(theme::text()))
+                    .bg(theme::bar_mid())
+                    .hover(|style| style.bg(theme::bar()))
                     .tip(
                         Tooltip::details(format!("Cleanup {}", run.session()))
                             .row("Started", short_time(&run.started_at))
@@ -126,8 +125,8 @@ impl Kuizer {
                     ),
             )
             .child(
-                ui::card(format!("Last {} cleanups", recent.len()))
-                    .child(chart)
+                ui::card(format!("Last {}", plural(recent.len(), "cleanup")))
+                    .when(!recent.is_empty(), |this| this.child(chart))
                     .when(recent.is_empty(), |this| {
                         this.child(ui::empty("No cleanups recorded yet"))
                     }),
@@ -197,14 +196,7 @@ impl Kuizer {
                     kuizer::delete::Mode::DryRun => "dry run",
                 });
                 let session = run.id;
-                let line = ui::tabular(div())
-                    .id(("run-row", session))
-                    .flex()
-                    .items_center()
-                    .gap(unit(space::L))
-                    .w_full()
-                    .h(unit(size::row()))
-                    .px(unit(space::GUTTER))
+                let line = table_row(("run-row", session), false)
                     .debug_selector(move || format!("run-{session}"));
                 let target = Target::Run(run.id, run.command.clone());
                 Some(
@@ -225,7 +217,6 @@ impl Kuizer {
                         .child(
                             column(col::M)
                                 .text_right()
-                                .font_weight(FontWeight::MEDIUM)
                                 .child(theme::bytes(run.total.bytes)),
                         )
                         .child(column(col::M).text_color(theme::muted()).child(mode))
@@ -284,6 +275,7 @@ impl Kuizer {
             TrashState::Restorable { items, bytes } => {
                 let selector = format!("restore-{}", run.session());
                 ui::button(("restore", session), "Restore", ButtonKind::Secondary, enabled)
+                    .h(unit(size::CHIP))
                     .debug_selector(move || selector.clone())
                     .when(refreshing, |this| {
                         this.tip(tooltip::plain("Available once the fresh scan finishes"))

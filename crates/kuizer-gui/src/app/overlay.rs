@@ -20,17 +20,27 @@ impl Kuizer {
                     .flex_none()
                     .items_center()
                     .gap(unit(space::M))
-                    .h(unit(size::CONTROL))
-                    .mx(unit(space::XS))
-                    .px(unit(space::M))
+                    .h(unit(size::INPUT))
+                    .mx(unit(space::S))
+                    .px(unit(space::INSET))
                     .rounded(theme::radius_control())
                     .text_color(if blocked.is_some() {
                         theme::faint()
+                    } else if index == active {
+                        theme::focus()
                     } else {
-                        theme::text()
+                        theme::muted()
                     })
-                    .when(index == active, |this| this.bg(theme::tile_selected()))
+                    .when(index == active, |this| this.bg(theme::selected()))
                     .when(blocked.is_none(), |this| this.cursor_pointer())
+                    .child(icon::view(
+                        entry.spec.command.icon(),
+                        if index == active && blocked.is_none() {
+                            theme::focus()
+                        } else {
+                            theme::faint()
+                        },
+                    ))
                     .child(div().flex_1().min_w_0().truncate().child(label))
                     .children(blocked.map(|reason| {
                         div()
@@ -64,8 +74,8 @@ impl Kuizer {
             .flex_none()
             .items_center()
             .gap(unit(space::S))
-            .px(unit(space::L))
-            .py(unit(space::S))
+            .px(unit(space::XL))
+            .py(unit(space::INSET))
             .border_t_1()
             .border_color(theme::border())
             .text_size(unit(font::CAPTION))
@@ -129,6 +139,7 @@ impl Kuizer {
                 .flex_col()
                 .items_center()
                 .pt(unit(size::DROP))
+                .bg(theme::scrim())
                 .occlude()
                 .on_mouse_down(
                     MouseButton::Left,
@@ -226,13 +237,7 @@ impl Kuizer {
                     .flex()
                     .items_center()
                     .gap(unit(space::S))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(unit(font::TITLE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Keyboard shortcuts"),
-                    )
+                    .child(ui::title("Keyboard shortcuts").flex_1())
                     .child(
                         div()
                             .debug_selector(|| "shortcuts-version".to_owned())
@@ -295,6 +300,17 @@ impl Kuizer {
                     field::view("filter-field", text, "Filter by path or name", active)
                         .debug_selector(|| "filter".to_owned())
                         .w(unit(size::FILTER))
+                        .relative()
+                        .pl(unit(size::SEGMENT))
+                        .child(div().absolute().left(unit(space::M)).child(icon::sized(
+                            Icon::Search,
+                            theme::faint(),
+                            size::CHECK,
+                        )))
+                        .child(div().flex_1())
+                        .when(!active && text.is_empty(), |this| {
+                            this.child(ui::kbd(key.clone()))
+                        })
                         .tip(
                             Tooltip::details("Filter this list")
                                 .row(key.clone(), "type to filter")
@@ -312,13 +328,11 @@ impl Kuizer {
                     |app, window, cx| app.focus_filter(window, cx),
                 ),
             )
-            .when(!active && text.is_empty(), |this| this.child(ui::kbd(key)))
     }
 
     /// The start of every list toolbar: the filter, and the safety segments on sections whose
     /// rows are graded. Sections add their own controls, a spacer and `tally` after it.
     pub(super) fn list_toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let can_select = self.report().is_some() && !self.busy() && self.list.tab.grades();
         ui::toolbar()
             .child(self.render_filter(cx))
             .when(self.list.tab.grades(), |this| {
@@ -326,23 +340,6 @@ impl Kuizer {
             })
             .when(self.list.tab == Tab::LargeFiles, |this| {
                 this.child(self.large_segments(cx))
-            })
-            .when(self.list.tab.grades(), |this| {
-                this.child(
-                    self.button(
-                        "select-safe",
-                        "Select safe",
-                        ButtonKind::Secondary,
-                        can_select,
-                        cx,
-                        |app, _, cx| {
-                            if app.list.tab.grades() && !app.busy() {
-                                app.select_safe(cx);
-                            }
-                        },
-                    )
-                    .tip(tooltip::term(Term::SelectSafe)),
-                )
             })
     }
 
@@ -417,12 +414,7 @@ impl Kuizer {
         let (shown, total) = self.counts(tab);
         let (one, many) = tab.noun();
         let noun = if total == 1 { one } else { many };
-        let strong = |text: String| {
-            div()
-                .text_color(theme::text())
-                .font_weight(FontWeight::MEDIUM)
-                .child(text)
-        };
+        let strong = |text: String| div().text_color(theme::muted()).child(text);
         let count = if shown == total {
             strong(total.to_string())
         } else {
@@ -442,8 +434,9 @@ impl Kuizer {
                 .flex_none()
                 .items_baseline()
                 .gap(unit(space::XS))
-                .text_size(unit(font::SMALL))
-                .text_color(theme::muted())
+                .font_family(theme::MONO_FONT)
+                .text_size(unit(font::CAPTION))
+                .text_color(theme::faint())
                 .when_some(tip, |this, tip| this.tip(tip.build()))
                 .child(count)
                 .child(if bytes.is_some() {
@@ -456,43 +449,24 @@ impl Kuizer {
     }
 
     /// Opens the palette from the titlebar, and shows the key that does the same.
-    pub(super) fn render_search(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_search(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = self.hint(&Command::Palette);
-        let search = div()
-            .id("search")
-            .debug_selector(|| "search".to_owned())
-            .flex()
-            .items_center()
-            .gap(unit(space::M))
-            .w(unit(size::TRIGGER))
-            .min_w_0()
-            .h(unit(size::SEGMENT))
-            .pl(unit(space::M))
-            .pr(unit(space::S))
-            .rounded(theme::radius_control())
-            .bg(theme::panel())
-            .border_1()
-            .border_color(theme::border())
-            .text_size(unit(font::SMALL))
-            .text_color(theme::faint())
-            .cursor_pointer()
-            .hover(|style| style.bg(theme::hover()).text_color(theme::muted()))
-            .tip(
-                Tooltip::new("Search every command, section and recent folder")
-                    .title("Search or run a command")
-                    .keys(&[&key])
-                    .build(),
-            )
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(icon::sized(Icon::Search, theme::faint(), size::CHECK))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child("Search or run a command"),
-            )
-            .child(ui::kbd(key));
-        self.control(search, cx, |app, _, cx| app.open_palette(cx))
+        self.icon_button(
+            "search",
+            Icon::Search,
+            "Commands",
+            ButtonKind::Secondary,
+            true,
+            cx,
+            |app, _, cx| app.open_palette(cx),
+        )
+        .debug_selector(|| "search".to_owned())
+        .tip(
+            Tooltip::new("Search every command, section and recent folder")
+                .title("Search or run a command")
+                .keys(&[&key])
+                .build(),
+        )
+        .child(ui::kbd(key))
     }
 }

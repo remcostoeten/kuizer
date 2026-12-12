@@ -1504,26 +1504,8 @@ impl Kuizer {
         let state = self.overlays.settings.as_ref()?;
         let nav = PAGES.iter().enumerate().map(|(index, page)| {
             let active = index == state.page;
-            div()
-                .id(("settings-page", index))
+            ui::nav_item(("settings-page", index), active)
                 .debug_selector(move || format!("settings-page-{}", page.title))
-                .flex()
-                .items_center()
-                .h(unit(size::row()))
-                .px(unit(space::M))
-                .rounded(theme::radius_control())
-                .cursor_pointer()
-                .text_color(if active {
-                    theme::text()
-                } else {
-                    theme::muted()
-                })
-                .when(active, |this| {
-                    this.bg(theme::hover()).font_weight(FontWeight::MEDIUM)
-                })
-                .when(!active, |this| {
-                    this.hover(|style| style.bg(theme::hover_row()).text_color(theme::text()))
-                })
                 .child(page.title)
                 .on_click(cx.listener(move |app, _: &ClickEvent, _, cx| {
                     if let Some(state) = &mut app.overlays.settings {
@@ -1630,37 +1612,20 @@ impl Kuizer {
             .id("settings")
             .debug_selector(|| "settings".to_owned())
             .flex()
-            .w(unit(size::SETTINGS))
-            .h(unit(size::SETTINGS_HEIGHT))
-            .max_w(gpui::relative(0.92))
-            .max_h(gpui::relative(0.9))
-            .rounded(theme::radius_dialog())
-            .bg(theme::elevated())
-            .border_1()
-            .border_color(theme::border_strong())
+            .flex_1()
+            .min_h_0()
             .font_family(self.chrome.font.clone())
             .text_size(unit(font::BODY))
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .flex_none()
-                    .gap(unit(space::XXS))
                     .w(unit(size::SETTINGS_NAV))
-                    .p(unit(space::L))
-                    .bg(theme::panel())
+                    .px(unit(space::L))
+                    .py(unit(space::XL))
                     .border_r_1()
                     .border_color(theme::border())
-                    .child(
-                        div()
-                            .px(unit(space::M))
-                            .pb(unit(space::L))
-                            .text_size(unit(font::TITLE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Settings"),
-                    )
                     .children(nav)
                     .child(div().flex_1())
                     .child(footer),
@@ -1672,8 +1637,8 @@ impl Kuizer {
                     .min_w_0()
                     .overflow_y_scroll()
                     .track_scroll(&state.scroll)
-                    .px(unit(space::XXL))
-                    .pt(unit(space::XXL))
+                    .px(unit(space::PAGE))
+                    .pt(unit(space::PAGE))
                     .child(
                         div()
                             .flex()
@@ -1682,16 +1647,14 @@ impl Kuizer {
                             .pb(unit(space::XXL))
                             .w_full()
                             .max_w(unit(size::SETTINGS_CONTENT))
-                            .mx_auto()
                             .child(
                                 div()
                                     .flex()
                                     .flex_col()
                                     .gap(unit(space::XS))
                                     .child(
-                                        div()
-                                            .text_size(unit(font::FIGURE))
-                                            .font_weight(FontWeight::SEMIBOLD)
+                                        theme::display(div())
+                                            .text_size(unit(font::HEADING))
                                             .child(page.title),
                                     )
                                     .child(div().text_color(theme::muted()).child(page.detail)),
@@ -1701,20 +1664,29 @@ impl Kuizer {
             );
         Some(
             div()
-                .id("settings-backdrop")
+                .id("settings-view")
                 .absolute()
                 .inset_0()
                 .flex()
-                .items_center()
-                .justify_center()
-                .bg(theme::scrim())
+                .flex_col()
+                .bg(theme::background())
                 .occlude()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|app, _: &MouseDownEvent, _, cx| {
-                        app.overlays.settings = None;
-                        cx.notify();
-                    }),
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_between()
+                        .h(unit(size::PAGE_BAR))
+                        .px(unit(space::PAGE))
+                        .border_b_1()
+                        .border_color(theme::border())
+                        .child(
+                            theme::display(div())
+                                .text_size(unit(font::HEADING))
+                                .child("Settings"),
+                        )
+                        .child(ui::figure("Changes apply immediately").text_color(theme::faint())),
                 )
                 .child(panel)
                 .into_any_element(),
@@ -1759,7 +1731,7 @@ impl Kuizer {
             .py(unit(space::row_y()))
             .rounded(theme::radius_control())
             .when(rule, |this| this.border_b_1().border_color(theme::border()))
-            .when(focused, |this| this.bg(theme::selected()))
+            .when(focused, |this| this.bg(theme::control()))
             .child(
                 div()
                     .flex()
@@ -1916,7 +1888,7 @@ impl Kuizer {
             chips.extend(current.iter().enumerate().map(|(at, binding)| {
                 let label = commands::label(binding);
                 if focused && recording.is_none() && at == picked {
-                    ui::kbd_on(label, theme::bar(), theme::on_accent()).into_any_element()
+                    ui::kbd_on(label, theme::selected(), theme::focus()).into_any_element()
                 } else {
                     ui::kbd(label).into_any_element()
                 }
@@ -2022,7 +1994,7 @@ impl Kuizer {
             .py(unit(space::row_y()))
             .rounded(theme::radius_control())
             .when(rule, |this| this.border_b_1().border_color(theme::border()))
-            .when(focused, |this| this.bg(theme::selected()))
+            .when(focused, |this| this.bg(theme::control()))
             .when(!focused, |this| {
                 this.hover(|style| style.bg(theme::hover()))
             })
@@ -2093,7 +2065,7 @@ impl Kuizer {
             .py(unit(space::row_y()))
             .rounded(theme::radius_control())
             .when(rule, |this| this.border_b_1().border_color(theme::border()))
-            .when(focused, |this| this.bg(theme::selected()));
+            .when(focused, |this| this.bg(theme::control()));
         if setting == Setting::Zoom {
             return row
                 .items_center()

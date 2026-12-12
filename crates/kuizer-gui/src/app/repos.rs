@@ -3,7 +3,7 @@
 
 use kuizer::repos::{self, Collected, Pruned, RepoError, Repository};
 
-use gpui::{Animation, AnimationExt, AnyView};
+use gpui::AnyView;
 
 use super::keys::contains;
 use super::*;
@@ -487,7 +487,6 @@ impl Kuizer {
                     .id(("repo-gain", id))
                     .text_right()
                     .tip(gain_details(repository))
-                    .font_weight(FontWeight::MEDIUM)
                     .child(theme::bytes(repository.objects.gain())),
             )
             .child(
@@ -510,16 +509,15 @@ impl Kuizer {
                     .flex_1()
                     .min_w_0()
                     .child(
-                        div()
+                        lists::split_path(&self.shown_path(&repository.root))
                             .id(("repo-path", id))
-                            .truncate()
-                            .tip(tooltip::path(&repository.root))
-                            .child(self.shown_path(&repository.root)),
+                            .tip(tooltip::path(&repository.root)),
                     )
                     .children(detail.map(|(text, busy)| {
                         div()
                             .truncate()
-                            .text_size(unit(font::SMALL))
+                            .font_family(theme::FONT)
+                            .text_size(unit(font::CAPTION))
                             .text_color(if busy {
                                 theme::review()
                             } else {
@@ -598,27 +596,7 @@ impl Kuizer {
             _ => return None,
         };
         let bar = self.branch_bar(scope, focus, cx);
-        if motion::reduced() {
-            return Some(bar.into_any_element());
-        }
-        let open = focus.is_some();
-        Some(
-            bar.with_animation(
-                if open {
-                    "branch-confirm-in"
-                } else {
-                    "branch-confirm-out"
-                },
-                Animation::new(motion::STEP).with_easing(motion::ease_out),
-                move |bar, progress| {
-                    let shown = if open { progress } else { 1.0 - progress };
-                    bar.opacity(shown)
-                        .relative()
-                        .top(unit(space::M * (1.0 - shown)))
-                },
-            )
-            .into_any_element(),
-        )
+        Some(ui::rise("branch-confirm-rise", focus.is_some(), bar))
     }
 
     /// The confirmation itself. `focus` says whether Cancel has the keyboard, and is `None`
@@ -655,12 +633,10 @@ impl Kuizer {
             .max_w_full()
             .p(unit(space::L))
             .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!(
-                        "Delete {} for good?",
-                        count(total, "merged branch", "merged branches")
-                    )),
+                ui::title(format!(
+                    "Delete {} for good?",
+                    count(total, "merged branch", "merged branches")
+                )),
             )
             .child(
                 div()

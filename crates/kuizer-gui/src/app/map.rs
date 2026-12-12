@@ -355,13 +355,11 @@ impl Kuizer {
             separator.into_iter().chain([crumb])
         });
         let crumbs: Vec<AnyElement> = crumbs.collect();
-        let switch = self.overview_switch(cx);
         let header = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(unit(space::L))
-            .child(switch)
             .child(
                 div()
                     .id("map-trail")

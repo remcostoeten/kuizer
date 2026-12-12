@@ -1,4 +1,4 @@
-use gpui::{Animation, AnimationExt, Keystroke};
+use gpui::Keystroke;
 
 use super::*;
 
@@ -281,26 +281,7 @@ impl Kuizer {
             _ => return None,
         };
         let bar = self.remove_bar(ask, open, cx);
-        if motion::reduced() {
-            return Some(bar.into_any_element());
-        }
-        Some(
-            bar.with_animation(
-                if open {
-                    "remove-confirm-in"
-                } else {
-                    "remove-confirm-out"
-                },
-                Animation::new(motion::STEP).with_easing(motion::ease_out),
-                move |bar, progress| {
-                    let shown = if open { progress } else { 1.0 - progress };
-                    bar.opacity(shown)
-                        .relative()
-                        .top(unit(space::M * (1.0 - shown)))
-                },
-            )
-            .into_any_element(),
-        )
+        Some(ui::rise("remove-confirm-rise", open, bar))
     }
 
     fn remove_bar(&self, ask: &Ask, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -353,7 +334,7 @@ impl Kuizer {
             .w(unit(size::SUMMARY))
             .max_w_full()
             .p(unit(space::L))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(ui::title(title))
             .when(trash, |this| {
                 this.child(
                     div()

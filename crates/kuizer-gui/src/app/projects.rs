@@ -235,22 +235,16 @@ impl Kuizer {
             });
         let trash = self.config.delete.mode == DeleteMode::Trash;
 
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(unit(space::L))
-            .child(self.overview_switch(cx))
-            .child(div().flex_1())
-            .child(
-                ui::tabular(div())
-                    .text_size(unit(font::SMALL))
-                    .text_color(theme::muted())
-                    .child(format!(
-                        "{} · {} safe to clean",
-                        plural(projects.len(), "project"),
-                        theme::bytes(safe_total),
-                    )),
-            );
+        let header = div().flex().items_center().gap(unit(space::L)).child(
+            ui::tabular(div())
+                .text_size(unit(font::SMALL))
+                .text_color(theme::muted())
+                .child(format!(
+                    "{} · {} safe to clean",
+                    plural(projects.len(), "project"),
+                    theme::bytes(safe_total),
+                )),
+        );
 
         let body = scroll("projects")
             .debug_selector(|| "projects-view".to_owned())

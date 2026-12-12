@@ -348,16 +348,7 @@ impl Kuizer {
             .map_or(0, kuizer::dupes::Group::reclaimable);
         let listed = self.listed(Tab::Duplicates);
         let cursor = self.cursor_target();
-        let line = |id: (&'static str, usize)| {
-            ui::tabular(div())
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(unit(space::L))
-                .w_full()
-                .h(unit(size::row()))
-                .px(unit(space::GUTTER))
-        };
+        let line = |id: (&'static str, usize)| table_row((id.0, id.1 as u64), false);
         range
             .filter_map(|at| match *listed.lines.get(at)? {
                 Line::Group(index) => {
@@ -374,7 +365,10 @@ impl Kuizer {
                     );
                     Some(
                         line(("duplicate-group", index))
-                            .bg(theme::elevated())
+                            .bg(theme::panel())
+                            .font_family(theme::FONT)
+                            .text_size(unit(font::SMALL))
+                            .cursor_default()
                             .tip(group_details(group))
                             .child(
                                 div()
@@ -389,7 +383,6 @@ impl Kuizer {
                                     .w(unit(col::L))
                                     .flex_none()
                                     .h(unit(size::TRACK))
-                                    .rounded(theme::radius_bar())
                                     .bg(theme::track())
                                     .child(
                                         div()
@@ -399,13 +392,13 @@ impl Kuizer {
                                                 largest,
                                             )))
                                             .min_w(unit(size::SLIVER))
-                                            .rounded(theme::radius_bar())
-                                            .bg(theme::bar()),
+                                            .bg(theme::bar_mid()),
                                     ),
                             )
                             .child(
-                                column(col::L)
+                                theme::mono(column(col::XL))
                                     .text_right()
+                                    .text_size(unit(font::CAPTION))
                                     .text_color(theme::muted())
                                     .child(format!(
                                         "{} reclaimable",
@@ -424,14 +417,11 @@ impl Kuizer {
                     Some(
                         self.menu_row(drawn, target, cursor.as_ref(), cx)
                             .child(
-                                div()
+                                lists::split_path(&model::short_path(&member.path, &report.roots))
                                     .id(("duplicate-path", at))
                                     .flex_1()
-                                    .min_w_0()
-                                    .truncate()
                                     .pl(unit(space::L))
-                                    .tip(tooltip::path(&member.path))
-                                    .child(model::short_path(&member.path, &report.roots)),
+                                    .tip(tooltip::path(&member.path)),
                             )
                             .child(
                                 column(col::L)

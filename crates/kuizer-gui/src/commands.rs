@@ -5,6 +5,7 @@ use gpui::{App, KeyBinding, Keystroke, SharedString, actions};
 use kuizer::keymap::{Action, Keymap, Modifiers, Overrides, Scope, Stroke};
 use kuizer::platform::display_path;
 
+use crate::icon::Icon;
 use crate::squarify::Direction;
 use crate::tab::Tab;
 
@@ -236,6 +237,35 @@ fn build_table() -> Vec<Spec> {
 }
 
 impl Command {
+    /// The icon the palette shows in front of this command.
+    pub fn icon(&self) -> Icon {
+        match self {
+            Self::GoTo(tab) => tab.icon(),
+            Self::Settings => Icon::Settings,
+            Self::Shortcuts => Icon::Help,
+            Self::Rescan | Self::Restore | Self::ResetZoom => Icon::Rescan,
+            Self::NewScan => Icon::Play,
+            Self::Trash => Icon::Trash,
+            Self::Reveal | Self::Scan(_) | Self::MapIn | Self::MapOut | Self::MapTop => {
+                Icon::Folder
+            }
+            Self::CopyPath | Self::CopyRerun | Self::FindDuplicates => Icon::Duplicates,
+            Self::Sidebar => Icon::Sidebar,
+            Self::SpaceMap => Icon::Overview,
+            Self::Gc | Self::GcAll | Self::Branches | Self::BranchesAll => Icon::Repos,
+            Self::Toggle | Self::SelectAll | Self::SelectWins | Self::MapToggle => Icon::Check,
+            Self::FocusFilter | Self::ZoomIn | Self::Palette => Icon::Search,
+            Self::Exclude | Self::ZoomOut => Icon::Minus,
+            Self::Quit
+            | Self::StopScan
+            | Self::StopDelete
+            | Self::StopDuplicates
+            | Self::SelectNone => Icon::Close,
+            Self::Down | Self::ExtendDown | Self::Last | Self::PageDown => Icon::ArrowDown,
+            _ => Icon::Arrow,
+        }
+    }
+
     pub fn binding(&self) -> Option<(Scope, Action)> {
         use Action as Key;
         let action = match *self {
