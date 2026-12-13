@@ -17,6 +17,7 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 - kuizer has a new logo, the same broom. The app icons, the tray icons and the macOS install window use it.
 - Confirming the removal of `review` items no longer asks for the item count to be typed, in the desktop app, the terminal UI and the CLI. They still always ask, also with `delete.confirm = false`.
 - `kuizer big --clean --yes` moves the selected files to the trash without a prompt. It used to refuse unless `--count N` gave the exact number, which still works.
+- The packaged `kuizer` binary is 7.10 MB and `kuizer-gui` is 21.41 MB. In 0.3.8 they were 7.11 MB and 19.48 MB.
 
 ### Fixed
 
