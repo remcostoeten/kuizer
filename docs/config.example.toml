@@ -172,8 +172,8 @@ journal_keep = "500MB"
 pacman_keep = 2
 
 # Large files, and old files and folders directly inside Downloads. They are all `review`:
-# `kuizer big --clean` removes only what --select names, asks for the item count to be typed
-# (or --count N in a script) and moves it to the trash. Only the first `limit` files can be
+# `kuizer big --clean` removes only what --select names, always asks first (or takes --yes or
+# --count N in a script) and moves it to the trash. Only the first `limit` files can be
 # selected.
 [big]
 # Folders `kuizer big` searches when no path is given; empty means the home folder. The GUI

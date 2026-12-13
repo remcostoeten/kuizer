@@ -247,7 +247,7 @@ actions! {
     Cancel => "confirm.cancel", TuiConfirm: ["n", "escape"];
     QuitAccept => "quit.accept", TuiQuit: ["y", "enter"];
     QuitCancel => "quit.cancel", TuiQuit: ["n", "escape"];
-    FieldBackspace => "field.backspace", Field: ["backspace"], TuiFilter: ["backspace"], TuiConfirm: ["backspace"];
+    FieldBackspace => "field.backspace", Field: ["backspace"], TuiFilter: ["backspace"];
     FieldDeleteWord => "field.delete_word", Field: ["ctrl-backspace", "cmd-backspace", "alt-backspace"];
     FieldClear => "field.clear", Field: ["ctrl-u", "cmd-u"];
     FieldPaste => "field.paste", Field: ["ctrl-v", "cmd-v"];

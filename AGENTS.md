@@ -39,7 +39,7 @@ Anything a user could reasonably have a strong preference about is a setting: de
 Deletion is the one thing this app must never get wrong.
 
 - Scanning never deletes. Deletion goes through `src/delete`, which revalidates every item before removing it.
-- The defaults are permanent deletion with a confirmation step that shows item count and total size. `delete.mode = "trash"` moves project artifacts and caches to the trash instead; toolchains, Docker objects and git branches are always removed for good. In the CLI a selection with `review` items always asks, and asks for the item count to be typed. The GUI deletes the selection directly from its summary bar, without a confirmation step; a held key never deletes. A user may turn the CLI confirmation off through config; respect that choice without nagging.
+- The defaults are permanent deletion with a confirmation step that shows item count and total size. `delete.mode = "trash"` moves project artifacts and caches to the trash instead; toolchains, Docker objects and git branches are always removed for good. In the CLI a selection with `review` items always asks, even with `delete.confirm` off. The GUI deletes the selection directly from its summary bar, without a confirmation step; a held key never deletes. A user may turn the CLI confirmation off through config; respect that choice without nagging.
 - `src/protect.rs` refuses system paths, the home directory itself and mount points. Config can add protected paths but cannot remove the built-in ones.
 - Tests touch only temp directories (`tempfile`). Never run a deleting test against a real path.
 
