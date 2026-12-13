@@ -1134,7 +1134,10 @@ mod tests {
             press(&mut app, &jobs, KeyCode::Char(' '), KeyModifiers::NONE);
         }
         press(&mut app, &jobs, KeyCode::Char('d'), KeyModifiers::NONE);
-        assert_eq!(app.pending_confirmation(), crate::delete::Confirmation::YesNo);
+        assert_eq!(
+            app.pending_confirmation(),
+            crate::delete::Confirmation::YesNo
+        );
         assert!(matches!(app.overlay, Overlay::Confirm { .. }));
         assert!(queued.is_empty());
 
