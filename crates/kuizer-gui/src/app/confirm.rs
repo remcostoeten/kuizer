@@ -12,9 +12,6 @@ pub(super) const SYSTEM_NOTE: &str = "Each cache is cleaned by its package tool 
 pub(super) const EXPLORER_NOTE: &str =
     "It is moved to the trash, never deleted for good, so History can put it back.";
 
-/// The longest count the confirmation takes, in digits.
-const COUNT_DIGITS: usize = 7;
-
 /// One disk explorer entry waiting to move to the trash, with the folder that holds it as the
 /// guard root.
 #[derive(Debug, Clone)]
@@ -34,8 +31,7 @@ impl PartialEq for Explored {
 impl Eq for Explored {}
 
 /// A removal waiting for its confirmation: the items, the exact commands system caches would
-/// run, what has been typed so far and, when no count has to be typed, whether Cancel has the
-/// keyboard.
+/// run, and whether Cancel has the keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Ask {
     pub(super) keys: Vec<(Source, u64)>,
@@ -43,7 +39,6 @@ pub(super) struct Ask {
     pub(super) commands: Vec<String>,
     pub(super) bytes: u64,
     pub(super) generation: u64,
-    pub(super) typed: String,
     pub(super) cancel: bool,
 }
 
@@ -54,16 +49,6 @@ impl Ask {
 
     fn count(&self) -> usize {
         self.keys.len() + usize::from(self.explored.is_some())
-    }
-
-    /// Whether the item count has to be typed before the removal can start.
-    pub(super) fn counted(&self) -> bool {
-        self.has(Source::Big) || self.explored.is_some()
-    }
-
-    /// Whether the confirmation would start the removal now.
-    pub(super) fn ready(&self) -> bool {
-        !self.counted() || self.typed == self.count().to_string()
     }
 }
 
@@ -85,8 +70,8 @@ pub(super) fn asks(source: Source) -> bool {
 }
 
 impl Kuizer {
-    /// Opens the confirmation for these items in the footer, with the keyboard on Cancel or on
-    /// the count field, so an Enter that follows at once removes nothing.
+    /// Opens the confirmation for these items in the footer, with the keyboard on Cancel so an
+    /// Enter that follows at once removes nothing.
     pub(super) fn ask_remove(&mut self, keys: &[(Source, u64)], cx: &mut Context<Self>) {
         let mut seen = HashSet::new();
         let mut resolved = Vec::new();
@@ -110,15 +95,13 @@ impl Kuizer {
                 commands,
                 bytes,
                 generation: self.session.report_generation,
-                typed: String::new(),
                 cancel: true,
             },
             cx,
         );
     }
 
-    /// Opens the confirmation that moves one disk explorer entry to the trash. The count has to
-    /// be typed, as for large files.
+    /// Opens the confirmation that moves one disk explorer entry to the trash.
     pub(super) fn ask_explored(&mut self, explored: Explored, cx: &mut Context<Self>) {
         let bytes = explored.candidate.usage.allocated;
         self.open_ask(
@@ -128,7 +111,6 @@ impl Kuizer {
                 commands: Vec::new(),
                 bytes,
                 generation: self.session.report_generation,
-                typed: String::new(),
                 cancel: true,
             },
             cx,
@@ -182,17 +164,13 @@ impl Kuizer {
         cx.notify();
     }
 
-    /// Starts the removal when the confirmation is complete and still matches the current report.
-    /// A count that does not match keeps the confirmation open.
+    /// Starts the removal when the confirmation still matches the current report.
     pub(super) fn accept_remove(&mut self, cx: &mut Context<Self>) {
         let Some(Dialog::Remove(ask)) = &self.overlays.dialog else {
             return;
         };
         if ask.generation != self.session.report_generation {
             self.close_remove(cx);
-            return;
-        }
-        if !ask.ready() {
             return;
         }
         let Some(Dialog::Remove(ask)) = self.overlays.dialog.take() else {
@@ -231,8 +209,7 @@ impl Kuizer {
         .detach();
     }
 
-    /// Keys while the confirmation is open. With a count to type, digits and Backspace edit
-    /// it and motions are off; otherwise the focus keys move between Cancel and the action.
+    /// Keys while the confirmation is open: focus keys move between Cancel and the action.
     /// A held key never confirms.
     pub(super) fn remove_confirm_key(
         &mut self,
@@ -248,25 +225,15 @@ impl Kuizer {
         };
         match action {
             Some(Key::Back) => self.close_remove(cx),
-            Some(Key::Confirm) if !ask.counted() && ask.cancel => self.close_remove(cx),
+            Some(Key::Confirm) if ask.cancel => self.close_remove(cx),
             Some(Key::Confirm) => {
                 if !repeat {
                     self.accept_remove(cx);
                 }
             }
-            Some(Key::DialogToggle) if !ask.counted() => {
+            Some(Key::DialogToggle) => {
                 ask.cancel = !ask.cancel;
                 cx.notify();
-            }
-            _ if ask.counted() => {
-                let mut typed = ask.typed.clone();
-                if field::edit(&self.keymap, &mut typed, keystroke, field::WORDS, || None)
-                    && typed.len() <= COUNT_DIGITS
-                    && typed.chars().all(|ch| ch.is_ascii_digit())
-                {
-                    ask.typed = typed;
-                    cx.notify();
-                }
             }
             _ => {}
         }
@@ -322,10 +289,8 @@ impl Kuizer {
                 .keys
                 .iter()
                 .all(|(source, _)| source.trashed(self.config.delete.mode));
-        let counted = ask.counted();
-        let ready = ask.ready();
-        let focus_cancel = open && !counted && ask.cancel;
-        let focus_action = open && !counted && !ask.cancel;
+        let focus_cancel = open && ask.cancel;
+        let focus_action = open && !ask.cancel;
         clean::floating(div().id("remove-confirm"))
             .debug_selector(|| "remove-confirm".to_owned())
             .flex()
@@ -391,31 +356,6 @@ impl Kuizer {
                         ),
                 )
             })
-            .when(counted, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(unit(space::M))
-                        .text_size(unit(font::SMALL))
-                        .text_color(theme::muted())
-                        .child(format!("Type {count} to confirm"))
-                        .child(
-                            field::view("remove-count", &ask.typed, count.to_string(), open)
-                                .debug_selector(|| "remove-count".to_owned())
-                                .w(unit(col::S))
-                                .text_color(theme::text()),
-                        )
-                        .when(!ask.typed.is_empty() && !ready, |this| {
-                            this.child(
-                                div()
-                                    .debug_selector(|| "remove-count-wrong".to_owned())
-                                    .text_color(theme::danger())
-                                    .child(format!("The count is {count}")),
-                            )
-                        }),
-                )
-            })
             .child(
                 div()
                     .flex()
@@ -445,20 +385,16 @@ impl Kuizer {
                             } else {
                                 ButtonKind::Danger
                             },
-                            open && ready,
+                            open,
                         )
                         .debug_selector(|| "confirm-remove".to_owned())
                         .tip(
-                            Tooltip::new(if counted && !ready {
-                                "Type the item count first"
-                            } else {
-                                "Start the removal"
-                            })
-                            .keys(&[&self.key_hint(Scope::Dialog, Key::Confirm)])
-                            .build(),
+                            Tooltip::new("Start the removal")
+                                .keys(&[&self.key_hint(Scope::Dialog, Key::Confirm)])
+                                .build(),
                         )
                         .when(focus_action, |this| this.child(ring()))
-                        .when(open && ready, |this| {
+                        .when(open, |this| {
                             this.on_click(cx.listener(|app, _: &ClickEvent, _, cx| {
                                 app.accept_remove(cx);
                             }))

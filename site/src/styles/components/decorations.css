@@ -6,3 +6,11 @@
     transparent 78%
   );
 }
+
+.hatch {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 6px,
+    color-mix(in srgb, var(--fg) 9%, transparent) 6px 7px
+  );
+}

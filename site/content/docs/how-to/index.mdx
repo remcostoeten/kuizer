@@ -1,0 +1,28 @@
+---
+title: How-to guides
+sidebarTitle: Overview
+description: "Step-by-step guides to free developer disk space on Linux and macOS: node_modules, Cargo target, Python venvs, Docker, caches, Git and duplicates."
+icon: Route
+---
+
+Each guide shows how to inspect and remove one kind of developer disk usage by hand with the standard tools first, and then how to do the same job across every project with kuizer.
+
+## Project artifacts
+
+- [Delete every node_modules folder](/docs/how-to/delete-node-modules) — find and remove `node_modules` across JavaScript and TypeScript repositories, with `--idle` to keep active projects intact.
+- [Clean every Cargo target directory](/docs/how-to/clean-cargo-target) — clear Rust build output verified by `Cargo.toml` and `CACHEDIR.TAG`, plus `~/.cargo` caches.
+- [Clean old Python virtual environments & caches](/docs/how-to/python-venv-cleanup) — inspect `.venv`, `venv`, `__pycache__`, `.pytest_cache`, `.mypy_cache` and pip/uv caches.
+
+## Caches, containers & toolchains
+
+- [Clean developer & package manager caches](/docs/how-to/clean-package-manager-caches) — reclaim gigabytes from npm, pnpm, Cargo, pip, uv, Go, Gradle, Playwright, Hugging Face and browser caches.
+- [Free Docker and Podman disk space](/docs/how-to/docker-disk-space) — prune dangling images, stopped containers, build caches and unused volumes.
+- [Remove unused Node, Rust & Python toolchains](/docs/how-to/remove-old-toolchains) — uninstall unpinned versions from rustup, nvm, fnm, volta, pyenv, uv, SDKMAN and Go.
+- [Free Xcode & macOS developer disk space](/docs/how-to/free-xcode-and-macos-developer-space) — shrink macOS System Data from Xcode `DerivedData`, iOS Simulators, DeviceSupport, CocoaPods and Docker Desktop.
+
+## Repositories & duplicate files
+
+- [Clean merged Git branches & run git gc](/docs/how-to/clean-git-repositories) — pack loose Git objects and remove merged local branches across a folder of repositories.
+- [Find and deduplicate identical files](/docs/how-to/find-duplicate-files) — locate duplicate files with BLAKE3 hashing and reclaim space without deleting via copy-on-write reflinks or hardlinks.
+
+Before running a large cleanup, see [safety](/docs/concepts/safety) for what kuizer never touches and [history and restore](/docs/guides/history-and-restore) for enabling trash mode.

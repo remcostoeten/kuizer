@@ -5,7 +5,7 @@ type Props = { repositoryUrl?: string }
 
 export function SidebarFooter({ repositoryUrl }: Props) {
   return (
-    <div className="flex items-center gap-1 border-t border-foreground/5 p-2 text-foreground/40">
+    <div className="flex items-center gap-1 border-t border-foreground/5 p-2 text-foreground/60">
       {repositoryUrl ? (
         <a
           href={repositoryUrl}

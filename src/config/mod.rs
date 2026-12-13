@@ -316,6 +316,7 @@ impl Default for GitConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct AppearanceConfig {
     pub motion: bool,
+    pub mascot: bool,
     pub sidebar: Sidebar,
     pub theme: Theme,
     pub accent: Accent,
@@ -329,6 +330,7 @@ impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
             motion: true,
+            mascot: true,
             sidebar: Sidebar::default(),
             theme: Theme::default(),
             accent: Accent::default(),

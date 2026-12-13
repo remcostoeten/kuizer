@@ -22,7 +22,8 @@ function roundEven(value) {
 }
 
 async function loadGlyph(input) {
-  const { data, info } = await sharp(input)
+  const { data, info } = await sharp(Buffer.from(input))
+    .resize(work, work)
     .extractChannel('alpha')
     .raw()
     .toBuffer({ resolveWithObject: true })
@@ -45,7 +46,7 @@ async function loadGlyph(input) {
     .extract({ left, top, width, height })
     .png()
     .toBuffer()
-  return { image, width, height }
+  return { image, left, top, width, height }
 }
 
 async function fitGlyph(glyph, canvas, size) {
@@ -63,30 +64,6 @@ async function fitGlyph(glyph, canvas, size) {
   for (let y = 0; y < height; y++)
     alpha.set(small.subarray(y * width, (y + 1) * width), (top + y) * canvas + left)
   return alpha
-}
-
-function smooth(points) {
-  let current = points
-  for (let pass = 0; pass < 3; pass++) {
-    current = current.flatMap(([x, y], index) => {
-      const [nextX, nextY] = current[(index + 1) % current.length]
-      return [
-        [0.75 * x + 0.25 * nextX, 0.75 * y + 0.25 * nextY],
-        [0.25 * x + 0.75 * nextX, 0.25 * y + 0.75 * nextY],
-      ]
-    })
-  }
-  return current
-}
-
-function tracePath(alpha, box, trace) {
-  const paths = trace(alpha, work, 24, (points) => smooth(points), 0.55)
-  return paths
-    .map(
-      (points) =>
-        `M${points.map((point) => point.map((value) => ((value * box) / work).toFixed(2)).join(',')).join('L')}Z`,
-    )
-    .join('')
 }
 
 async function tint(glyph, canvas, size, color) {
@@ -109,15 +86,19 @@ async function tint(glyph, canvas, size, color) {
  * monochrome mark and passes each file to the save callback.
  *
  * @example
- * await buildTray({ mono, trace, save })
+ * await buildTray({ mono, save })
  */
-export async function buildTray({ mono, trace, save }) {
+export async function buildTray({ mono, save }) {
   const glyph = await loadGlyph(mono)
 
+  const path = mono.match(/ transform="([^"]+)" d="([^"]+)"/)
+
   async function vector(box, inset, render) {
-    const alpha = await fitGlyph(glyph, work, (work * (box - 2 * inset)) / box)
-    const path = tracePath(alpha, box, trace)
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}" viewBox="0 0 ${box} ${box}">\n${render(path)}\n</svg>\n`
+    const scale = (box - 2 * inset) / Math.max(glyph.width, glyph.height)
+    const x = (box - glyph.width * scale) / 2 - glyph.left * scale
+    const y = (box - glyph.height * scale) / 2 - glyph.top * scale
+    const place = `translate(${x.toFixed(3)} ${y.toFixed(3)}) scale(${((scale * work) / 1024).toFixed(5)}) ${path[1]}`
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}" viewBox="0 0 ${box} ${box}">\n${render(`transform="${place}" d="${path[2]}"`)}\n</svg>\n`
   }
 
   await save(
@@ -125,17 +106,17 @@ export async function buildTray({ mono, trace, save }) {
     await vector(
       16,
       0.9,
-      (path) =>
-        `  <style type="text/css" id="current-color-scheme">\n    .ColorScheme-Text { color: #222222; }\n  </style>\n  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="${path}"/>`,
+      (shape) =>
+        `  <style type="text/css" id="current-color-scheme">\n    .ColorScheme-Text { color: #222222; }\n  </style>\n  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" ${shape}/>`,
     ),
   )
   await save(
     'tray/kuizer-tray-template.svg',
-    await vector(24, 2, (path) => `  <path fill="currentColor" fill-rule="evenodd" d="${path}"/>`),
+    await vector(24, 2, (shape) => `  <path fill="currentColor" fill-rule="evenodd" ${shape}/>`),
   )
   await save(
     'tray/macos/kuizerTemplate.svg',
-    await vector(18, 1.2, (path) => `  <path fill="#000000" fill-rule="evenodd" d="${path}"/>`),
+    await vector(18, 1.2, (shape) => `  <path fill="#000000" fill-rule="evenodd" ${shape}/>`),
   )
   for (const [name, canvas, size] of macos)
     await save(`tray/macos/${name}`, await tint(glyph, canvas, size, 0))

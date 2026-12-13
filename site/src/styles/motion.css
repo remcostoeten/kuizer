@@ -1,3 +1,20 @@
+@keyframes swept {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+
+  18%,
+  55% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translateY(-34px);
+  }
+}
+
 @keyframes strike {
   to {
     transform: scaleX(1);
@@ -146,4 +163,14 @@
 .enter-frame {
   opacity: 0;
   animation: enter-frame 560ms var(--ease-out) 120ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .enter,
+  .enter-frame {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
 }

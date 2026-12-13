@@ -178,7 +178,7 @@ impl Kuizer {
         }
     }
 
-    /// Opens the typed-count confirmation that moves the entry at `path` to the trash. A
+    /// Opens the confirmation that moves the entry at `path` to the trash. A
     /// protected entry, or one the protected paths refuse, is never offered.
     pub(super) fn explorer_delete(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.explorer_refusal(path).is_some() {

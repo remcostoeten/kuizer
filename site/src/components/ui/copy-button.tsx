@@ -33,22 +33,26 @@ export function CopyButton({ text, label = 'Copy', iconOnly = false, className =
 
   const base = iconOnly
     ? 'icon-btn'
-    : 'press inline-flex h-8 shrink-0 items-center gap-1.5 border border-line px-2.5 text-caption-plain font-medium text-muted hover:bg-tile hover:text-fg focus-visible:bg-tile focus-visible:text-fg focus-visible:transition-none'
+    : 'press inline-flex h-8 shrink-0 items-center gap-1.5 border border-line-control px-2.5 text-caption-plain font-medium text-muted hover:bg-tile hover:text-fg focus-visible:bg-tile focus-visible:text-fg focus-visible:transition-none'
 
   return (
-    <button
-      type="button"
-      onClick={copy}
-      aria-live="polite"
-      aria-label={copied ? 'Copied' : `${label}: ${text}`}
-      title={copied ? 'Copied' : label}
-      className={`${base} ${className}`}
-    >
-      <span key={String(copied)} className="animate-pop-icon inline-flex">
-        {copied ? <CheckIcon /> : <ClipboardIcon />}
-      </span>
-      {iconOnly ? null : <span>{copied ? 'Copied' : label}</span>}
-    </button>
+    <span className="contents">
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={copied ? 'Copied' : `${label}: ${text}`}
+        title={copied ? 'Copied' : label}
+        className={`${base} ${className}`}
+      >
+        <span key={String(copied)} className="animate-pop-icon inline-flex">
+          {copied ? <CheckIcon /> : <ClipboardIcon />}
+        </span>
+        {iconOnly ? null : <span>{copied ? 'Copied' : label}</span>}
+      </button>
+      <output aria-live="polite" className="sr-only">
+        {copied ? 'Copied to clipboard' : ''}
+      </output>
+    </span>
   )
 }
 

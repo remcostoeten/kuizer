@@ -1,6 +1,6 @@
 ---
-title: Remove unused Node, Rust and Python toolchain versions
-description: List the Node, Rust, Python, Java and Go versions that nvm, fnm, volta, rustup, pyenv, uv, SDKMAN and the Go downloader keep, and remove the ones no project pins, by hand or with kuizer.
+title: Remove unused Node, Rust & Python toolchains
+description: List installed Node, Rust, Python, Java and Go toolchains from nvm, rustup, pyenv and uv, and remove unpinned versions by hand or with kuizer.
 icon: FileText
 ---
 
@@ -34,7 +34,7 @@ Volta keeps its Node versions under `~/.volta/tools/image/node`, and the Go down
 
 ## With kuizer
 
-`kuizer toolchain` lists the installed versions of all of these tools in one table and reads the pin files under the paths you give it. A version that is a tool's default, or that a project pins, is marked `review` and stays out of the default selection.
+`kuizer toolchain` lists the installed versions of all of these tools in one table and reads the pin files under the paths you give it. A version that is a tool's default, or that a project pins, is marked `review` (see [safety](/docs/concepts/safety)) and stays out of the default selection.
 
 ```sh
 kuizer toolchain ~/projects
@@ -43,4 +43,4 @@ kuizer toolchain ~/projects --clean
 kuizer toolchain ~/projects --clean --select nvm
 ```
 
-Removal is permanent, and the confirmation says so: rustup and uv versions go through their own uninstall command, the rest is deleted. A tool downloads a removed version again the next time a project needs it.
+Removal is permanent, and the confirmation says so: rustup and uv versions go through their own uninstall command, the rest is deleted. You can disable individual managers in the [config file](/docs/configuration), and if Rust build artifacts are also taking space, see [Clean every Cargo target directory](/docs/how-to/clean-cargo-target). A tool downloads a removed version again the next time a project needs it.

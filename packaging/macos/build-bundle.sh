@@ -50,20 +50,14 @@ chmod 755 "$app/Contents/MacOS/kuizer-gui"
 sed "s/@VERSION@/${version}/g" "$repo_root/packaging/macos/Info.plist.in" \
   > "$app/Contents/Info.plist"
 
-# Build Kuizer.icns from the existing PNG icons using native macOS sips + iconutil.
+# Build Kuizer.icns from the brand PNGs. Each size is its own export: the small ones use a simpler drawing.
 iconset="$work/Kuizer.iconset"
 mkdir -p "$iconset"
-src_512="$repo_root/packaging/icons/512x512.png"
-sips -z 16 16     "$src_512" --out "$iconset/icon_16x16.png"      >/dev/null
-sips -z 32 32     "$src_512" --out "$iconset/icon_16x16@2x.png"   >/dev/null
-sips -z 32 32     "$src_512" --out "$iconset/icon_32x32.png"      >/dev/null
-sips -z 64 64     "$src_512" --out "$iconset/icon_32x32@2x.png"   >/dev/null
-sips -z 128 128   "$src_512" --out "$iconset/icon_128x128.png"    >/dev/null
-sips -z 256 256   "$src_512" --out "$iconset/icon_128x128@2x.png" >/dev/null
-sips -z 256 256   "$src_512" --out "$iconset/icon_256x256.png"    >/dev/null
-sips -z 512 512   "$src_512" --out "$iconset/icon_256x256@2x.png" >/dev/null
-cp "$src_512"                      "$iconset/icon_512x512.png"
-sips -z 1024 1024 "$src_512" --out "$iconset/icon_512x512@2x.png" >/dev/null
+icons="$repo_root/site/public/brand/sweep/icons"
+for size in 16 32 128 256 512; do
+  cp "$icons/app-$size.png" "$iconset/icon_${size}x${size}.png"
+  cp "$icons/app-$((size * 2)).png" "$iconset/icon_${size}x${size}@2x.png"
+done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/Kuizer.icns"
 
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then

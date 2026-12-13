@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 type Props = {
@@ -37,12 +37,46 @@ export function TooltipLayer({ rootRef }: Props) {
   const visible = useRef(false)
   const hiddenAt = useRef(-Infinity)
   const session = useRef(0)
+  const tipId = useId()
 
   const drop = useCallback(() => {
     visible.current = false
     hiddenAt.current = performance.now()
     setTip(null)
   }, [])
+
+  const scheduleHide = useCallback(() => {
+    window.clearTimeout(timer.current)
+    if (!visible.current) return
+    timer.current = window.setTimeout(drop, hideDelay)
+  }, [drop])
+
+  useEffect(() => {
+    if (!tip) return
+    const target = tip.target
+    function withoutTip(value: string | null): string[] {
+      return (value ?? '').split(/\s+/).filter((token) => token !== '' && token !== tipId)
+    }
+    target.setAttribute(
+      'aria-describedby',
+      [...withoutTip(target.getAttribute('aria-describedby')), tipId].join(' '),
+    )
+    return () => {
+      const remaining = withoutTip(target.getAttribute('aria-describedby'))
+      if (remaining.length === 0) target.removeAttribute('aria-describedby')
+      else target.setAttribute('aria-describedby', remaining.join(' '))
+    }
+  }, [tip, tipId])
+
+  useEffect(() => {
+    function onWindowKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      window.clearTimeout(timer.current)
+      drop()
+    }
+    window.addEventListener('keydown', onWindowKeyDown)
+    return () => window.removeEventListener('keydown', onWindowKeyDown)
+  }, [drop])
 
   const attach = useCallback(
     (root: HTMLElement) => {
@@ -152,9 +186,12 @@ export function TooltipLayer({ rootRef }: Props) {
     <div
       key={tip.session}
       ref={bubbleRef}
+      id={tipId}
       role="tooltip"
       className="tip"
       data-warm={tip.warm ? '' : undefined}
+      onPointerEnter={() => window.clearTimeout(timer.current)}
+      onPointerLeave={scheduleHide}
     />,
     document.body,
   )

@@ -1,0 +1,43 @@
+---
+title: kuizer vs kondo
+description: "Compare kuizer and kondo for cleaning developer projects: artifact rules, global caches, toolchains, Docker, trash restore and native desktop UI."
+icon: FileText
+---
+
+`kondo` is a well-known Rust CLI (with an optional GUI) that scans project directories and deletes build and dependency folders across many languages. kuizer starts from a similar premise — a fast Rust binary that recognises project markers — and adds global caches, Docker, toolchain versions, Git maintenance, duplicate deduplication, safety tiers and an audit log with trash restore.
+
+## Side-by-side
+
+| Feature | kuizer | kondo |
+| --- | --- | --- |
+| Project artifacts | `node_modules`, Cargo `target`, `.venv`, `.next`, Gradle, Go, etc. + custom `[[rules]]` in TOML | Built-in project types across ~20+ ecosystems |
+| Global caches (`~/.npm`, `~/.cargo`, Xcode, browsers) | Yes (`kuizer cache` with running-app detection) | No |
+| Docker & Podman cleanup | Yes (`kuizer docker`) | No |
+| Version manager toolchains (`nvm`, `rustup`, `pyenv`, `uv`) | Yes (`kuizer toolchain` reads pin files) | No |
+| Git maintenance (`git gc`, merged branches) | Yes (`kuizer git`) | No |
+| Duplicate files | Yes (`kuizer duplicates` + copy-on-write reflinks) | No |
+| Safety tiers | Splits `safe` vs `review` (e.g. `.venv` stays `review`, hidden home dirs stay `review`) | Deletes matched project artifacts |
+| Undo & history | Logged runs (`kuizer history`) + optional trash mode & `kuizer restore` | Permanent deletion |
+| Output & UI | CLI (`--json`), interactive TUI, native desktop app, offline HTML treemap | CLI, optional GUI |
+| Platforms | Linux & macOS | Linux, macOS & Windows |
+
+## Where kondo wins
+
+- **Windows support**: kondo supports Windows natively; kuizer currently targets Linux and macOS.
+- **Minimal scope**: if you only ever want to scan project folders for build directories and nothing else, kondo stays focused on that single job.
+
+## Where kuizer wins
+
+- **The rest of your disk**: on a typical developer laptop, global caches (`~/.cargo/registry`, `~/.cache/uv`, `DerivedData`, Playwright browsers), Docker images and unpinned toolchains often take more space than project folders alone. kuizer handles all of them from one binary.
+- **Guarded defaults**: kuizer requires extra markers where names collide (for example `CACHEDIR.TAG` inside Cargo `target/`), keeps Python virtual environments and dotfiles in `review` instead of the default selection, and protects browser profiles, SSH keys and editor extensions (see [safety](/docs/concepts/safety)).
+- **Interactive inspection & history**: filter by `--idle`, `--category` or `--min-size`, inspect a zoomable HTML treemap (`kuizer scan --report`), or open the [desktop app](/docs/guides/desktop-app) and review past runs in [history and restore](/docs/guides/history-and-restore).
+
+## Getting started
+
+```sh
+kuizer ~/projects
+kuizer scan ~/projects --idle 60d
+kuizer cache --group developer
+```
+
+See [installation](/docs/installation) or browse all [how-to guides](/docs/how-to).

@@ -65,11 +65,15 @@ export function InstallBox() {
             role="tabpanel"
             id={`${baseId}-panel-${option.id}`}
             aria-labelledby={`${baseId}-tab-${option.id}`}
+            aria-hidden={option.id !== activeId}
+            inert={option.id !== activeId}
             className={`col-start-1 row-start-1 px-4 py-4 ${option.id === activeId ? 'rise' : 'invisible'}`}
           >
             <div className="flex items-start gap-3">
               <code className="min-w-0 flex-1 text-ui leading-6 break-all">
-                <span className="text-faint select-none">$ </span>
+                <span aria-hidden="true" className="text-faint select-none">
+                  ${' '}
+                </span>
                 {option.command}
               </code>
               <CopyButton text={option.command} iconOnly className="-mt-0.5 -mr-1.5 shrink-0" />

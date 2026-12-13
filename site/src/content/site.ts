@@ -44,10 +44,10 @@ export const tagline = 'Reclaim your disk from build output, caches and duplicat
 export const headline = ['Find the gigabytes', 'your builds left behind.'] as const
 export const quickRuns = ['npx kuizer', 'cargo install kuizer'] as const
 export const subtitle = [
-  'node_modules, target, .venv, caches, old toolchains and duplicates.',
-  'One scan lists them with sizes. You tick rows and confirm, kuizer deletes them.',
+  'One scan lists caches, old builds, large files and duplicates by size.',
+  'You select what goes.',
 ] as const
 export const metaDescription =
-  'Finds every node_modules, Cargo target, .venv and tool cache under your projects and deletes the ones you pick, after a confirmation. Open source, for Linux and macOS.'
+  'Find every node_modules, Cargo target, .venv and tool cache under your projects and delete what you pick after confirmation. Open source for Linux & macOS.'
 export const description =
   'One scan lists dependency folders, build output, global caches, old toolchains, Docker leftovers, git repos and duplicate files with their sizes, and marks which ones the next build recreates. You tick rows and confirm, kuizer deletes them and logs the run. Trash mode is optional.'

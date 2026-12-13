@@ -137,17 +137,14 @@ pub fn run(config: &Config, args: BigArgs, json: bool, quiet: bool) -> Result<()
             policy: None,
             roots: &guard_roots,
             mode: Source::Big.mode(removal::mode(&args.removal, config)),
-            yes: counted,
+            yes: args.removal.yes || counted,
             confirm: config.delete.confirm,
             format: if json { Format::Json } else { Format::Text },
             source: Source::Big,
             engines: &[],
             delete: &config.delete,
         };
-        return match removal::run(&request, selected, &issues) {
-            Err(AppError::NeedsConfirmation) => Err(AppError::NeedsCount),
-            other => other,
-        };
+        return removal::run(&request, selected, &issues);
     }
 
     if json {

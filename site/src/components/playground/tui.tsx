@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
 import type { Category, DemoItem } from '@/content/demo'
 import { formatBytes, formatCount, GiB, MiB } from '@/shared/helpers/bytes'
 import type { Action } from './reducer'
@@ -116,7 +117,7 @@ function Header({ state, dispatch }: Omit<Props, 'flash'>) {
   const note = selected === 0 ? null : `→ ${formatBytes(freeAfter(state, selected))} after delete`
   const tips = headerTips(state)
   return (
-    <div className="flex shrink-0 items-center gap-x-3 overflow-hidden whitespace-nowrap px-3 py-1.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
       <span className="font-semibold" data-tip={tips.root}>
         kuizer
       </span>
@@ -293,11 +294,7 @@ function Row({ row, state, largest, dispatch }: RowProps) {
   const ready = entry.status === 'ready'
   const mark =
     entry.status === 'deleted' ? '  ✓' : entry.status === 'deleting' ? '  …' : entry.selected ? '[x]' : '[ ]'
-  const tone = ready
-    ? ''
-    : entry.status === 'deleted'
-      ? 'relative text-faint row-deleted'
-      : 'text-muted opacity-45'
+  const tone = ready ? '' : entry.status === 'deleted' ? 'relative text-faint row-deleted' : 'text-faint'
   const highlight = entry.selected && ready ? 'bg-(--t-selected)' : ''
   const tips = itemTips(item, entry, largest)
   function dim(name: string) {
@@ -308,15 +305,16 @@ function Row({ row, state, largest, dispatch }: RowProps) {
       type="button"
       data-position={position}
       aria-pressed={entry.selected}
-      aria-label={`${item.path}, ${formatBytes(item.bytes)}, ${item.safety}${entry.selected ? ', selected' : ''}`}
+      aria-label={`${item.path}, ${formatBytes(item.bytes)}, ${item.safety}${entry.status === 'deleted' ? ', deleted' : entry.status === 'deleting' ? ', deleting' : entry.selected ? ', selected' : ''}`}
       onClick={() => dispatch({ type: 'row', position })}
+      onFocus={() => dispatch({ type: 'hover', position })}
       onPointerMove={(event) => {
         const moved = event.movementX !== 0 || event.movementY !== 0
         if (event.pointerType === 'mouse' && moved) dispatch({ type: 'hover', position })
       }}
       className={`tui-row w-full text-left ${state.scan.finished ? '' : 'rise'} ${tone} ${highlight}`}
     >
-      <span className="text-muted whitespace-pre" data-tip={tips.mark}>
+      <span className="text-muted whitespace-pre" data-tip={tips.mark} aria-hidden="true">
         <span key={mark} className={`inline-block ${ready ? '' : 'animate-pop-icon'}`}>
           {mark}
         </span>
@@ -324,7 +322,7 @@ function Row({ row, state, largest, dispatch }: RowProps) {
       <span className={`text-right ${dim(sizeClass(item.bytes))}`} data-tip={tips.size}>
         {formatBytes(item.bytes)}
       </span>
-      <span className="hidden md:block text-faint" data-tip={tips.bar}>
+      <span className="hidden md:block text-faint" data-tip={tips.bar} aria-hidden="true">
         {sizeBar(item.bytes, largest)}
       </span>
       <span className={dim(item.safety === 'safe' ? 'text-t-green' : 'text-t-yellow')} data-tip={tips.safety}>
@@ -395,16 +393,18 @@ type KeyProps = {
   tip: string
   dispatch: Dispatch
   flash: Flash | null
+  focusFirst?: boolean
 }
 
-function Key({ keyName, label, tip, dispatch, flash }: KeyProps) {
+function Key({ keyName, label, tip, dispatch, flash, focusFirst = false }: KeyProps) {
   const flashed = flash !== null && flash.key === keyName
   return (
     <button
       type="button"
       data-tip={tip}
+      data-autofocus={focusFirst ? '' : undefined}
       onClick={() => dispatch({ type: 'key', key: keyName })}
-      className="group text-muted inline-flex items-center gap-1.5 rounded-sm transition-colors duration-150 hover:text-fg focus-visible:text-fg focus-visible:transition-none"
+      className="group text-muted inline-flex min-h-6 items-center gap-1.5 rounded-sm py-0.5 transition-colors duration-150 hover:text-fg focus-visible:text-fg focus-visible:transition-none"
     >
       <kbd
         key={flashed ? flash.at : 'idle'}
@@ -414,6 +414,37 @@ function Key({ keyName, label, tip, dispatch, flash }: KeyProps) {
       </kbd>
       <span>{label}</span>
     </button>
+  )
+}
+
+type FilterInputProps = {
+  value: string
+  onChange: (value: string) => void
+  onKey: (key: string) => void
+}
+
+function FilterInput({ value, onChange, onKey }: FilterInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    inputRef.current?.focus({ preventScroll: true })
+  }, [])
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      aria-label="Filter items by path or rule"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return
+        event.preventDefault()
+        event.currentTarget.closest<HTMLElement>('[data-playground]')?.focus({ preventScroll: true })
+        onKey(event.key)
+      }}
+      className="min-w-24 flex-1 bg-transparent font-mono text-inherit"
+    />
   )
 }
 
@@ -429,7 +460,11 @@ function Footer({ state, dispatch, flash }: KeysProps) {
         >
           filter
         </span>
-        <span className="caret">{state.filter}</span>
+        <FilterInput
+          value={state.filter}
+          onChange={(value) => dispatch({ type: 'setFilter', value })}
+          onKey={(key) => dispatch({ type: 'key', key })}
+        />
         <Key keyName="Enter" label="apply" tip={tips.apply} dispatch={dispatch} flash={flash} />
         <Key keyName="Escape" label="clear" tip={tips.cancel} dispatch={dispatch} flash={flash} />
       </div>
@@ -489,7 +524,54 @@ type OverlayProps = {
   rounded?: boolean
 }
 
+function focusables(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+    ),
+  )
+}
+
 function Overlay({ title, onDismiss, children, rounded = false }: OverlayProps) {
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const previous = document.activeElement as HTMLElement | null
+    if (dialog)
+      (dialog.querySelector<HTMLElement>('[data-autofocus]') ?? focusables(dialog)[0] ?? dialog).focus({
+        preventScroll: true,
+      })
+    return () => previous?.focus({ preventScroll: true })
+  }, [])
+
+  function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onDismiss()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const dialog = event.currentTarget
+    const items = focusables(dialog)
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (first === undefined || last === undefined) {
+      event.preventDefault()
+      return
+    }
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || active === dialog)) {
+      event.preventDefault()
+      last.focus({ preventScroll: true })
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault()
+      first.focus({ preventScroll: true })
+    }
+  }
+
   return (
     <>
       <div
@@ -499,11 +581,17 @@ function Overlay({ title, onDismiss, children, rounded = false }: OverlayProps) 
       />
       <div className="absolute inset-0 z-20 flex items-center justify-center p-3">
         <dialog
+          ref={dialogRef}
           open
-          aria-label={title}
+          tabIndex={-1}
+          aria-modal="true"
+          aria-labelledby={titleId}
+          onKeyDown={onKeyDown}
           className={`relative m-0 animate-pop border border-muted shadow-[0_24px_60px_rgb(0_0_0/0.6)] flex max-h-full w-full max-w-overlay flex-col bg-raised text-inherit ${rounded ? 'rounded-lg' : ''}`}
         >
-          <span className="absolute -top-[0.8em] left-3 bg-raised px-1 font-semibold">{title}</span>
+          <span id={titleId} className="absolute -top-[0.8em] left-3 bg-raised px-1 font-semibold">
+            {title}
+          </span>
           <div className="min-h-0 overflow-auto px-3 py-3 leading-copy">{children}</div>
         </dialog>
       </div>
@@ -565,7 +653,7 @@ function Confirm({ state, ids, dispatch, flash }: ConfirmProps) {
       )}
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
         <Key keyName="y" label="confirm" tip={tips.confirm} dispatch={dispatch} flash={flash} />
-        <Key keyName="n" label="cancel" tip={tips.cancel} dispatch={dispatch} flash={flash} />
+        <Key keyName="n" label="cancel" tip={tips.cancel} dispatch={dispatch} flash={flash} focusFirst />
       </div>
     </Overlay>
   )
@@ -617,32 +705,35 @@ const helpSections: HelpSection[] = [
 function Help({ dispatch }: { dispatch: Dispatch }) {
   return (
     <Overlay title="Keys" rounded onDismiss={() => dispatch({ type: 'key', key: 'Escape' })}>
-      <button
-        type="button"
-        className="block w-full text-left focus-visible:text-fg"
-        onClick={() => dispatch({ type: 'key', key: 'Escape' })}
-      >
-        <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-          {helpSections.map((section) => (
-            <div key={section.title}>
-              <div className="text-muted font-semibold uppercase">{section.title}</div>
-              {section.rows.map((row) => (
-                <div key={row.action} className="flex items-baseline gap-2">
-                  <span className="flex shrink-0 gap-1">
-                    {row.keys.map((key) => (
-                      <kbd key={key} className="key-chip">
-                        {key}
-                      </kbd>
-                    ))}
-                  </span>
-                  <span>{row.action}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-        <div className="text-faint mt-3">any key to close</div>
-      </button>
+      <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        {helpSections.map((section) => (
+          <div key={section.title}>
+            <h3 className="text-muted font-semibold uppercase">{section.title}</h3>
+            {section.rows.map((row) => (
+              <div key={row.action} className="flex items-baseline gap-2">
+                <span className="flex shrink-0 gap-1">
+                  {row.keys.map((key) => (
+                    <kbd key={key} className="key-chip">
+                      {key}
+                    </kbd>
+                  ))}
+                </span>
+                <span>{row.action}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="text-faint">any key to close</span>
+        <button
+          type="button"
+          onClick={() => dispatch({ type: 'key', key: 'Escape' })}
+          className="press inline-flex min-h-7 items-center border border-line-control px-2.5 text-caption-plain text-muted hover:bg-tile hover:text-fg"
+        >
+          Close
+        </button>
+      </div>
     </Overlay>
   )
 }

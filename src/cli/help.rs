@@ -544,7 +544,7 @@ pub(super) fn big_help() -> String {
         (
             "kuizer big",
             "--clean --select old-download",
-            "Move old downloads to the trash, after typing the count",
+            "Move old downloads to the trash, after a confirmation",
         ),
         (
             "kuizer big",
@@ -553,8 +553,8 @@ pub(super) fn big_help() -> String {
         ),
         (
             "kuizer big",
-            "--clean --select all --count 3",
-            "In a script: confirm by giving the exact count",
+            "--clean --select all --yes",
+            "In a script: move selected files to the trash without prompting",
         ),
     ])
 }

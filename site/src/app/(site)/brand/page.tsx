@@ -10,7 +10,9 @@ import {
   brandLogos,
   brandMedia,
   brandPalette,
+  brandPoses,
 } from '@/content/brand'
+import { brandPageJsonLd } from '@/content/structured-data'
 import { pageOpenGraph } from '@/shared/config/open-graph'
 
 export const metadata: Metadata = {
@@ -18,32 +20,34 @@ export const metadata: Metadata = {
   alternates: { canonical: '/brand' },
   openGraph: pageOpenGraph('/brand'),
   description:
-    'The kuizer Sweep logo, app icons, wordmarks and media assets in color and single-color formats.',
+    'The kuizer broom: app icons, logos, 3D model, wordmarks and media assets in color and single-color formats.',
 }
 
 export default function BrandPage() {
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: brandPageJsonLd() }} />
       <Nav />
-      <main className="wrap pb-24 pt-16 md:pt-24">
+      <main id="main" tabIndex={-1} className="wrap pb-24 pt-16 focus:outline-none md:pt-24">
         <header className="grid items-center gap-10 border-b border-line pb-16 md:grid-cols-[1fr_240px]">
           <div>
             <p className="font-mono text-micro uppercase tracking-brand text-brand">Brand assets / Sweep</p>
             <h1 className="mt-5 text-display-lg font-semibold">The kuizer identity.</h1>
             <p className="mt-5 max-w-reading text-copy text-muted">
-              Sweep is the kuizer logo. Download the app icon, transparent marks, logos and media exports for
-              light and dark backgrounds.
+              Sweep is the broom on the kuizer logo. Download the app icon, marks, logos, 3D model and media
+              exports for light and dark backgrounds.
             </p>
             <a href={brandKitUrl} download className="btn btn-primary mt-8">
               <DownloadIcon size={18} /> Download the complete kit
             </a>
           </div>
           <Image
-            src={`${brandAssetRoot}/icons/app-512.png`}
-            alt="The selected Sweep app icon"
+            src="/brand/previews/app-light.webp"
+            alt="The kuizer app icon, an orange broom with two eyes"
             width={240}
             height={240}
             priority
+            fetchPriority="high"
           />
         </header>
 
@@ -52,13 +56,24 @@ export default function BrandPage() {
             The mark
           </h2>
           <p className="mt-3 max-w-reading text-copy-sm text-muted">
-            The original app tile and a detached mark for layouts. Use the single-color SVG at small sizes or
-            when color is unavailable.
+            The app icon has a light and a dark tile. Use the broom without a tile in layouts, and the
+            single-color SVG when color is unavailable.
           </p>
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { name: 'App icon', path: 'icons/app-1024.png', background: '#fff8ef' },
-              { name: 'Transparent color mark', path: 'marks/full-color.png', background: '#171717' },
+              {
+                name: 'App icon',
+                path: 'icons/app-1024.png',
+                preview: '/brand/previews/app-light.webp',
+                background: '#fff8ef',
+              },
+              {
+                name: 'Dark app icon',
+                path: 'icons/app-dark-1024.png',
+                preview: '/brand/previews/app-dark.webp',
+                background: '#0f0f0f',
+              },
+              { name: 'Transparent color mark', path: 'marks/full-color.svg', background: '#fff8ef' },
               { name: 'Black vector mark', path: 'marks/mono-black.svg', background: '#fff8ef' },
               { name: 'White vector mark', path: 'marks/mono-white.svg', background: '#171717' },
             ].map((asset) => (
@@ -68,8 +83,8 @@ export default function BrandPage() {
                   style={{ backgroundColor: asset.background }}
                 >
                   <Image
-                    src={`${brandAssetRoot}/${asset.path}`}
-                    alt={asset.name}
+                    src={asset.preview ?? `${brandAssetRoot}/${asset.path}`}
+                    alt=""
                     width={220}
                     height={220}
                     className="h-auto w-full"
@@ -81,7 +96,7 @@ export default function BrandPage() {
                     download
                     className="text-muted hover:text-fg focus-visible:text-brand"
                   >
-                    {asset.name} ↓
+                    {asset.name} <span aria-hidden="true">↓</span>
                   </a>
                 </figcaption>
               </figure>
@@ -89,13 +104,54 @@ export default function BrandPage() {
           </div>
         </section>
 
+        <section className="border-b border-line py-14" aria-labelledby="brand-model">
+          <h2 id="brand-model" className="text-section font-medium">
+            The 3D model
+          </h2>
+          <p className="mt-3 max-w-reading text-copy-sm text-muted">
+            Transparent renders of the broom in three poses, and the model itself. The desktop app shows the
+            same model.
+          </p>
+          <div className="mt-8 grid gap-6 sm:grid-cols-3">
+            {brandPoses.map((pose) => (
+              <figure key={pose.file}>
+                <div className="flex aspect-square items-center justify-center border border-line p-8">
+                  <Image
+                    src={`/brand/previews/mascot-${pose.file}.webp`}
+                    alt={`The broom, ${pose.name.toLowerCase()}`}
+                    width={320}
+                    height={320}
+                    className="h-auto w-full"
+                  />
+                </div>
+                <figcaption className="mt-4 text-ui">
+                  <a
+                    href={`${brandAssetRoot}/mascot/${pose.file}.png`}
+                    download
+                    className="hover:text-fg focus-visible:text-brand"
+                  >
+                    {pose.name} <span aria-hidden="true">↓</span>
+                  </a>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <a
+            href={`${brandAssetRoot}/mascot/kuizer.glb`}
+            download
+            className="mt-8 inline-block text-ui text-muted hover:text-fg focus-visible:text-brand"
+          >
+            3D model GLB <span aria-hidden="true">↓</span>
+          </a>
+        </section>
+
         <section className="border-b border-line py-14" aria-labelledby="brand-logos">
           <h2 id="brand-logos" className="text-section font-medium">
             Logos and wordmarks
           </h2>
           <p className="mt-3 max-w-reading text-copy-sm text-muted">
-            Horizontal and stacked layouts with outlined IBM Plex Mono lettering. PNGs have transparent
-            backgrounds. Color SVGs embed the raster mark; single-color SVGs contain vector paths.
+            Horizontal and stacked layouts with outlined IBM Plex Mono lettering, as vector SVGs and as PNGs
+            with transparent backgrounds.
           </p>
           <div className="mt-8 grid gap-x-6 gap-y-8 md:grid-cols-2">
             {brandLogos.map((asset) => (
@@ -106,7 +162,7 @@ export default function BrandPage() {
                 >
                   <Image
                     src={`${brandAssetRoot}/logos/${asset.file}.svg`}
-                    alt={asset.name}
+                    alt=""
                     width={asset.width}
                     height={asset.height}
                     className="max-h-full w-full object-contain"
@@ -123,6 +179,7 @@ export default function BrandPage() {
                         className="uppercase hover:text-fg focus-visible:text-brand"
                       >
                         {format}
+                        <span className="sr-only"> download for {asset.name}</span>
                       </a>
                     ))}
                   </span>
@@ -139,7 +196,7 @@ export default function BrandPage() {
                 className="hover:text-fg focus-visible:text-brand"
               >
                 {color[0]?.toUpperCase()}
-                {color.slice(1)} wordmark SVG ↓
+                {color.slice(1)} wordmark SVG <span aria-hidden="true">↓</span>
               </a>
             ))}
           </div>
@@ -154,7 +211,7 @@ export default function BrandPage() {
               <figure key={size} className="text-center">
                 <Image
                   src={`${brandAssetRoot}/icons/app-${size}.png`}
-                  alt={`Sweep at ${size} pixels`}
+                  alt={`App icon at ${size} pixels`}
                   width={size}
                   height={size}
                 />
@@ -189,7 +246,7 @@ export default function BrandPage() {
                 download
                 className="hover:text-fg focus-visible:text-brand"
               >
-                {name} ↓
+                {name} <span aria-hidden="true">↓</span>
               </a>
             ))}
           </div>
@@ -203,8 +260,8 @@ export default function BrandPage() {
             Each composition comes in light and dark versions, as PNG and JPG.
           </p>
           <Image
-            src={`${brandAssetRoot}/social/opengraph-dark.png`}
-            alt="kuizer social preview with the Sweep logo and Reclaim your disk headline"
+            src="/brand/previews/opengraph-dark.webp"
+            alt="kuizer social preview with the broom and the headline Reclaim your disk"
             width={1200}
             height={630}
             className="mt-8 h-auto w-full border border-line"
@@ -231,6 +288,7 @@ export default function BrandPage() {
                         className="hover:text-fg focus-visible:text-brand"
                       >
                         {theme === 'light' ? 'Light' : 'Dark'} {format.toUpperCase()}
+                        <span className="sr-only"> download for {asset.name}</span>
                       </a>
                     )),
                   )}
@@ -246,7 +304,7 @@ export default function BrandPage() {
                 download
                 className="hover:text-fg focus-visible:text-brand"
               >
-                {theme === 'light' ? 'Light' : 'Dark'} email signature ↓
+                {theme === 'light' ? 'Light' : 'Dark'} email signature <span aria-hidden="true">↓</span>
               </a>
             ))}
           </div>
@@ -266,8 +324,8 @@ export default function BrandPage() {
             ))}
           </div>
           <p className="mt-8 max-w-reading text-copy-sm text-muted">
-            Keep the ribbon and three blocks together. Preserve the proportions and leave at least one block
-            of clear space around the mark. The original full-color tile is included unchanged.
+            Keep the broom whole and its proportions intact, and leave the width of its handle free around it.
+            Use the simplified icon at 48 pixels and smaller.
           </p>
           <div className="mt-6 flex gap-6 text-ui text-muted">
             <a
@@ -275,14 +333,14 @@ export default function BrandPage() {
               download
               className="hover:text-fg focus-visible:text-brand"
             >
-              Usage notes ↓
+              Usage notes <span aria-hidden="true">↓</span>
             </a>
             <a
               href={`${brandAssetRoot}/manifest.json`}
               download
               className="hover:text-fg focus-visible:text-brand"
             >
-              File manifest ↓
+              File manifest <span aria-hidden="true">↓</span>
             </a>
           </div>
         </section>

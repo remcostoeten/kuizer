@@ -34,7 +34,7 @@ export function CopyButton({ className }: Props) {
       data-copied={copied || undefined}
       onClick={(event) => copy(event.currentTarget)}
       className={cn(
-        'pressable inline-flex size-7 shrink-0 items-center justify-center rounded-md text-foreground/45 hover:bg-foreground/6 hover:text-foreground/80 focus-visible:bg-foreground/8 focus-visible:text-foreground data-copied:text-foreground',
+        'pressable inline-flex size-7 shrink-0 items-center justify-center rounded-md text-foreground/60 hover:bg-foreground/6 hover:text-foreground focus-visible:bg-foreground/8 focus-visible:text-foreground data-copied:text-foreground',
         className,
       )}
     >

@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="packaging/icons/512x512.png" width="88" alt="kuizer logo" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/public/brand/sweep/icons/app-dark-512.png" />
+    <img src="packaging/icons/512x512.png" width="120" alt="kuizer logo" />
+  </picture>
 </p>
 
 <h1 align="center">kuizer</h1>
@@ -32,7 +35,7 @@ kuizer ships as a terminal tool and as a desktop app built on [GPUI](https://gpu
 - **App, browser and system caches.** `kuizer cache` lists them next to the tool caches, and `--group developer`, `apps`, `browsers` or `system` narrows the list. A cache whose app is running is `review`. The catalog covers, among others, headless Chrome, debuginfod, DotSlash, Cypress, electron-builder and Codex runtime caches, Android Virtual Device settings and images, Telegram's cache and Homebrew logs on macOS, and one entry per Flatpak app, labelled with its name.
 - **Trash.** `kuizer trash` shows the size of your trash, and `kuizer trash --clean` empties it for good.
 - **System package caches.** `kuizer system` lists the pacman, APT, DNF and Zypper caches, disabled snap revisions, unused Flatpak runtimes, Homebrew cleanup and the systemd journal. `kuizer system clean` runs each tool's own cleanup command after a preview. Commands that need administrator rights use `sudo` in a terminal or `pkexec` in a graphical session, and the desktop app uses `pkexec`.
-- **Large files and old downloads.** `kuizer big` lists files of 250 MB and more in your home folder, and downloads of 10 MB and more that are older than 90 days. All are `review`. `--clean` with `--select` moves them to the trash after you type the item count, and refuses a file whose size or modification time changed. The desktop app filters large files by kind: Video, Archive, Disk image, Installer, AI model, Audio and Other.
+- **Large files and old downloads.** `kuizer big` lists files of 250 MB and more in your home folder, and downloads of 10 MB and more that are older than 90 days. All are `review`. `--clean` with `--select` moves them to the trash after confirmation, and refuses a file whose size or modification time changed. The desktop app filters large files by kind: Video, Archive, Disk image, Installer, AI model, Audio and Other.
 - **Project artifacts.** kuizer finds `node_modules`, `.next`, Cargo `target` directories and other generated folders. Built-in rules cover JavaScript and its frameworks, Rust, Python, .NET, Maven, Gradle, Swift, CocoaPods, Dart and Flutter, Elixir, Zig, Haskell, CMake, Terraform and Unity; `kuizer rules` lists them. A `dist` folder counts only next to a `package.json`, and a `target` folder only next to a `Cargo.toml` with Cargo's cache tag inside. Every result is marked `safe` or `review`.
 - **Developer tools.** It lists global caches (npm, pnpm, yarn, bun, cargo, pip, uv, Go, Gradle, Maven, Playwright and more), installed toolchain versions (rustup, nvm, fnm, volta, pyenv, uv, SDKMAN, Go), Docker and Podman leftovers, git repositories that `git gc` would shrink, and duplicate files by size and BLAKE3 hash.
 - **Every item is checked again right before removal.** For files and folders, kuizer confirms the item is the one it scanned, not a symlink or mount point, inside a scanned root, and not your home or a system directory.

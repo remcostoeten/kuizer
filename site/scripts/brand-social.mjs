@@ -18,15 +18,14 @@ const layouts = [
     heading: [85, 316, 72, -1.5],
     detail: [87, 374, 23, -0.25],
     url: [87, 542, 23],
-    icon: [746, 142, 384],
+    mascot: [700, 96, 470],
     cubes: [
-      [1, 1152, 146, 40, -5, 0.97],
-      [0, 1114, 92, 32, 13, 0.9],
-      [2, 1179, 204, 28, -14, 0.88],
-      [1, 1204, 112, 24, 16, 0.74],
-      [0, 1168, 52, 19, -11, 0.6],
-      [2, 1239, 152, 17, 10, 0.48],
-      [1, 1244, 64, 13, -18, 0.34],
+      [0, 700, 452, 46, -16],
+      [2, 652, 520, 30, 14],
+      [1, 734, 536, 24, 10],
+      [0, 618, 456, 20, 20],
+      [1, 672, 418, 16, -12],
+      [2, 588, 548, 14, 8],
     ],
   },
   {
@@ -37,15 +36,14 @@ const layouts = [
     heading: [77, 308, 68, -1.5],
     detail: [79, 364, 21.5, -0.25],
     url: [79, 534, 22],
-    icon: [696, 146, 362],
+    mascot: [656, 92, 450],
     cubes: [
-      [1, 1080, 150, 38, -5, 0.97],
-      [0, 1044, 98, 30, 13, 0.9],
-      [2, 1106, 204, 26, -14, 0.88],
-      [1, 1128, 116, 22, 16, 0.74],
-      [0, 1094, 58, 18, -11, 0.6],
-      [2, 1160, 154, 16, 10, 0.48],
-      [1, 1166, 70, 12, -18, 0.34],
+      [0, 654, 438, 44, -16],
+      [2, 608, 504, 28, 14],
+      [1, 690, 520, 23, 10],
+      [0, 574, 440, 19, 20],
+      [1, 628, 406, 15, -12],
+      [2, 546, 532, 13, 8],
     ],
   },
   {
@@ -56,15 +54,14 @@ const layouts = [
     heading: [89, 256, 68, -1.5],
     detail: [91, 310, 23, -0.25],
     url: [91, 422, 22],
-    icon: [988, 92, 326],
+    mascot: [964, 42, 400],
     cubes: [
-      [1, 1340, 108, 36, -6, 0.97],
-      [0, 1308, 60, 28, 12, 0.9],
-      [2, 1368, 162, 25, -14, 0.88],
-      [1, 1392, 82, 22, 16, 0.74],
-      [0, 1362, 36, 17, -10, 0.58],
-      [2, 1430, 122, 16, 10, 0.48],
-      [1, 1446, 52, 12, -18, 0.34],
+      [0, 936, 352, 42, -16],
+      [2, 888, 410, 27, 14],
+      [1, 972, 426, 22, 10],
+      [0, 846, 352, 18, 20],
+      [1, 908, 298, 14, -12],
+      [2, 812, 428, 13, 8],
     ],
   },
   {
@@ -75,14 +72,14 @@ const layouts = [
     heading: [66, 164, 56, -1.3],
     detail: [68, 210, 20.5, -0.2],
     url: [68, 268, 19],
-    icon: [896, 48, 232],
+    mascot: [900, 20, 272],
     cubes: [
-      [1, 1152, 76, 28, -6, 0.96],
-      [0, 1126, 38, 22, 12, 0.88],
-      [2, 1176, 118, 20, -14, 0.86],
-      [1, 1196, 56, 17, 16, 0.7],
-      [2, 1226, 92, 14, 10, 0.48],
-      [0, 1236, 34, 11, -16, 0.34],
+      [0, 866, 228, 32, -16],
+      [2, 826, 270, 20, 14],
+      [1, 892, 282, 17, 10],
+      [0, 792, 228, 14, 20],
+      [1, 842, 188, 11, -12],
+      [2, 764, 274, 10, 8],
     ],
   },
   {
@@ -94,15 +91,14 @@ const layouts = [
     heading: [600, 870, 76, -1.8],
     detail: [600, 936, 25, -0.25],
     url: [600, 1098, 25],
-    icon: [366, 136, 468],
+    mascot: [350, 66, 560],
     cubes: [
-      [1, 864, 166, 46, -5, 0.97],
-      [0, 822, 102, 36, 13, 0.9],
-      [2, 898, 234, 32, -14, 0.88],
-      [1, 926, 126, 28, 16, 0.74],
-      [0, 888, 58, 22, -11, 0.58],
-      [2, 968, 174, 20, 10, 0.46],
-      [1, 982, 76, 15, -18, 0.34],
+      [0, 318, 520, 54, -16],
+      [2, 258, 594, 34, 14],
+      [1, 372, 616, 28, 10],
+      [0, 206, 510, 23, 20],
+      [1, 272, 450, 18, -12],
+      [2, 168, 588, 16, 8],
     ],
   },
 ]
@@ -114,43 +110,15 @@ function requireFonts() {
   }
 }
 
-async function iconBounds(input) {
-  const { data, info } = await sharp(input)
-    .ensureAlpha()
-    .extractChannel('alpha')
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-  let left = info.width
-  let top = info.height
-  let right = 0
-  for (let y = 0; y < info.height; y++) {
-    for (let x = 0; x < info.width; x++) {
-      if (data[y * info.width + x] <= 10) continue
-      left = Math.min(left, x)
-      right = Math.max(right, x)
-      top = Math.min(top, y)
-    }
-  }
-  return { left, top, width: right - left + 1, fullWidth: info.width, fullHeight: info.height }
-}
-
 function roundEven(value) {
   return value % 1 === 0.5 ? 2 * Math.round(value / 2) : Math.round(value)
 }
 
-async function placeIcon(input, bounds, [x, y, width]) {
-  const scale = width / bounds.width
-  return {
-    input: await sharp(input)
-      .resize(Math.round(bounds.fullWidth * scale), Math.round(bounds.fullHeight * scale), { fit: 'fill' })
-      .png()
-      .toBuffer(),
-    left: Math.round(x - bounds.left * scale),
-    top: Math.round(y - bounds.top * scale),
-  }
+async function placeMascot(input, [left, top, width]) {
+  return { input: await sharp(input).resize(width, width).png().toBuffer(), left, top }
 }
 
-async function placeCube(sources, [index, x, y, size, rotation, opacity]) {
+async function placeCube(sources, [index, x, y, size, rotation]) {
   const clear = { r: 0, g: 0, b: 0, alpha: 0 }
   const rotated = await sharp(sources[index]).rotate(-rotation, { background: clear }).png().toBuffer()
   const trimmed = await sharp(rotated).trim({ background: clear, threshold: 0 }).png().toBuffer()
@@ -159,7 +127,6 @@ async function placeCube(sources, [index, x, y, size, rotation, opacity]) {
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
-  for (let at = 3; at < data.length; at += 4) data[at] *= opacity
   return {
     input: data,
     raw: { width: info.width, height: info.height, channels: 4 },
@@ -191,14 +158,14 @@ function letters(layout, theme, wordmark) {
  * to the save callback.
  *
  * @example
- * await buildSocial({ source, master, wordmark, save })
+ * await buildSocial({ source, wordmark, save })
  */
-export async function buildSocial({ source, master, wordmark, save }) {
+export async function buildSocial({ source, wordmark, save }) {
   requireFonts()
-  const sources = [1, 2, 3].map((index) => join(source, `cubes/cube-${index}.png`))
-  const bounds = await iconBounds(master)
+  const sources = [1, 2, 3].map((index) => join(source, `mascot/cube-${index}.png`))
+  const hero = join(source, 'mascot/hero.png')
   for (const layout of layouts) {
-    const icon = await placeIcon(master, bounds, layout.icon)
+    const mascot = await placeMascot(hero, layout.mascot)
     const cubes = []
     for (const cube of layout.cubes) cubes.push(await placeCube(sources, cube))
     for (const [name, theme] of Object.entries(themes)) {
@@ -209,7 +176,7 @@ export async function buildSocial({ source, master, wordmark, save }) {
       const image = await sharp({
         create: { width: layout.width, height: layout.height, channels: 4, background: theme.background },
       })
-        .composite([{ input: text }, icon, ...cubes])
+        .composite([{ input: text }, mascot, ...cubes])
         .png()
         .toBuffer()
       const flat = sharp(image).removeAlpha()

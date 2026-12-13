@@ -74,16 +74,19 @@ fn ask(
         return Err(AppError::NeedsConfirmation);
     }
     let count = candidates.len();
+    let review = confirm::review_items(candidates);
     let prompt = match confirmation {
         Confirmation::Skip => return Ok(true),
-        Confirmation::YesNo if dirty == 0 => format!("Remove {count} items? [y/N] "),
-        Confirmation::YesNo => format!(
+        Confirmation::YesNo if review > 0 && dirty > 0 => format!(
+            "{review} of these are marked review and {dirty} projects have uncommitted changes or unknown state. Remove {count} items? [y/N] "
+        ),
+        Confirmation::YesNo if review > 0 => {
+            format!("{review} of these are marked review. Remove {count} items? [y/N] ")
+        }
+        Confirmation::YesNo if dirty > 0 => format!(
             "Uncommitted changes or unknown state in {dirty} projects. Remove {count} items? [y/N] "
         ),
-        Confirmation::TypeCount => format!(
-            "{} of these are marked review. Type {count} to remove all {count} items: ",
-            confirm::review_items(candidates)
-        ),
+        Confirmation::YesNo => format!("Remove {count} items? [y/N] "),
     };
     let mut err = io::stderr().lock();
     let _ = write!(err, "{prompt}");
@@ -92,10 +95,7 @@ fn ask(
     let mut answer = String::new();
     io::stdin().lock().read_line(&mut answer)?;
     let answer = answer.trim();
-    Ok(match confirmation {
-        Confirmation::TypeCount => answer == count.to_string(),
-        Confirmation::Skip | Confirmation::YesNo => matches!(answer, "y" | "Y" | "yes"),
-    })
+    Ok(matches!(answer, "y" | "Y" | "yes"))
 }
 
 fn write_line(line: &str) -> Result<(), AppError> {

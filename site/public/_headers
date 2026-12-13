@@ -1,3 +1,9 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
@@ -18,4 +24,19 @@
   X-Robots-Tag: noindex
 
 /og/*
-  X-Robots-Tag: noindex
+  Cache-Control: public, max-age=86400
+
+/brand/*
+  Cache-Control: public, max-age=604800
+
+/screenshots/*
+  Cache-Control: public, max-age=604800
+
+/icon.png
+  Cache-Control: public, max-age=86400
+
+/apple-icon.png
+  Cache-Control: public, max-age=86400
+
+/favicon.ico
+  Cache-Control: public, max-age=86400

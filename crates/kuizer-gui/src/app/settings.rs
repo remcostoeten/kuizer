@@ -61,6 +61,7 @@ pub(super) enum Setting {
     Density,
     WindowControls,
     Motion,
+    Mascot,
     SidebarCollapsed,
     Zoom,
     UpdateCheck,
@@ -93,6 +94,7 @@ impl Setting {
             Self::Density => "Density",
             Self::WindowControls => "Window buttons",
             Self::Motion => "Motion",
+            Self::Mascot => "Mascot",
             Self::SidebarCollapsed => "Open the sidebar collapsed",
             Self::Zoom => "Interface size",
             Self::UpdateCheck => "Check for updates",
@@ -121,6 +123,7 @@ impl Setting {
                 "Minimize, maximize and close in the title bar, on Linux. Auto hides them when the system says it draws its own. Pick Always if your window manager hides its title bars."
             }
             Self::Motion => "Animate selection, expanding rows and items leaving after a cleanup.",
+            Self::Mascot => "Show the broom on the start screen, during a scan and in empty lists.",
             Self::SidebarCollapsed => {
                 "Start as a strip of icons. The sidebar shortcut switches it while the app runs."
             }
@@ -209,6 +212,7 @@ impl Setting {
                 .position(|controls| *controls == config.appearance.window_controls)
                 .unwrap_or(0),
             Self::Motion => usize::from(config.appearance.motion),
+            Self::Mascot => usize::from(config.appearance.mascot),
             Self::SidebarCollapsed => usize::from(config.appearance.sidebar == Sidebar::Collapsed),
             Self::Zoom => zoom_step(config.appearance.zoom),
             Self::UpdateCheck => usize::from(config.appearance.update_check),
@@ -275,6 +279,10 @@ impl Setting {
                 config.appearance.motion = on;
                 motion::configure(on);
             }
+            Self::Mascot => {
+                config.appearance.mascot = on;
+                mascot::configure(on);
+            }
             Self::SidebarCollapsed => {
                 config.appearance.sidebar = if on {
                     Sidebar::Collapsed
@@ -331,6 +339,7 @@ impl Setting {
                 text(WindowControls::ALL[value.min(WindowControls::ALL.len() - 1)].key()),
             ),
             Self::Motion => ("appearance", "motion", SettingValue::Bool(on)),
+            Self::Mascot => ("appearance", "mascot", SettingValue::Bool(on)),
             Self::SidebarCollapsed => (
                 "appearance",
                 "sidebar",
@@ -722,6 +731,7 @@ const PAGES: [Page; 8] = [
                 hint: None,
                 rows: &[
                     Row::Setting(Setting::Motion),
+                    Row::Setting(Setting::Mascot),
                     Row::Setting(Setting::SidebarCollapsed),
                     Row::Setting(Setting::WindowControls),
                     Row::Setting(Setting::Zoom),

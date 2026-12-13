@@ -1,0 +1,43 @@
+---
+title: kuizer vs npkill
+description: "Compare kuizer and npkill for cleaning node_modules and developer disk space: supported ecosystems, global caches, Docker, idle filters and safety."
+icon: FileText
+---
+
+`npkill` is the standard tool for finding and deleting `node_modules` folders in JavaScript projects. kuizer solves that same problem and extends it to every other place developer machines accumulate gigabytes: Cargo, Python, Go, global package manager caches, Docker, installed toolchains, Git repositories and duplicate files.
+
+## Side-by-side
+
+| Feature | kuizer | npkill |
+| --- | --- | --- |
+| Primary scope | Multi-stack artifacts, global caches, Docker, toolchains, Git, duplicates | `node_modules` (and configurable target names) |
+| Runtime | Native Rust binary | Node.js (`npx npkill`) |
+| Project verification | Requires marker files (e.g. `package.json` next to `node_modules`, `Cargo.toml` + `CACHEDIR.TAG` for `target`) | Matches directory name, flags suspicious paths |
+| Idle project filter | `--idle 60d` checks newest source file and last Git commit | Sorts by last modification time |
+| Dry-run & scripting | `--dry-run`, `--json`, `--category`, `--select` | Interactive TUI, `--delete-all` |
+| Trash & undo | Optional `delete.mode = "trash"` + `kuizer restore` + `kuizer history` | Permanent deletion |
+| Desktop UI | Native GPUI desktop app + self-contained HTML treemap (`--report`) | Terminal UI only |
+| Platforms | Linux & macOS | Linux, macOS & Windows |
+
+## Where npkill wins
+
+- **Zero setup when Node is installed**: `npx npkill` runs in one command without adding a binary to your system.
+- **Windows support**: npkill runs on Windows today; kuizer is Linux and macOS only.
+
+## Where kuizer wins
+
+- **More than `node_modules`**: a single scan finds `.next`, `.turbo`, Cargo `target/`, Python `.venv`/`__pycache__`, Gradle/Maven builds, plus global caches (`kuizer cache`), Docker (`kuizer docker`) and old `nvm`/`rustup`/`pyenv` toolchains (`kuizer toolchain`).
+- **Smarter activity detection**: `--idle 60d` ignores generated folders and checks both file mtimes and the latest Git commit, so a stray `npm install` does not make an abandoned repository look active (see [how detection works](/docs/concepts/detection)).
+- **Revalidation and safety tiers**: every item is rechecked before deletion, running apps have their caches downgraded to `review`, and `delete.mode = "trash"` lets you restore a run if you change your mind (see [safety](/docs/concepts/safety)).
+
+## Equivalent commands
+
+```sh
+# Preview every node_modules folder in projects idle for 60 days
+kuizer clean ~/projects --select node-modules --idle 60d --dry-run
+
+# Or browse and pick interactively in the terminal UI
+kuizer ~/projects
+```
+
+See [Delete every node_modules folder](/docs/how-to/delete-node-modules) for the full workflow and [installation](/docs/installation) to get started.

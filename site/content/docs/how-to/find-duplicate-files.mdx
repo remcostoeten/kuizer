@@ -1,0 +1,50 @@
+---
+title: Find and deduplicate identical files
+sidebarTitle: Find duplicate files
+description: Find duplicate files on Linux and macOS with size and BLAKE3 hashing, verify byte for byte, and reclaim space safely with reflinks or hardlinks.
+icon: FileText
+---
+
+Large downloads, exported archives, dataset snapshots and media files often end up copied into several folders. Checking them by filename misses renamed copies, and hashing every file on disk upfront wastes time on files whose size is already unique.
+
+## By hand
+
+On Linux and macOS you can install `fdupes` or `jdupes`, or group files of equal size and compare SHA-256 hashes in the shell:
+
+```sh
+# With jdupes
+jdupes -r -S ~/Downloads
+
+# Or inspect duplicate hashes with coreutils
+find ~/Downloads -type f -size +1M -exec sha256sum {} + | sort | uniq -w64 -D
+```
+
+Both tell you which files match, and `jdupes -L` or `jdupes -B` can link duplicates together. Deleting duplicates blindly is risky if a copy sits inside a project or archive that expects the path to stay there.
+
+## With kuizer
+
+`kuizer duplicates` groups files by size first, hashes only size collisions with BLAKE3, and prints the largest duplicate groups with the space each group wastes. It never deletes duplicate files on its own.
+
+```sh
+kuizer duplicates ~/Downloads
+kuizer duplicates ~/Downloads --min-size 1MB
+kuizer duplicates ~/Pictures --verify
+kuizer duplicates ~/Downloads --limit 50 --json
+```
+
+Pass `--verify` to compare matched files byte by byte after their BLAKE3 hashes match.
+
+### Reclaim space without deleting paths
+
+`kuizer duplicates link` replaces extra copies with links to one copy so every existing file path keeps working. Before replacing any file, kuizer always verifies the duplicate contents byte by byte.
+
+```sh
+kuizer duplicates link ~/Downloads --dry-run
+kuizer duplicates link ~/Downloads
+kuizer duplicates link ~/Downloads --hardlink --dry-run
+```
+
+- **Reflinks (default)**: uses copy-on-write clones on filesystems that support them (APFS on macOS, Btrfs and XFS on Linux). The files share disk blocks immediately, and editing one copy later diverges cleanly without touching the other copies.
+- **Hardlinks (`--hardlink`)**: works on ext4 and other filesystems without reflinks, on the same filesystem only. Because hardlinks point to the same inode, editing one copy changes every linked copy.
+
+You can set a default minimum file size with `duplicates.min_size` in the [config file](/docs/configuration), or inspect duplicates visually in the [desktop app](/docs/guides/desktop-app) and `kuizer dashboard` (see the [CLI guide](/docs/guides/cli#duplicates)).

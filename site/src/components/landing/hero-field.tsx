@@ -203,32 +203,37 @@ function paint(gray: number, alpha: number, tint: number, light: boolean): strin
   return `rgba(${red}, ${green}, ${blue}, ${Math.min(1, alpha + 0.45 * tint)})`
 }
 
-function step(column: Column, field: Field, now: number, delta: number, moving: boolean) {
+function step(column: Column, field: Field, now: number, delta: number, moving: boolean): Row[][] {
   const { line, height } = field
+  const limit = height * 0.68
   if (moving) column.top -= (rowsPerSecond * column.speed * line * delta) / 1000
   column.projects = prune(column.projects, now)
 
-  let rows = column.projects.flatMap(flatten)
-  while (column.top + rows.length * line < height + line * 4) {
-    column.projects.push(makeProject(field))
-    rows = column.projects.flatMap(flatten)
+  let flattened = column.projects.map(flatten)
+  let totalRows = flattened.reduce((sum, rows) => sum + rows.length + 1, 0)
+  while (column.top + totalRows * line < limit + line * 4) {
+    const project = makeProject(field)
+    const rows = flatten(project)
+    column.projects.push(project)
+    flattened.push(rows)
+    totalRows += rows.length + 1
   }
 
-  const first = column.projects[0]
-  if (first) {
-    const firstRows = flatten(first).length + 1
-    if (column.top + firstRows * line < -line * 2) {
+  const firstRows = flattened[0]
+  if (firstRows) {
+    const span = firstRows.length + 1
+    if (column.top + span * line < -line * 2) {
       column.projects.shift()
-      column.top += firstRows * line
-      rows = column.projects.flatMap(flatten)
+      flattened.shift()
+      column.top += span * line
     }
   }
 
   const scan = height * scanLine
   const seen = new Set<number>()
   let index = 0
-  for (const project of column.projects) {
-    for (const row of flatten(project)) {
+  for (const rows of flattened) {
+    for (const row of rows) {
       const target = column.top + index * line
       const placed = column.placed.get(row.node.id)
       if (placed) {
@@ -246,6 +251,7 @@ function step(column: Column, field: Field, now: number, delta: number, moving: 
   for (const id of column.placed.keys()) {
     if (!seen.has(id)) column.placed.delete(id)
   }
+  return flattened
 }
 
 function inherited(node: Node, ancestors: Node[]): Node | undefined {
@@ -255,24 +261,25 @@ function inherited(node: Node, ancestors: Node[]): Node | undefined {
 
 function draw(context: CanvasRenderingContext2D, field: Field, now: number, delta: number, moving: boolean) {
   const { width, height, line, charWidth, mouse } = field
+  const limit = height * 0.68
   const light = readTheme() === 'light'
   const scan = height * scanLine
   const center = width / 2
-  context.clearRect(0, 0, width, height)
+  context.clearRect(0, 0, width, limit + line * 2)
 
   for (const column of field.columns) {
-    step(column, field, now, delta, moving)
+    const flattened = step(column, field, now, delta, moving)
     const middle = column.x + (columnChars * charWidth) / 2
     const quiet = 0.3 + 0.7 * Math.min(1, Math.abs(middle - center) / (width * 0.32))
 
-    for (const project of column.projects) {
+    for (const rows of flattened) {
       const stack: Node[] = []
-      for (const row of flatten(project)) {
+      for (const row of rows) {
         while (stack.length >= row.depth + 1) stack.pop()
         const ancestors = [...stack]
         stack.push(row.node)
         const y = column.placed.get(row.node.id)?.y
-        if (y === undefined || y < -line || y > height + line) continue
+        if (y === undefined || y < -line || y > limit + line) continue
 
         const owner = inherited(row.node, ancestors)
         const fade = owner ? 1 - leaving(owner, now) : 1
@@ -321,7 +328,7 @@ export function HeroField() {
     if (!rendering) return
     const context: CanvasRenderingContext2D = rendering
 
-    const scale = Math.min(window.devicePixelRatio || 1, 2)
+    const scale = 1
     const field: Field = {
       width: 0,
       height: 0,
@@ -336,6 +343,8 @@ export function HeroField() {
     let visible = true
     let frame = 0
     let last = 0
+    let started = false
+    let cancelled = false
 
     function resize() {
       if (!canvas) return
@@ -344,7 +353,7 @@ export function HeroField() {
       field.height = rect.height * scale
       canvas.width = field.width
       canvas.height = field.height
-      const mono = getComputedStyle(canvas).getPropertyValue('--font-plex-mono').trim()
+      const mono = getComputedStyle(canvas).getPropertyValue('--font-jetbrains-mono').trim()
       context.font = `${11 * scale}px ${mono ? `${mono}, ` : ''}ui-monospace, SFMono-Regular, Menlo, monospace`
       context.textAlign = 'left'
       context.textBaseline = 'middle'
@@ -371,27 +380,62 @@ export function HeroField() {
       field.mouse.active = false
     }
 
-    const resizeObserver = new ResizeObserver(resize)
-    resizeObserver.observe(canvas)
-    resize()
+    function tick(now: number) {
+      frame = window.requestAnimationFrame(tick)
+      if (!visible || field.width === 0) return
+      if (last !== 0 && now - last < 50) return
+      const delta = last === 0 ? 50 : Math.min(80, now - last)
+      last = now
+      draw(context, field, now, delta, true)
+    }
+
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const resizeObserver = new ResizeObserver(() => {
+      if (started) resize()
+    })
     const intersection = new IntersectionObserver(([entry]) => {
       visible = entry?.isIntersecting ?? true
     })
-    intersection.observe(canvas)
-    window.addEventListener('mousemove', onMove)
-    document.addEventListener('mouseleave', onLeave)
 
-    function tick(now: number) {
+    function onMotionChange(event: MediaQueryListEvent) {
+      if (!started) return
+      if (event.matches) {
+        window.cancelAnimationFrame(frame)
+        draw(context, field, performance.now(), 0, false)
+        return
+      }
       frame = window.requestAnimationFrame(tick)
-      const delta = last === 0 ? 16 : Math.min(64, now - last)
-      last = now
-      if (!visible || field.width === 0) return
-      draw(context, field, now, delta, true)
     }
-    frame = window.requestAnimationFrame(tick)
+
+    function boot() {
+      if (cancelled || started || !canvas) return
+      started = true
+      resizeObserver.observe(canvas)
+      intersection.observe(canvas)
+      resize()
+      window.addEventListener('mousemove', onMove, { passive: true })
+      document.addEventListener('mouseleave', onLeave)
+      if (!motionQuery.matches) {
+        frame = window.requestAnimationFrame(tick)
+      }
+      motionQuery.addEventListener('change', onMotionChange)
+    }
+
+    const hasIdleCallback =
+      typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function'
+    const startId = hasIdleCallback
+      ? window.requestIdleCallback(boot, { timeout: 400 })
+      : window.setTimeout(boot, 150)
 
     return () => {
+      cancelled = true
+      if (hasIdleCallback) {
+        window.cancelIdleCallback(startId)
+      } else {
+        window.clearTimeout(startId)
+      }
       window.cancelAnimationFrame(frame)
+      motionQuery.removeEventListener('change', onMotionChange)
       resizeObserver.disconnect()
       intersection.disconnect()
       window.removeEventListener('mousemove', onMove)

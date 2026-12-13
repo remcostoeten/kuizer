@@ -108,3 +108,39 @@ export function softwareJsonLd() {
   }
   return JSON.stringify(data).replace(/</g, '\\u003c')
 }
+
+/**
+ * @name brandPageJsonLd
+ * @description Schema.org WebPage and BreadcrumbList data for the brand assets
+ * page, safe to inline in a script tag.
+ *
+ * @example
+ * <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: brandPageJsonLd() }} />
+ */
+export function brandPageJsonLd() {
+  const url = `${siteUrl}/brand`
+  const data = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        '@id': `${url}#webpage`,
+        url,
+        name: `Brand assets | ${siteName}`,
+        description:
+          'The kuizer broom: app icons, logos, 3D model, wordmarks and media assets in color and single-color formats.',
+        inLanguage: 'en',
+        isPartOf: { '@id': ids.website },
+        about: { '@id': ids.organization },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: siteUrl },
+          { '@type': 'ListItem', position: 2, name: 'Brand assets', item: url },
+        ],
+      },
+    ],
+  }
+  return JSON.stringify(data).replace(/</g, '\\u003c')
+}

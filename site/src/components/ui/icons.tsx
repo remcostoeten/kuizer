@@ -22,8 +22,30 @@ function Svg({ size = 16, children }: IconProps & { children: React.ReactNode })
   )
 }
 
+function logoSource(theme: 'light' | 'dark', size: number) {
+  if (size <= 48) return `/brand/sweep/favicons/favicon-${theme}.svg`
+  return theme === 'light' ? '/brand/kuizer.webp' : '/brand/kuizer-dark.webp'
+}
+
 export function Logo({ size = 22 }: IconProps) {
-  return <Image src="/brand/kuizer.webp" alt="" width={size} height={size} className="shrink-0" />
+  return (
+    <>
+      <Image
+        src={logoSource('light', size)}
+        alt=""
+        width={size}
+        height={size}
+        className="shrink-0 dark:hidden"
+      />
+      <Image
+        src={logoSource('dark', size)}
+        alt=""
+        width={size}
+        height={size}
+        className="hidden shrink-0 dark:block"
+      />
+    </>
+  )
 }
 
 export function Wordmark() {

@@ -11,7 +11,7 @@ import {
 } from '@/content/site'
 import { brandIcons } from '@/shared/config/brand-icons'
 import { socialImage } from '@/shared/config/open-graph'
-import { inter, plexMono } from '@/shared/fonts'
+import { figtree, jetbrainsMono, newsreader } from '@/shared/fonts'
 import { themeScript } from '@/shared/helpers/theme'
 import './globals.css'
 
@@ -54,7 +54,11 @@ type Props = {
 
 export default function RootLayout({ children }: Props) {
   return (
-    <html lang="en" className={`${inter.variable} ${plexMono.variable}`} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${figtree.variable} ${newsreader.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

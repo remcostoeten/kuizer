@@ -6,6 +6,18 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+### Added
+
+- A broom mascot in the desktop app. It stands on the start screen, sweeps while a scan runs and smiles in an empty list. `appearance.mascot = false` hides it, also in the settings. With `appearance.motion = false` it stands still.
+
+### Changed
+
+- kuizer has a new logo, the same broom. The app icons, the tray icons and the macOS install window use it.
+
+### Fixed
+
+- The macOS app icon was blurry at its largest size, because the bundle enlarged a 512 pixel image to 1024.
+
 ## [0.3.8] - 2026-12-13
 
 ### Added

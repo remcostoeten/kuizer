@@ -9,3 +9,9 @@
 .seg-freed {
   background: repeating-linear-gradient(135deg, var(--line-strong) 0 2px, transparent 2px 5px);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .seg {
+    transition: none;
+  }
+}

@@ -51,7 +51,10 @@ export function pageMarkdown(page: DocsPage) {
  * pageBreadcrumbs(page) // [{ name: "Docs", url: "/docs" }, { name: "Install", url: "/docs/install" }]
  */
 export function pageBreadcrumbs(page: DocsPage) {
-  const trail = [{ name: 'Docs', url: docsSite.basePath }]
+  const trail = [
+    { name: 'Home', url: '/' },
+    { name: 'Docs', url: docsSite.basePath },
+  ]
   for (let depth = 1; depth <= page.slugs.length; depth++) {
     const ancestor = source.getPage(page.slugs.slice(0, depth))
     if (ancestor) trail.push({ name: ancestor.data.title, url: ancestor.url })
@@ -59,41 +62,98 @@ export function pageBreadcrumbs(page: DocsPage) {
   return trail
 }
 
+function stripMarkdown(text: string) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function extractFaqEntries(markdown: string) {
+  const entries: Array<{ question: string; answer: string }> = []
+  const sections = markdown.split(/^##\s+/m).slice(1)
+  for (const section of sections) {
+    const [heading, ...rest] = section.split('\n')
+    const question = heading ? stripMarkdown(heading) : ''
+    const answer = stripMarkdown(rest.join(' '))
+    if (question && answer) entries.push({ question, answer })
+  }
+  return entries
+}
+
 /**
  * @name pageJsonLd
- * @description Schema.org TechArticle and BreadcrumbList data for a docs page,
- * safe to inline in a script tag.
+ * @description Schema.org TechArticle, BreadcrumbList, and (on /docs/faq)
+ * FAQPage data for a docs page, safe to inline in a script tag.
  *
  * @example
  * <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: pageJsonLd(page) }} />
  */
-export function pageJsonLd(page: DocsPage) {
-  const data = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'TechArticle',
-        '@id': `${absoluteUrl(page.url)}#article`,
-        headline: page.data.title,
-        description: page.data.description ?? docsSite.description,
-        url: absoluteUrl(page.url),
-        mainEntityOfPage: absoluteUrl(page.url),
-        image: absoluteUrl(pageImage(page).url),
+export function pageJsonLd(page: DocsPage, faqMarkdown?: string) {
+  const pageUrl = absoluteUrl(page.url)
+  const graph: Array<Record<string, unknown>> = [
+    {
+      '@type': 'TechArticle',
+      '@id': `${pageUrl}#article`,
+      headline: page.data.title,
+      description: page.data.description ?? docsSite.description,
+      url: pageUrl,
+      mainEntityOfPage: pageUrl,
+      image: absoluteUrl(pageImage(page).url),
+      inLanguage: 'en',
+      dateModified: page.data.lastModified?.toISOString(),
+      author: {
+        '@type': 'Person',
+        '@id': `${docsSite.url}/#author`,
+        name: docsSite.author.name,
+        url: docsSite.author.url,
+      },
+      publisher: {
+        '@type': 'Organization',
+        '@id': `${docsSite.url}/#organization`,
+        name: docsSite.name,
+        url: docsSite.url,
+        logo: {
+          '@type': 'ImageObject',
+          url: absoluteUrl('/brand/sweep/icons/app-512.png'),
+          width: 512,
+          height: 512,
+        },
+      },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: pageBreadcrumbs(page).map((crumb, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: crumb.name,
+        item: absoluteUrl(crumb.url),
+      })),
+    },
+  ]
+
+  if (faqMarkdown) {
+    const entries = extractFaqEntries(faqMarkdown)
+    if (entries.length > 0) {
+      graph.push({
+        '@type': 'FAQPage',
+        '@id': `${pageUrl}#faq`,
+        url: pageUrl,
         inLanguage: 'en',
-        dateModified: page.data.lastModified?.toISOString(),
-        author: { '@type': 'Person', name: docsSite.author.name, url: docsSite.author.url },
-        publisher: { '@type': 'Organization', name: docsSite.name, url: docsSite.url },
-      },
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: pageBreadcrumbs(page).map((crumb, index) => ({
-          '@type': 'ListItem',
-          position: index + 1,
-          name: crumb.name,
-          item: absoluteUrl(crumb.url),
+        mainEntity: entries.map((entry) => ({
+          '@type': 'Question',
+          name: entry.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: entry.answer,
+          },
         })),
-      },
-    ],
+      })
+    }
   }
-  return JSON.stringify(data).replace(/</g, '\\u003c')
+
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replace(/</g, '\\u003c')
 }

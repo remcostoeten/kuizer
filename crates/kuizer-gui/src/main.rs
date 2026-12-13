@@ -9,6 +9,7 @@ mod fonts;
 mod frame;
 mod glossary;
 mod icon;
+mod mascot;
 mod model;
 mod motion;
 mod palette;

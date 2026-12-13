@@ -1575,7 +1575,6 @@ mod tests {
                 panic!("cleaning a system cache asks first");
             };
             assert!(ask.cancel, "Cancel has the keyboard");
-            assert!(!ask.counted(), "no count to type for system caches alone");
             assert_eq!(ask.commands.len(), 1);
             assert!(
                 ask.commands

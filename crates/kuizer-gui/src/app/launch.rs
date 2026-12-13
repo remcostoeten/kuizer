@@ -506,7 +506,8 @@ impl Kuizer {
                     .gap(unit(space::XXL))
                     .w_full()
                     .max_w(unit(size::PAGE))
-                    .child(
+                    .child(mascot::beside(
+                        Mood::Idle,
                         div()
                             .flex()
                             .flex_col()
@@ -519,7 +520,7 @@ impl Kuizer {
                             .child(div().text_color(theme::muted()).child(
                                 "Choose what to measure. Nothing is removed until you select it.",
                             )),
-                    )
+                    ))
                     .child(folder_card)
                     .children(recent_card)
                     .child(folder_options)
@@ -751,7 +752,7 @@ impl Kuizer {
             ));
         scroll("loading")
             .debug_selector(|| "activity".to_owned())
-            .child(header)
+            .child(mascot::beside(Mood::Sweeping, header))
             .child(
                 div()
                     .flex()

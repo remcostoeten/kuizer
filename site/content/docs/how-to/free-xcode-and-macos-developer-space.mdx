@@ -1,0 +1,65 @@
+---
+title: Free Xcode & macOS developer disk space
+sidebarTitle: Free Xcode & macOS space
+description: Reclaim macOS System Data from Xcode DerivedData, iOS Simulators, DeviceSupport, CocoaPods, SwiftPM and Docker Desktop, by hand or with kuizer.
+icon: FileText
+---
+
+On macOS, Storage Settings groups everything under `~/Library/Developer`, `~/Library/Caches` and container VM disks into **System Data**. For developers, most of that space comes from Xcode build intermediates, old iOS Simulator runtimes, CocoaPods and SwiftPM caches, Docker Desktop's virtual disk and forgotten project build folders.
+
+## By hand
+
+Check the largest Xcode and macOS developer folders:
+
+```sh
+du -sh \
+  ~/Library/Developer/Xcode/DerivedData \
+  ~/Library/Developer/Xcode/Archives \
+  ~/Library/Developer/Xcode/iOS\ DeviceSupport \
+  ~/Library/Developer/CoreSimulator/Devices \
+  ~/Library/Developer/CoreSimulator/Caches \
+  ~/Library/Caches/CocoaPods \
+  ~/Library/Caches/org.swift.swiftpm \
+  ~/Library/Logs/Homebrew
+```
+
+Common manual cleanups:
+
+```sh
+# Rebuildable Xcode build intermediates and simulator caches
+rm -rf ~/Library/Developer/Xcode/DerivedData/*
+rm -rf ~/Library/Developer/CoreSimulator/Caches/*
+
+# Unavailable iOS Simulator runtimes
+xcrun simctl delete unavailable
+
+# Homebrew old downloads
+brew cleanup --prune=all
+```
+
+Be careful with `~/Library/Developer/Xcode/Archives`: it holds dSYM debug symbols you may need to symbolicate crash reports from shipped builds. `CoreSimulator/Devices` holds simulator app state as well as runtimes.
+
+## With kuizer
+
+kuizer's macOS catalog knows these paths, checks whether Xcode or Simulator is running first, and separates rebuildable caches (`safe`) from items that warrant a second look (`review`).
+
+```sh
+kuizer cache --group developer
+kuizer cache --clean --select xcode-derived-data --select ios-simulator-caches --dry-run
+kuizer cache --clean --select xcode-derived-data --select cocoapods-cache --select swift-package-cache-macos
+```
+
+- **Marked `safe`**: `xcode-derived-data`, `xcode-cache`, `ios-simulator-caches`, `simulator-logs`, `cocoapods-cache`, `swift-package-cache-macos`, `carthage-cache-macos`, `homebrew-logs`, `docker-desktop-logs-macos` and `diagnostic-reports`.
+- **Marked `review`** (excluded from the default selection): `xcode-archives`, `xcode-device-support` and `ios-simulators`.
+- **Running app guard**: if Xcode or Simulator is open, kuizer automatically downgrades its entries to `review` and tells you to close it first.
+
+### Pair with Docker and project folders
+
+macOS System Data also grows from Docker Desktop and idle repositories:
+
+```sh
+kuizer docker
+kuizer scan ~/projects --idle 60d
+```
+
+See [Free Docker and Podman disk space](/docs/how-to/docker-disk-space), [Clean developer & package manager caches](/docs/how-to/clean-package-manager-caches) and [safety](/docs/concepts/safety) for the full list of macOS folders kuizer never touches.

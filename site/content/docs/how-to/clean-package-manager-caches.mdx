@@ -1,0 +1,55 @@
+---
+title: Clean developer & package manager caches
+sidebarTitle: Clean package manager caches
+description: Inspect and clear npm, pnpm, Cargo, pip, uv, Go, Gradle and browser caches on Linux and macOS, by hand per tool or in one pass with kuizer cache.
+icon: FileText
+---
+
+Even after you delete `node_modules` and `target` inside your projects, package managers, compilers, test runners and browsers keep gigabytes in global caches under your home directory. Everything in a download or build cache is fetched or compiled again the next time a tool needs it, so clearing old caches trades one slower rebuild for immediate disk space.
+
+## By hand
+
+Each ecosystem stores its cache in a different place and uses its own cleanup command:
+
+```sh
+# JavaScript / TypeScript
+npm cache clean --force
+pnpm store prune
+yarn cache clean
+bun pm cache rm
+
+# Python
+pip cache purge
+uv cache prune
+
+# Go
+go clean -cache
+go clean -modcache
+
+# Rust (crates & git checkouts)
+du -sh ~/.cargo/registry ~/.cargo/git
+
+# Gradle, Maven, Playwright, Hugging Face
+du -sh ~/.gradle/caches ~/.m2/repository ~/.cache/ms-playwright ~/.cache/huggingface
+```
+
+Checking sizes one tool at a time is tedious, and some caches (such as browser caches, VS Code caches or running databases) should not be deleted while the app is open.
+
+## With kuizer
+
+`kuizer cache` resolves kuizer's built-in catalog of developer, app, browser and system caches for your OS and prints every existing cache with its size and safety tier.
+
+```sh
+kuizer cache
+kuizer cache --group developer
+kuizer cache --clean --group developer --dry-run
+kuizer cache --clean --select npm --select pip --select go-build
+```
+
+Use `--group` (repeatable) to narrow to `developer`, `apps`, `browsers` or `system`. The developer group covers package managers (`npm`, `pnpm-store`, `yarn`, `bun`, `cargo-registry-cache`, `pip`, `uv`, `go-build`, `go-modules`, `gradle`, `maven`, `composer`), build and test tools (`sccache`, `bazel`, `playwright`, `cypress-cache`, `puppeteer`), AI model caches (`huggingface`, `ollama`) and IDE/SDK caches (`jetbrains`, `android-build-cache`, `xcode-derived-data`).
+
+### Safety checks on running apps
+
+If an app or browser is currently running, kuizer detects the active process, downgrades its cache entries from `safe` to `review`, and notes which program to close first. Caches that hold large downloads you may not want to re-fetch blindly — such as `huggingface`, `ollama` or `android-avd` — are also marked `review` so they stay out of the default selection.
+
+Deletion is permanent by default; with `delete.mode = "trash"` in the [config file](/docs/configuration), cleaned caches move to the trash and `kuizer restore --last` puts them back. See [safety](/docs/concepts/safety) for everything kuizer refuses to touch, and [Free Xcode & macOS developer disk space](/docs/how-to/free-xcode-and-macos-developer-space) if you are on macOS.

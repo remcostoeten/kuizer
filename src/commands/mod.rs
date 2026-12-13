@@ -63,10 +63,6 @@ pub enum AppError {
     JsonLinesUnsupported,
     #[error("refusing to remove without confirmation: no terminal to ask on, pass --yes")]
     NeedsConfirmation,
-    #[error(
-        "refusing to remove personal files without the typed item count: type it at the prompt or pass --count N"
-    )]
-    NeedsCount,
     #[error("--count {given} does not match the {selected} selected files, nothing was removed")]
     CountMismatch { given: usize, selected: usize },
     #[error(
@@ -159,7 +155,9 @@ fn removes_unattended(command: Option<&Command>) -> bool {
         Some(Command::Clean(args)) => args.removal.yes && !args.removal.dry_run,
         Some(Command::Cache(args)) => args.plan().unattended(),
         Some(Command::Trash(args)) => args.clean && args.removal.yes && !args.removal.dry_run,
-        Some(Command::Big(args)) => args.clean && args.count.is_some() && !args.removal.dry_run,
+        Some(Command::Big(args)) => {
+            args.clean && (args.removal.yes || args.count.is_some()) && !args.removal.dry_run
+        }
         Some(Command::Toolchain(args)) => args.plan().unattended(),
         Some(Command::Docker(args)) => args.plan().unattended(),
         Some(Command::System(args)) => args.plan().unattended(),

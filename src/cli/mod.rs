@@ -728,7 +728,7 @@ pub struct BigArgs {
     #[arg(
         long,
         value_name = "N",
-        help = "Confirm --clean without the prompt by giving the exact number of selected files; --yes is not enough here"
+        help = "Confirm --clean without the prompt only when exactly N files are selected"
     )]
     pub count: Option<usize>,
     #[command(flatten)]

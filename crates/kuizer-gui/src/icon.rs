@@ -2,6 +2,7 @@ use std::borrow::Cow;
 
 use gpui::{AnyElement, AssetSource, Rgba, SharedString, prelude::*, svg};
 
+use crate::mascot;
 use crate::theme::{size, unit};
 
 /// A monochrome line icon. Icons take the text color they are given, never a hue of their own.
@@ -217,12 +218,14 @@ fn icon_source(path: &str) -> Option<Vec<u8>> {
     Some(source(icon.fragment()))
 }
 
-/// The icons, built into the binary and served to GPUI's `svg()` element.
+/// The icons and the mascot, built into the binary and served to GPUI's `svg()` and `img()`.
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        Ok(icon_source(path).map(Cow::Owned))
+        Ok(icon_source(path)
+            .map(Cow::Owned)
+            .or_else(|| mascot::source(path)))
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {

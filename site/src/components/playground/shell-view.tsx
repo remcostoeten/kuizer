@@ -66,22 +66,28 @@ export function ShellView({ state, dispatch }: Props) {
 
   return (
     <div ref={containerRef} className="screen-in min-h-0 flex-1 overflow-y-auto px-3 py-2">
-      {state.shell.map((line, index) => (
-        <div
-          key={`${index}:${line.text}`}
-          className={`rise whitespace-pre-wrap break-words ${toneClass[line.tone]}`}
-        >
-          {line.text === '' ? ' ' : line.text}
-        </div>
-      ))}
+      <div role="log" aria-live="polite" aria-label="Shell output">
+        {state.shell.map((line, index) => (
+          <div
+            key={`${index}:${line.text}`}
+            className={`rise whitespace-pre-wrap break-words ${toneClass[line.tone]}`}
+          >
+            {line.text === '' ? ' ' : line.text}
+          </div>
+        ))}
+      </div>
       {state.screen === 'boot' ? (
         <div className="mt-2">
-          <span className="text-brand-light">$ </span>
+          <span className="text-brand-light" aria-hidden="true">
+            ${' '}
+          </span>
           <span className="caret">{demoCommand.slice(0, state.typed)}</span>
         </div>
       ) : (
         <label className="mt-2 flex items-center">
-          <span className="text-brand-light shrink-0">$&nbsp;</span>
+          <span className="text-brand-light shrink-0" aria-hidden="true">
+            $&nbsp;
+          </span>
           <span className="sr-only">Command</span>
           <input
             ref={inputRef}
@@ -94,7 +100,7 @@ export function ShellView({ state, dispatch }: Props) {
             spellCheck={false}
             enterKeyHint="go"
             placeholder="type help"
-            className="min-w-0 flex-1 bg-transparent font-mono text-inherit outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent font-mono text-inherit placeholder:text-faint"
           />
         </label>
       )}

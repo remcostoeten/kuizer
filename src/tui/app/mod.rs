@@ -22,7 +22,6 @@ use ratatui::crossterm::event::KeyEvent;
 
 const SHOWN: usize = 8;
 const KEY_HOLD: Duration = Duration::from_millis(1200);
-const TYPED_DIGITS: usize = 9;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -383,8 +382,6 @@ pub struct App {
     pub min_gain: u64,
     pub overlay: Overlay,
     pub confirm_stats: Option<ConfirmStats>,
-    pub typed: String,
-    pub typed_wrong: bool,
     pub mode: Mode,
     pub confirm_before_delete: bool,
     pub freed: u64,
@@ -450,8 +447,6 @@ impl App {
             min_gain: 0,
             overlay: Overlay::None,
             confirm_stats: None,
-            typed: String::new(),
-            typed_wrong: false,
             mode,
             confirm_before_delete,
             freed: 0,

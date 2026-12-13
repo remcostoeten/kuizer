@@ -31,6 +31,7 @@ use crate::field;
 use crate::frame;
 use crate::glossary::Term;
 use crate::icon::{self, Icon};
+use crate::mascot::{self, Mood};
 use crate::model::{
     self, Batch, HistoryView, Loaded, Outcome, Part, Report, Restored, Source, TrashState,
 };
@@ -471,6 +472,7 @@ impl Kuizer {
         Self::probe_recent(recent.paths.clone(), cx);
         cx.set_global(tooltip::Typeface(font.clone()));
         motion::configure(config.appearance.motion);
+        mascot::configure(config.appearance.mascot);
         theme::configure(config.appearance.theme, config.appearance.accent);
         theme::set_density(config.appearance.density);
         let collapsed = config.appearance.sidebar == Sidebar::Collapsed;
@@ -1969,9 +1971,11 @@ fn empty_list(
         div()
             .flex_1()
             .flex()
-            .justify_center()
+            .flex_col()
+            .items_center()
             .pt(unit(size::PAGE_BAR))
             .debug_selector(move || selector)
+            .when(total == 0, |this| this.children(mascot::view(Mood::Happy)))
             .child(ui::empty(text)),
     )
 }

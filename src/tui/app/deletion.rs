@@ -4,8 +4,7 @@ use std::time::Instant;
 use ratatui::crossterm::event::KeyEvent;
 
 use super::{
-    App, ConfirmStats, Item, Job, KEY_HOLD, Overlay, SHOWN, Status, TYPED_DIGITS, project_of,
-    repeats,
+    App, ConfirmStats, Item, Job, KEY_HOLD, Overlay, SHOWN, Status, project_of, repeats,
 };
 use crate::delete::{Confirmation, Mode, Risk};
 use crate::detect::Safety;
@@ -28,44 +27,12 @@ impl App {
             ids,
             mode: self.listed.mode(self.mode),
         };
-        self.typed.clear();
-        self.typed_wrong = false;
         self.confirm_stats = self.compute_confirm_stats();
-    }
-
-    pub fn confirm_count(&self) -> usize {
-        match &self.overlay {
-            Overlay::Confirm { ids, .. } => ids.len(),
-            _ => 0,
-        }
-    }
-
-    pub fn type_digit(&mut self, digit: char) {
-        if digit.is_ascii_digit() && self.typed.len() < TYPED_DIGITS {
-            self.typed.push(digit);
-            self.typed_wrong = false;
-        }
-    }
-
-    pub fn erase_digit(&mut self) {
-        self.typed.pop();
-        self.typed_wrong = false;
-    }
-
-    pub fn submit_count(&mut self) -> Vec<Job> {
-        if self.typed.parse::<usize>().ok() == Some(self.confirm_count()) {
-            return self.confirm();
-        }
-        self.typed.clear();
-        self.typed_wrong = true;
-        Vec::new()
     }
 
     pub fn close_overlay(&mut self) {
         self.overlay = Overlay::None;
         self.confirm_stats = None;
-        self.typed.clear();
-        self.typed_wrong = false;
     }
 
     pub(super) fn compute_confirm_stats(&self) -> Option<ConfirmStats> {

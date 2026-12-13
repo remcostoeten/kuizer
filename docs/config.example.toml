@@ -92,6 +92,8 @@ threads = 0
 
 [appearance]
 motion = true
+# Show the broom in the GUI: on the start screen, during a scan and in lists with nothing to clean.
+mascot = true
 # "expanded" shows the GUI sidebar with labels, "collapsed" opens it as a strip of icons.
 # Ctrl+B (Cmd+B on macOS) switches between the two while the app runs.
 sidebar = "expanded"

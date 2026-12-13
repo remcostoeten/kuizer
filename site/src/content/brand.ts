@@ -38,10 +38,17 @@ export const brandMedia = [
 
 export const brandIconSizes = [16, 24, 32, 48, 64, 96, 128, 180, 192, 256, 512, 1024] as const
 
+export const brandPoses = [
+  { name: 'Sweeping', file: 'hero' },
+  { name: 'Idle', file: 'idle' },
+  { name: 'Happy', file: 'happy' },
+] as const
+
 export const brandPalette = [
   { name: 'Ivory', color: '#fff0d6' },
   { name: 'Amber', color: '#ffb36d' },
   { name: 'Orange', color: '#f97844' },
   { name: 'Coral', color: '#c74135' },
+  { name: 'Violet', color: '#a48dfb' },
   { name: 'Graphite', color: '#171717' },
 ] as const

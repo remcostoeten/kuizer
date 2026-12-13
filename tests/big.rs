@@ -73,7 +73,7 @@ fn permanent_without_confirm(home: &Path) {
 }
 
 #[test]
-fn clean_refuses_without_the_typed_count() {
+fn clean_refuses_without_confirmation_and_allows_yes() {
     let tmp = TempDir::new().expect("tempdir");
     let home = fs::canonicalize(tmp.path())
         .expect("canonicalize")
@@ -85,7 +85,6 @@ fn clean_refuses_without_the_typed_count() {
 
     for args in [
         vec!["big", "--clean", "--select", "all", root],
-        vec!["big", "--clean", "--select", "all", "--yes", root],
         vec!["big", "--clean", "--select", "all", "--count", "2", root],
     ] {
         let output = kuizer(&home, &args);
@@ -93,6 +92,10 @@ fn clean_refuses_without_the_typed_count() {
         assert!(video.exists(), "{args:?}");
     }
     assert!(!home.join(".local/share/Trash").exists());
+
+    let output = kuizer(&home, &["big", "--clean", "--select", "all", "--yes", root]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(!video.exists());
 }
 
 #[cfg(target_os = "linux")]

@@ -6,9 +6,12 @@
 @import '../../modules/docs/components/callout.css';
 
 @source "./**/*.{ts,tsx}";
+@source "../../components/ui/icons.tsx";
 @source "../../modules/**/*.{ts,tsx}";
 @source "../../shared/**/*.{ts,tsx}";
 @source "../../../node_modules/fumadocs-ui/dist/**/*.js";
+
+@custom-variant dark (&:where(:root:not([data-theme='light']), :root:not([data-theme='light']) *));
 
 @custom-variant hover {
   @media (hover: hover) and (pointer: fine) {
@@ -168,10 +171,10 @@ body {
     transition-timing-function: var(--ease-hover);
   }
 
-  /* A transparent outline stays visible in forced-colors mode */
+  /* High-contrast visible outline for keyboard navigation and forced-colors mode */
   :where(a, button, summary, [role='button'], [role='tab'], [tabindex]:not([tabindex='-1'])):focus-visible {
-    outline: 2px solid transparent;
-    outline-offset: 0;
+    outline: 2px solid var(--color-fd-ring);
+    outline-offset: 2px;
     color: var(--color-fd-foreground);
     background-color: color-mix(in oklab, var(--color-fd-foreground) 7%, transparent);
   }
@@ -193,6 +196,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   :root {
     --animate-fd-popover-in: fd-fade-in 120ms ease;
     --animate-fd-popover-out: none;

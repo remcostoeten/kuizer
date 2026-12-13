@@ -14,7 +14,7 @@
   line-height: 1.5;
   white-space: pre-line;
   text-wrap: pretty;
-  pointer-events: none;
+  pointer-events: auto;
   box-shadow:
     0 0 0 1px light-dark(color-mix(in srgb, white 8%, transparent), color-mix(in srgb, black 8%, transparent)),
     0 6px 18px -6px
@@ -53,5 +53,13 @@
   from {
     opacity: 0;
     scale: 0.94;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip,
+  .tip[data-warm] {
+    animation: none;
+    transition: none;
   }
 }

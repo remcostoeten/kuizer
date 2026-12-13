@@ -2,7 +2,7 @@ import { authorName, authorUrl, description, keywords, repoUrl, siteUrl } from '
 
 export const docsSite = {
   name: 'kuizer',
-  title: 'kuizer documentation',
+  title: 'kuizer Docs: Disk Cleanup CLI, TUI & Desktop App',
   description,
   url: siteUrl,
   basePath: '/docs',

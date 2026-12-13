@@ -11,7 +11,6 @@ use crate::scan::Candidate;
 pub enum Confirmation {
     Skip,
     YesNo,
-    TypeCount,
 }
 
 /// What in a selection makes removing it risky.
@@ -24,17 +23,15 @@ pub struct Risk {
 
 impl Risk {
     /// @name Risk::confirmation
-    /// @description Decides how to ask before removing a selection. `review` items always ask
-    /// and need the item count typed. Projects with uncommitted changes, or whose state is not
-    /// known, always ask. Everything else asks only when `delete.confirm` is on.
+    /// @description Decides how to ask before removing a selection. `review` items, projects with
+    /// uncommitted changes, or projects whose state is not known always ask. Everything else asks
+    /// only when `delete.confirm` is on.
     ///
     /// @example
     /// let ask = Risk { review: 1, ..Risk::default() }.confirmation(false);
-    /// assert_eq!(ask, Confirmation::TypeCount);
+    /// assert_eq!(ask, Confirmation::YesNo);
     pub fn confirmation(self, confirm: bool) -> Confirmation {
-        if self.review > 0 {
-            Confirmation::TypeCount
-        } else if confirm || self.dirty > 0 || self.unknown {
+        if confirm || self.review > 0 || self.dirty > 0 || self.unknown {
             Confirmation::YesNo
         } else {
             Confirmation::Skip
@@ -106,7 +103,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn review_items_need_the_count_and_risky_projects_ask_even_with_confirm_off() {
+    fn review_and_risky_items_ask_even_with_confirm_off() {
         let risk = |review, dirty, unknown| Risk {
             review,
             dirty,
@@ -116,10 +113,7 @@ mod tests {
         assert_eq!(risk(0, 0, false).confirmation(true), Confirmation::YesNo);
         assert_eq!(risk(0, 2, false).confirmation(false), Confirmation::YesNo);
         assert_eq!(risk(0, 0, true).confirmation(false), Confirmation::YesNo);
-        assert_eq!(
-            risk(1, 0, false).confirmation(false),
-            Confirmation::TypeCount
-        );
-        assert_eq!(risk(1, 3, true).confirmation(true), Confirmation::TypeCount);
+        assert_eq!(risk(1, 0, false).confirmation(false), Confirmation::YesNo);
+        assert_eq!(risk(1, 3, true).confirmation(true), Confirmation::YesNo);
     }
 }

@@ -1,0 +1,40 @@
+---
+title: Clean merged Git branches & run git gc
+sidebarTitle: Clean Git repositories
+description: Find bloated Git repositories and merged local branches across all your projects on Linux and macOS, and clean them by hand or with kuizer git.
+icon: FileText
+---
+
+Active repositories accumulate loose Git objects, stale pack files and local feature branches that were already merged upstream. One repository rarely stands out, but across dozens of checkouts the extra `.git` size and branch clutter add up.
+
+## By hand
+
+Inside a single repository, check loose objects, pack them and list branches already merged into the current branch:
+
+```sh
+git count-objects -vH
+git gc
+
+git branch --merged
+git branch -d feature/old-branch
+```
+
+Running this across every repository under a directory requires a shell loop that skips repositories currently in the middle of a rebase, merge, cherry-pick or bisect so you do not interrupt in-progress work.
+
+## With kuizer
+
+`kuizer git` finds every Git repository under the paths you pass, reports loose object size, estimated space freed by `git gc` and merged local branches, and skips repositories that are busy (mid-rebase, merge, cherry-pick or bisect).
+
+```sh
+kuizer git ~/projects
+kuizer git ~/projects --gc --dry-run
+kuizer git ~/projects --gc
+kuizer git ~/projects --branches --dry-run
+kuizer git ~/projects --gc --branches
+```
+
+- `--gc` runs `git gc` in repositories where the estimated gain meets `git.min_gain` from your [config file](/docs/configuration). Set `git.aggressive = true` if you want `git gc --aggressive`.
+- `--branches` deletes local branches that are already merged into the repository's default branch. Unmerged branches and the currently checked-out branch are never touched.
+- `--dry-run` prints the exact repository count, branch count and estimated space savings without changing anything.
+
+Both `git gc` and branch deletion are permanent and cannot be undone from the trash, even when `delete.mode = "trash"` is enabled, and the confirmation prompt says so before running. See the [CLI guide](/docs/guides/cli#git) and [safety](/docs/concepts/safety) for more detail.

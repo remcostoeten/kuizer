@@ -22,10 +22,14 @@ export default async function Page({ params }: Props) {
   const MDX = page.data.body
   const { repository } = docsSite
   const editUrl = `${repository.url}/blob/${repository.branch}/${repository.contentDir}/${page.path}`
+  const faqMarkdown = page.url === '/docs/faq' ? await page.data.getText('processed') : undefined
 
   return (
     <DocsPage toc={page.data.toc} tableOfContent={{ style: 'clerk' }} breadcrumb={{ enabled: false }}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: pageJsonLd(page) }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: pageJsonLd(page, faqMarkdown) }}
+      />
       <DocsTitle>{page.data.title}</DocsTitle>
       {page.data.description ? <DocsDescription>{page.data.description}</DocsDescription> : null}
       <PageActions markdownUrl={pageMarkdown(page).url} />

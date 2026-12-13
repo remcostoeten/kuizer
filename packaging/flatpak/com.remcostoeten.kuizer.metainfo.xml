@@ -20,6 +20,24 @@
       artifacts, caches, toolchains, Docker/Podman, and Git repositories.
     </p>
   </description>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The space you can reclaim and the biggest safe wins</caption>
+      <image type="source" width="1950" height="1260">https://kuizer.app/screenshots/overview.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Project artifacts with three folders selected</caption>
+      <image type="source" width="1950" height="1260">https://kuizer.app/screenshots/artifacts.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Duplicate files grouped by content</caption>
+      <image type="source" width="1950" height="1260">https://kuizer.app/screenshots/duplicates.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The settings in the light theme</caption>
+      <image type="source" width="1950" height="1260">https://kuizer.app/screenshots/light.png</image>
+    </screenshot>
+  </screenshots>
   <categories>
     <category>Utility</category>
   </categories>

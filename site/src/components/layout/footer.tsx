@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { GithubIcon, Wordmark } from '@/components/ui/icons'
 import {
   authorUrl,
@@ -24,8 +25,13 @@ const columns = [
     title: 'Docs',
     links: [
       { label: 'Documentation', href: '/docs' },
+      { label: 'Installation', href: '/docs/installation' },
+      { label: 'How-to guides', href: '/docs/how-to' },
+      { label: 'Compare', href: '/docs/compare' },
       { label: 'Configuration', href: '/docs/configuration' },
       { label: 'Commands', href: '/docs/guides/cli' },
+      { label: 'Safety', href: '/docs/concepts/safety' },
+      { label: 'FAQ', href: '/docs/faq' },
       { label: 'Design notes', href: designDocsUrl },
       { label: 'Brand assets', href: '/brand' },
     ],
@@ -35,6 +41,9 @@ const columns = [
     links: [{ label: 'MIT license', href: licenseUrl }],
   },
 ]
+
+const linkClass =
+  'text-ui text-faint transition-colors hover:text-fg focus-visible:text-fg focus-visible:transition-none'
 
 export function Footer() {
   return (
@@ -50,29 +59,32 @@ export function Footer() {
             <GithubIcon size={16} />
           </a>
         </div>
-        <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 md:gap-16">
+        <nav aria-label="Footer" className="grid grid-cols-2 gap-10 sm:grid-cols-3 md:gap-16">
           {columns.map((column) => (
             <div key={column.title}>
-              <h3 className="text-ui font-medium">{column.title}</h3>
+              <h2 className="text-ui font-medium">{column.title}</h2>
               <ul className="mt-3 space-y-2">
                 {column.links.map((link) => (
                   <li key={link.href}>
-                    <a
-                      href={link.href}
-                      className="text-ui text-faint transition-colors hover:text-fg focus-visible:text-fg focus-visible:transition-none"
-                    >
-                      {link.label}
-                    </a>
+                    {link.href.startsWith('/') ? (
+                      <Link href={link.href} prefetch={false} className={linkClass}>
+                        {link.label}
+                      </Link>
+                    ) : (
+                      <a href={link.href} className={linkClass}>
+                        {link.label}
+                      </a>
+                    )}
                   </li>
                 ))}
               </ul>
             </div>
           ))}
-        </div>
+        </nav>
       </div>
       <div className="wrap flex flex-wrap items-center justify-between gap-3 border-t border-line py-5 font-mono text-micro text-faint">
         <span>
-          xxx,{' '}
+          2026,{' '}
           <a
             href={authorUrl}
             className="transition-colors hover:text-fg focus-visible:text-fg focus-visible:transition-none"

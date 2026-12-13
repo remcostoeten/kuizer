@@ -11,7 +11,7 @@ export function PageMeta({ editUrl, lastModified }: Props) {
   if (!editUrl && !lastModified) return null
 
   return (
-    <div className="not-prose mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-foreground/8 pt-5 text-xs text-foreground/50">
+    <div className="not-prose mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-foreground/8 pt-5 text-xs text-foreground/65">
       {editUrl ? (
         <a
           href={editUrl}

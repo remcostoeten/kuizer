@@ -1,0 +1,36 @@
+---
+title: Compare kuizer with other cleanup tools
+sidebarTitle: Overview
+description: "Honest comparison of kuizer with npkill, kondo, cargo-sweep and ncdu: what each tool cleans, safety checks, speed, GUI support and when to pick each."
+icon: Search
+---
+
+Several tools already solve parts of developer disk cleanup well. The table below compares kuizer with the tools developers reach for most often so you can pick the right one for your setup.
+
+| Capability | kuizer | npkill | kondo | cargo-sweep | ncdu / dust |
+| --- | --- | --- | --- | --- | --- |
+| Project artifacts | 17+ ecosystems | JS (`node_modules` & targets) | ~20+ ecosystems | Rust `target/` only | Manual browsing |
+| Global tool & app caches | Yes (`kuizer cache`) | No | No | No | Manual browsing |
+| Docker & Podman objects | Yes (`kuizer docker`) | No | No | No | No |
+| Toolchain versions | Yes (`kuizer toolchain`) | No | No | No | No |
+| Git gc & merged branches | Yes (`kuizer git`) | No | No | No | No |
+| Duplicate files & reflinks | Yes (`kuizer duplicates`) | No | No | No | No |
+| Idle / age filter | `--idle` (files + git commit) | Age sorting | `--older` | `--time` | No |
+| Safety tiers & revalidation | `safe` / `review` + marker check | Warning flags | Project marker check | Cargo timestamp check | User decides |
+| Trash mode & restore | Optional (`delete.mode = "trash"`) | No | No | No | No |
+| Interfaces | CLI, TUI, native GUI, HTML report | TUI | CLI, optional GUI | CLI | TUI / CLI |
+| Platforms | Linux & macOS | Linux, macOS, Windows | Linux, macOS, Windows | Linux, macOS, Windows | Linux, macOS (Windows partial) |
+
+## Detailed comparisons
+
+- [kuizer vs npkill](/docs/compare/npkill) — moving beyond `node_modules` to Rust, Python, Docker, global caches and toolchains.
+- [kuizer vs kondo](/docs/compare/kondo) — how kuizer differs on safety tiers, global caches, Docker, toolchains, restore history and desktop UI.
+
+## When another tool is a better fit
+
+- **You are on Windows**: kuizer currently targets Linux and macOS (see [FAQ](/docs/faq)). Use `kondo`, `npkill` or `cargo-sweep` on Windows.
+- **You only want a one-off `node_modules` sweep without installing anything**: `npx npkill` runs immediately wherever Node is installed.
+- **You only work in Rust and want time-based incremental Cargo pruning**: `cargo-sweep` can prune individual old build artifacts inside `target/` without wiping the whole directory.
+- **You want to find giant non-developer files (videos, ISOs, backups)**: a general disk analyzer like `ncdu`, `gdu` or `dust` lets you drill down into any arbitrary directory tree.
+
+If you want one fast, single-binary tool on Linux or macOS that covers project artifacts, global caches, Docker, toolchains, Git and duplicate files with [marker-verified safety rules](/docs/concepts/safety), see [installation](/docs/installation) and [quick start](/docs/quick-start).

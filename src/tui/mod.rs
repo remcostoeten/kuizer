@@ -17,7 +17,7 @@ use crossbeam_channel::{Receiver, Sender, TryRecvError, unbounded};
 use ratatui::crossterm::event::{self, Event as TermEvent, KeyCode, KeyEvent, KeyEventKind};
 
 use crate::config::Config;
-use crate::delete::{Confirmation, Mode};
+use crate::delete::Mode;
 use crate::history::HistoryError;
 use crate::keymap::{Action, Keymap, Scope};
 use crate::repos::{self, Walked};
@@ -208,27 +208,14 @@ fn handle_filter(app: &mut App, key: KeyEvent) {
 }
 
 fn handle_confirm(app: &mut App, key: KeyEvent, queues: &Queues, held: bool) {
-    let typing = app.pending_confirmation() == Confirmation::TypeCount;
     let modified = keys::modifiers(key).modified();
     match keys::action(&app.keymap, Scope::TuiConfirm, key) {
         Some(Action::Confirm) if !held => {
-            let batch = if typing {
-                app.submit_count()
-            } else {
-                app.confirm()
-            };
+            let batch = app.confirm();
             dispatch(app, queues, batch);
         }
         Some(Action::Confirm) => {}
         Some(Action::Cancel) => app.close_overlay(),
-        Some(Action::FieldBackspace) if typing => app.erase_digit(),
-        _ if typing => {
-            if let KeyCode::Char(digit) = key.code
-                && !modified
-            {
-                app.type_digit(digit);
-            }
-        }
         _ if !modified => app.close_overlay(),
         _ => {}
     }
@@ -1128,7 +1115,7 @@ mod tests {
     }
 
     #[test]
-    fn review_items_need_the_exact_count_typed_and_esc_cancels() {
+    fn review_items_ask_for_confirmation_and_esc_cancels() {
         let (jobs, queued) = queues();
         let mut app = App::new(Mode::Permanent, false);
         for id in 1..=12 {
@@ -1142,25 +1129,13 @@ mod tests {
             app.push(review);
         }
         app.refresh();
-        let type_text = |app: &mut App, text: &str| {
-            for digit in text.chars() {
-                press(app, &jobs, KeyCode::Char(digit), KeyModifiers::NONE);
-            }
-        };
-        let confirm = |app: &mut App| {
-            press(app, &jobs, KeyCode::Char('y'), KeyModifiers::NONE);
-        };
 
         for _ in 0..11 {
             press(&mut app, &jobs, KeyCode::Char(' '), KeyModifiers::NONE);
         }
         press(&mut app, &jobs, KeyCode::Char('d'), KeyModifiers::NONE);
-        assert_eq!(app.pending_confirmation(), Confirmation::TypeCount);
-        confirm(&mut app);
-        type_text(&mut app, "12");
-        confirm(&mut app);
+        assert_eq!(app.pending_confirmation(), crate::delete::Confirmation::YesNo);
         assert!(matches!(app.overlay, Overlay::Confirm { .. }));
-        assert!(app.typed_wrong);
         assert!(queued.is_empty());
 
         press(&mut app, &jobs, KeyCode::Esc, KeyModifiers::NONE);
@@ -1169,10 +1144,7 @@ mod tests {
         assert_eq!(app.selected_count(), 11);
 
         press(&mut app, &jobs, KeyCode::Char('d'), KeyModifiers::NONE);
-        type_text(&mut app, "112");
-        press(&mut app, &jobs, KeyCode::Backspace, KeyModifiers::NONE);
-        assert_eq!(app.typed, "11");
-        confirm(&mut app);
+        press(&mut app, &jobs, KeyCode::Char('y'), KeyModifiers::NONE);
         assert_eq!(app.overlay, Overlay::None);
         assert_eq!(queued.len(), 11);
     }

@@ -1196,7 +1196,7 @@ fn empties_a_fake_trash_from_the_gui_inside(cx: &mut TestAppContext) {
     view.read_with(cx, |app, _| {
         assert!(matches!(
             &app.overlays.dialog,
-            Some(Dialog::Remove(ask)) if ask.cancel && !ask.counted()
+            Some(Dialog::Remove(ask)) if ask.cancel
         ));
         assert_eq!(app.mode(), keys::Mode::Confirm);
         assert!(app.session.cleaning.is_none(), "Enter only asks");
@@ -1293,7 +1293,6 @@ fn removal_confirmation_closes_when_report_or_selection_changes(cx: &mut TestApp
     view.update(cx, |app, cx| {
         app.ask_remove(&[(Source::Big, id)], cx);
         if let Some(Dialog::Remove(ask)) = &mut app.overlays.dialog {
-            ask.typed = "1".to_owned();
             ask.generation = ask.generation.wrapping_sub(1);
         }
         app.accept_remove(cx);
@@ -1319,7 +1318,7 @@ fn removal_confirmation_closes_when_report_or_selection_changes(cx: &mut TestApp
 
 #[gpui::test]
 #[ignore = "runs inside isolated_deletion_cases"]
-fn large_files_need_the_typed_count_inside(cx: &mut TestAppContext) {
+fn large_files_ask_for_confirmation_inside(cx: &mut TestAppContext) {
     let Some(base) = isolated_base() else {
         return;
     };
@@ -1368,26 +1367,17 @@ fn large_files_need_the_typed_count_inside(cx: &mut TestAppContext) {
     view.read_with(cx, |app, _| {
         assert!(matches!(
             &app.overlays.dialog,
-            Some(Dialog::Remove(ask)) if ask.counted() && ask.typed.is_empty()
+            Some(Dialog::Remove(ask)) if ask.cancel
         ));
     });
-    type_text(cx, "2");
-    cx.simulate_keystrokes("j enter");
+    cx.simulate_keystrokes("enter");
     view.read_with(cx, |app, _| {
-        assert!(
-            app.session.cleaning.is_none(),
-            "a wrong count removes nothing"
-        );
-        assert!(matches!(
-            &app.overlays.dialog,
-            Some(Dialog::Remove(ask)) if ask.typed == "2"
-        ));
+        assert!(app.overlays.dialog.is_none(), "Enter on Cancel closes");
+        assert!(app.session.cleaning.is_none());
     });
     assert!(video.exists());
 
-    cx.simulate_keystrokes("backspace");
-    type_text(cx, "1");
-    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("delete right enter");
     wait_until(&view, cx, "the removal", |app| {
         app.session.cleaning.is_none()
             && matches!(
@@ -1481,13 +1471,12 @@ fn the_disk_explorer_opens_folders_and_trashes_one_entry_inside(cx: &mut TestApp
     view.read_with(cx, |app, _| {
         assert!(matches!(
             &app.overlays.dialog,
-            Some(Dialog::Remove(ask)) if ask.counted() && ask.explored.is_some()
+            Some(Dialog::Remove(ask)) if ask.cancel && ask.explored.is_some()
         ));
     });
     cx.simulate_keystrokes("enter");
-    assert!(video.exists(), "nothing moves before the count is typed");
-    type_text(cx, "1");
-    cx.simulate_keystrokes("enter");
+    assert!(video.exists(), "Enter on Cancel closes without moving");
+    cx.simulate_keystrokes("d right enter");
     wait_until(&view, cx, "the removal", |app| {
         app.session.cleaning.is_none()
             && matches!(

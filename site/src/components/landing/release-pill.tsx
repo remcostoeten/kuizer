@@ -43,7 +43,7 @@ export function ReleasePill() {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <span className="size-1.5 rounded-dot bg-brand" />
+      <span aria-hidden="true" className="size-1.5 rounded-dot bg-brand" />
       <span>
         v<RollingNumber value={version} /> is on <Swap items={names} index={index} roll className="text-fg" />
       </span>

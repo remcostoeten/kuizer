@@ -23,6 +23,7 @@ export type Action =
   | { type: 'finish'; elapsed: number }
   | { type: 'deleted'; id: string }
   | { type: 'key'; key: string }
+  | { type: 'setFilter'; value: string }
   | { type: 'row'; position: number }
   | { type: 'hover'; position: number }
   | { type: 'sort'; key: SortKey }
@@ -251,6 +252,8 @@ export function reduce(state: State, action: Action): State {
       return markDeleted(state, action.id)
     case 'key':
       return state.screen === 'tui' ? handleKey(state, action.key) : state
+    case 'setFilter':
+      return withViewChange(state, { filter: action.value })
     case 'row':
       return clickRow(state, action.position)
     case 'hover':

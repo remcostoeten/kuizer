@@ -18,7 +18,7 @@ use super::palette::{
     SELECTED, WARNING,
 };
 use crate::cli::SortKey;
-use crate::delete::{Confirmation, Mode};
+use crate::delete::Mode;
 use crate::detect::{Category, Safety};
 use crate::dupes::Stage;
 use crate::history::{self, Action as HistoryAction, ItemState, TrashState};
@@ -1487,7 +1487,6 @@ fn dialog_width(frame: &Frame) -> usize {
 
 fn confirm(frame: &mut Frame, app: &App, stats: &ConfirmStats, mode: Mode) {
     const DIRTY_SHOWN: usize = 3;
-    let typing = app.pending_confirmation() == Confirmation::TypeCount;
     let inner_width = dialog_width(frame);
     let mut lines = vec![Line::raw("")];
     for &index in &stats.shown {
@@ -1578,57 +1577,11 @@ fn confirm(frame: &mut Frame, app: &App, stats: &ConfirmStats, mode: Mode) {
         ));
     }
     lines.push(Line::raw(""));
-    if typing {
-        let count = app.confirm_count();
-        lines.push(Line::styled(
-            format!(
-                "  Review items are selected. Type {count} to delete them, {} cancels.",
-                bound_key(app, Scope::TuiConfirm, Action::Cancel, "escape")
-            ),
-            Style::new().fg(WARNING).add_modifier(Modifier::BOLD),
-        ));
-        lines.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(
-                format!(" {}█ ", app.typed),
-                Style::new().fg(ON_FILL).bg(SEARCH_FILL),
-            ),
-            if app.typed_wrong {
-                Span::styled(format!("  That is not {count}."), Style::new().fg(DANGER))
-            } else {
-                Span::raw("")
-            },
-        ]));
-        lines.push(Line::raw(""));
-    }
-    if typing {
-        let confirm_key = app
-            .keymap
-            .keys(Scope::TuiConfirm, Action::Confirm)
-            .find(|&key| key == "enter")
-            .or_else(|| app.keymap.keys(Scope::TuiConfirm, Action::Confirm).next());
-        let cancel_key = app
-            .keymap
-            .keys(Scope::TuiConfirm, Action::Cancel)
-            .find(|&key| key == "escape")
-            .or_else(|| app.keymap.keys(Scope::TuiConfirm, Action::Cancel).next());
-        let mut hints = Vec::with_capacity(4);
-        if let Some(key) = confirm_key {
-            hints.push(key_chip(key));
-        }
-        hints.push(Span::styled(" delete  ", Style::new().fg(MUTED)));
-        if let Some(key) = cancel_key {
-            hints.push(key_chip(key));
-        }
-        hints.push(Span::styled(" cancel  ", Style::new().fg(MUTED)));
-        lines.push(Line::from(hints));
-    } else {
-        lines.push(Line::from(key_hints(
-            app,
-            Scope::TuiConfirm,
-            &[(Action::Confirm, "confirm"), (Action::Cancel, "cancel")],
-        )));
-    }
+    lines.push(Line::from(key_hints(
+        app,
+        Scope::TuiConfirm,
+        &[(Action::Confirm, "confirm"), (Action::Cancel, "cancel")],
+    )));
     let title = Line::styled(
         format!(
             " Delete {} · {} ",
@@ -1637,7 +1590,12 @@ fn confirm(frame: &mut Frame, app: &App, stats: &ConfirmStats, mode: Mode) {
         ),
         Style::new().add_modifier(Modifier::BOLD),
     );
-    dialog(frame, lines, title, if typing { WARNING } else { FAINT });
+    dialog(
+        frame,
+        lines,
+        title,
+        if stats.review > 0 { WARNING } else { FAINT },
+    );
 }
 
 fn button(label: String, focused: bool, fill: Color) -> Span<'static> {
@@ -1815,7 +1773,6 @@ const HELP_RIGHT: [HelpSection; 5] = {
             &[
                 (&[Confirm], "confirm, or activate button"),
                 (&[DialogToggle], "switch Cancel / Delete"),
-                (&[FieldBackspace], "erase typed count digit"),
                 (&[Cancel], "cancel"),
             ],
         ),
@@ -1998,7 +1955,6 @@ mod tests {
             "restore trashed session or item",
             "cycle sort: size, path, category",
             "switch Cancel / Delete",
-            "erase typed count digit",
             "any key to close",
         ] {
             assert!(

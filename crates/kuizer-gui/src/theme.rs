@@ -91,6 +91,7 @@ pub mod size {
     pub const COLUMNS: f32 = 97.;
     pub const CHART: f32 = 120.;
     pub const MAP: f32 = 200.;
+    pub const MASCOT: f32 = 80.;
     pub const STAT: f32 = 140.;
     pub const ACTIONS: f32 = 196.;
     pub const LABEL: f32 = 240.;

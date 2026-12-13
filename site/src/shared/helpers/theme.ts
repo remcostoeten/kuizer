@@ -6,14 +6,15 @@ const storageKey = 'kuizer-theme'
 
 /**
  * @name themeScript
- * @description Inline script for the document head that restores a saved light
- * theme before first paint, so the page never flashes dark. Dark also sets a
- * `dark` class, which the docs stylesheet keys on.
+ * @description Inline script for the document head that applies the saved theme
+ * before first paint, so the page never flashes the wrong color. With no saved
+ * choice it follows the system light preference. Dark also sets a `dark` class,
+ * which the docs stylesheet keys on.
  *
  * @example
  * <script dangerouslySetInnerHTML={{ __html: themeScript }} />
  */
-export const themeScript = `(function(){var r=document.documentElement,l=false;try{l=localStorage.getItem('${storageKey}')==='light'}catch(e){}if(l){r.setAttribute('data-theme','light')}else{r.classList.add('dark')}})()`
+export const themeScript = `(function(){var r=document.documentElement,s=null;try{s=localStorage.getItem('${storageKey}')}catch(e){}var l=s==='light'||(s!=='dark'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches);if(l){r.setAttribute('data-theme','light')}else{r.classList.add('dark')}})()`
 
 /**
  * @name readTheme

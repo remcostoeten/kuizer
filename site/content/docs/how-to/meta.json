@@ -2,10 +2,15 @@
   "title": "How-to",
   "icon": "Route",
   "pages": [
+    "index",
     "delete-node-modules",
     "clean-cargo-target",
     "python-venv-cleanup",
+    "clean-package-manager-caches",
     "docker-disk-space",
-    "remove-old-toolchains"
+    "remove-old-toolchains",
+    "free-xcode-and-macos-developer-space",
+    "clean-git-repositories",
+    "find-duplicate-files"
   ]
 }

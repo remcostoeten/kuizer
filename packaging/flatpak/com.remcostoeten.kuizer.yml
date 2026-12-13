@@ -48,6 +48,9 @@ modules:
             "/app/share/icons/hicolor/${size}x${size}/apps/com.remcostoeten.kuizer.png"
         done
       - install -Dm644 packaging/flatpak/com.remcostoeten.kuizer.metainfo.xml /app/share/metainfo/com.remcostoeten.kuizer.metainfo.xml
+      - |
+        releases=$(sed -nE 's|^## \[([0-9.]+)\] - ([0-9-]+)$|<release version="\1" date="\2"/>|p' CHANGELOG.md | tr -d '\n')
+        sed -i "s|</component>|<releases>$releases</releases></component>|" /app/share/metainfo/com.remcostoeten.kuizer.metainfo.xml
     sources:
       - type: dir
         path: ../..

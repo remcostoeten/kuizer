@@ -17,7 +17,9 @@ export function RunLine() {
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false)
+      }}
     >
       <span>
         or run directly <Swap items={quickRuns} index={index} className="text-fg" />
