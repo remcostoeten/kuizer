@@ -60,6 +60,19 @@
   }
 }
 
+@keyframes app-zoom {
+  from {
+    opacity: 0.35;
+  }
+}
+
+@keyframes app-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 @keyframes sweep-in {
   to {
     transform: scaleX(1);

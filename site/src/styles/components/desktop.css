@@ -1,0 +1,82 @@
+.desktop {
+  --app-px: 1px;
+  --spacing: calc(var(--app-px) * 4);
+  --app-bg: light-dark(#ffffff, #111010);
+  --app-panel: light-dark(#ffffff, #161616);
+  --app-elevated: light-dark(#f5f5f5, #1e1e1e);
+  --app-control: light-dark(#f0f0f0, #1e1e1e);
+  --app-hover: light-dark(#e0e0e0, #252525);
+  --app-row: light-dark(#f5f5f5, #161616);
+  --app-key: light-dark(#f0f0f0, #1a1a1a);
+  --app-pressed: light-dark(#cfcfcf, #333333);
+  --app-cursor: light-dark(#0000000d, #ffffff0d);
+  --app-scrim: light-dark(#ffffffb3, #111010b3);
+  --app-line: light-dark(#d4d4d4, #2b2b2b);
+  --app-line-row: color-mix(in srgb, var(--app-line) 65%, var(--app-bg));
+  --app-line-strong: light-dark(#b8b8b8, #3d3d3d);
+  --app-fg: light-dark(#0a0a0a, #fafafa);
+  --app-muted: light-dark(#696969, #a1a1a1);
+  --app-faint: light-dark(#696969, #898989);
+  --app-accent: light-dark(#ac4700, #ff8e41);
+  --app-on-accent: light-dark(#ffffff, #111010);
+  --app-selected: color-mix(in srgb, var(--app-accent) 12%, var(--app-bg));
+  --app-selected-hover: color-mix(in srgb, var(--app-accent) 20%, var(--app-bg));
+  --app-selected-line: color-mix(in srgb, var(--app-accent) 22%, var(--app-line));
+  --app-action-line: color-mix(in srgb, var(--app-accent) 40%, var(--app-line));
+  --app-bar-strong: light-dark(#555555, #959595);
+  --app-bar-mid: light-dark(#868686, #555555);
+  --app-bar-soft: light-dark(#a8a8a8, #444444);
+  --app-bar-rest: light-dark(#cecece, #333333);
+  --app-track: light-dark(#ececec, #1a1a1a);
+  --app-review: light-dark(#795700, #fad033);
+  --app-ok: light-dark(#159a5c, #3fcf8e);
+  --app-danger: light-dark(#b6143f, #ff6a86);
+  --app-danger-line: color-mix(in srgb, var(--app-danger) 40%, var(--app-line));
+  --app-danger-soft: color-mix(in srgb, var(--app-danger) 12%, var(--app-bg));
+  --app-danger-hover: color-mix(in srgb, var(--app-danger) 20%, var(--app-bg));
+  --app-folder: light-dark(#f0f0f0, #1e1e1e);
+  --app-tile-dependencies: light-dark(#d3d3d3, #2a2a2a);
+  --app-tile-build: light-dark(#d9d9d9, #272727);
+  --app-tile-cache: light-dark(#dfdfdf, #242424);
+  --app-tile-temp: light-dark(#e5e5e5, #212121);
+  --app-edge-dependencies: light-dark(#8a8a8a, #6e6e6e);
+  --app-edge-build: light-dark(#9f9f9f, #565656);
+  --app-edge-cache: light-dark(#b1b1b1, #444444);
+  --app-edge-temp: light-dark(#c2c2c2, #363636);
+
+  @media (min-width: 768px) {
+    --app-px: 0.88px;
+  }
+
+  &[data-accent='purple'] {
+    --app-accent: light-dark(#6c35f5, #968dfa);
+  }
+
+  &[data-accent='blue'] {
+    --app-accent: light-dark(#1463e6, #5a96ff);
+  }
+
+  &[data-accent='teal'] {
+    --app-accent: light-dark(#0a7567, #22b8a9);
+  }
+
+  &[data-accent='pink'] {
+    --app-accent: light-dark(#c81e64, #f066a0);
+  }
+
+  & ::selection {
+    background: var(--app-selected-hover);
+  }
+}
+
+.desktop-hatch {
+  background: repeating-linear-gradient(-45deg, transparent 0 5px, var(--app-line) 5px 5.5px);
+}
+
+.desktop-scroll {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

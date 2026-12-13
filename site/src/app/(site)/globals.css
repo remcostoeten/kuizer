@@ -10,5 +10,6 @@
 @import '../../styles/motion.css' layer(utilities);
 @import '../../styles/components/decorations.css' layer(components);
 @import '../../styles/components/terminal.css' layer(components);
+@import '../../styles/components/desktop.css' layer(components);
 @import '../../styles/components/disk-bar.css' layer(components);
 @import '../../styles/components/tooltip.css' layer(components);
