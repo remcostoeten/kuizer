@@ -3,9 +3,7 @@ use std::time::Instant;
 
 use ratatui::crossterm::event::KeyEvent;
 
-use super::{
-    App, ConfirmStats, Item, Job, KEY_HOLD, Overlay, SHOWN, Status, project_of, repeats,
-};
+use super::{App, ConfirmStats, Item, Job, KEY_HOLD, Overlay, SHOWN, Status, project_of, repeats};
 use crate::delete::{Confirmation, Mode, Risk};
 use crate::detect::Safety;
 use crate::source::Source;
