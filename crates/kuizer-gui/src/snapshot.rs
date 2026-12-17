@@ -71,10 +71,17 @@ pub fn load(snapshots: &Snapshots, roots: &[PathBuf], options: &ScanOptions) -> 
         let trash = TrashSnapshot::new(&saved.history, saved.trash_known.then_some(saved.kept));
         HistoryView::new(saved.history, trash)
     });
+    let mut mounts = kuizer::scan::mount_spaces(&saved.roots, &[])
+        .into_iter()
+        .map(|space| space.mount);
     let disks = saved
         .disks
         .into_iter()
-        .map(|(available, total)| Disk { available, total })
+        .map(|(available, total)| Disk {
+            mount: mounts.next(),
+            available,
+            total,
+        })
         .collect();
     Some(Report {
         roots: saved.roots,

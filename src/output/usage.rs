@@ -74,7 +74,10 @@ fn write_node(
         if !name.ends_with('/') {
             name.push('/');
         }
-        if node.protected && level > 0 {
+        if node.unreadable() {
+            name.push(' ');
+            name.push_str(&dim("[needs root]"));
+        } else if node.protected && level > 0 {
             name.push(' ');
             name.push_str(&dim("[protected]"));
         }
@@ -178,6 +181,7 @@ struct NodeJson<'a> {
     protected: bool,
     other_bytes: u64,
     other_count: u64,
+    locked: u64,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     path_lossy: bool,
     children: Vec<NodeJson<'a>>,
@@ -196,6 +200,7 @@ impl<'a> NodeJson<'a> {
             protected: node.protected,
             other_bytes: node.other_bytes,
             other_count: node.other_count,
+            locked: node.locked,
             path_lossy: node.path.to_str().is_none(),
             children: node.children.iter().map(Self::new).collect(),
         }
@@ -261,6 +266,7 @@ mod tests {
             protected: false,
             other_bytes: 0,
             other_count: 0,
+            locked: 0,
             newest: None,
             children,
         }

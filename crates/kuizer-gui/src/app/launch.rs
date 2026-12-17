@@ -398,6 +398,15 @@ impl Kuizer {
             )
             .child(
                 ui::option_row(
+                    "Whole disk in the explorer",
+                    "Measure the whole disk that holds the folder, so the explorer adds up to what the disk uses. Removing still works only inside the folder",
+                )
+                .child(toggle("opt-whole-disk", options.whole_disk, |options| {
+                    options.whole_disk = !options.whole_disk;
+                })),
+            )
+            .child(
+                ui::option_row(
                     "Duplicate files",
                     "After the scan, hash files to find identical copies. Reads every file, so it is slower",
                 )

@@ -9,7 +9,7 @@ kuizer is a general PC cleaner that also cleans developer machines deeply. It sh
 Principles:
 
 - Scanning never deletes. Deletion is a separate, explicit step with its own validation.
-- Measuring disk usage reaches further than cleaning: protected folders are measured so the sizes add up, and are marked view-only.
+- Measuring disk usage reaches further than cleaning: protected folders are measured so the sizes add up, and are marked view-only. The desktop app measures the whole disk that holds the scanned folders (`scan.whole_disk`) but removes only inside the scanned folders. Folders the user may not open are counted as `locked` and shown as needing root.
 - A candidate needs evidence, not just a name. `dist` is only a candidate next to a `package.json`; `target` only next to a `Cargo.toml` and with Cargo's own `CACHEDIR.TAG` or `.rustc_info.json` inside.
 - Every candidate carries a safety level. A regenerable item can be `safe`: the tool or app that owns it recreates it. `review` means a person should look first. Bulk actions select `safe` only unless the user widens them.
 - Personal files (`big`: large files and old downloads) cannot be regenerated. They are always `review`, so no default or safe selection includes them: `kuizer big --clean` removes nothing without `--select`. Removing them always asks for confirmation (unless `--yes` or `--count N` is passed), the core checks size and modification time again, and they always move to the trash.
@@ -168,6 +168,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `scan.min_size` | `0` | Candidates smaller than this are dropped; bytes or `10MB`, `1.5GiB` |
 | `scan.max_depth` | none | Depth limit for discovery |
 | `scan.one_file_system` | `true` | Never cross into another mount |
+| `scan.whole_disk` | `true` | The desktop app's disk explorer measures the whole disk holding the scanned folders |
 | `scan.excluded_fs_types` | proc, sysfs, devtmpfs, cgroup, nfs, cifs, fuse.sshfs and others | Mounts of these types are never entered |
 | `scan.excluded_mounts` | `/proc /sys /dev /run` | Paths never entered |
 | `scan.size_threads` | `0` (twice the cores, max 16; 2 on a spinning disk) | Threads that walk and size a scan (explicit values capped at 64); idle-activity checks use cores, max 8 |

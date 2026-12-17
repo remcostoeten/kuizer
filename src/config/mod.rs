@@ -118,6 +118,7 @@ pub struct ScanConfig {
     pub min_size: ByteSize,
     pub max_depth: Option<usize>,
     pub one_file_system: bool,
+    pub whole_disk: bool,
     pub excluded_fs_types: Vec<String>,
     pub excluded_mounts: Vec<PathBuf>,
     pub size_threads: usize,
@@ -149,6 +150,7 @@ impl Default for ScanConfig {
             min_size: ByteSize(0),
             max_depth: None,
             one_file_system: true,
+            whole_disk: true,
             excluded_fs_types: [
                 "proc",
                 "sysfs",

@@ -479,6 +479,25 @@ fn overview_disks(report: &Report) -> impl Iterator<Item = Div> {
         })
 }
 
+const HIDDEN: &str = "Used space no scan can see: folders only an administrator may open, files apps deleted but still hold open, and the filesystem's own bookkeeping.";
+
+/// The used space of the first disk that the disk explorer did not count, once it measured
+/// that whole disk. Docker's objects live in a folder only root may open but are measured
+/// through Docker itself, so they are left out. Zero for a scan of only some folders.
+fn hidden_bytes(report: &Report, used: u64, docker: u64) -> u64 {
+    let Some(mount) = report.disks.first().and_then(|disk| disk.mount.as_deref()) else {
+        return 0;
+    };
+    report
+        .usage
+        .as_ref()
+        .filter(|tree| !tree.cancelled)
+        .and_then(|tree| tree.roots.iter().find(|root| root.path == mount))
+        .map_or(0, |root| {
+            used.saturating_sub(root.allocated).saturating_sub(docker)
+        })
+}
+
 /// What a scan can free, split the way the overview shows it.
 struct Reclaim {
     safe: u64,
@@ -517,11 +536,13 @@ fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
             label: "Safe".into(),
             bytes: safe,
             fill: theme::bar(),
+            note: None,
         },
         Segment {
             label: "Review".into(),
             bytes: review,
             fill: theme::bar_mid(),
+            note: None,
         },
     ];
     let disk = report
@@ -531,15 +552,26 @@ fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
     let whole = match disk {
         Some((free, size)) => {
             let used = size.saturating_sub(free);
+            let hidden = hidden_bytes(report, used, figures.docker.all.bytes);
             segments.push(Segment {
                 label: "Other files".into(),
-                bytes: used.saturating_sub(reclaimable),
+                bytes: used.saturating_sub(reclaimable).saturating_sub(hidden),
                 fill: theme::bar_rest(),
+                note: None,
             });
+            if hidden > 0 {
+                segments.push(Segment {
+                    label: "Hidden".into(),
+                    bytes: hidden,
+                    fill: theme::bar_soft(),
+                    note: Some(HIDDEN.into()),
+                });
+            }
             segments.push(Segment {
                 label: "Free".into(),
                 bytes: free,
                 fill: theme::panel(),
+                note: None,
             });
             size.max(reclaimable)
         }
@@ -874,6 +906,7 @@ mod tests {
             report.system = vec![(journal, candidate)];
             report.big = vec![artifact(100, Path::new("/p/huge.iso"))];
             report.disks = vec![Disk {
+                mount: None,
                 available: Some(5),
                 total: Some(100),
             }];

@@ -76,6 +76,7 @@ pub(super) enum Setting {
     DeveloperMode,
     BigDownloads,
     UnknownCaches,
+    WholeDisk,
     GitAggressive,
     ToolchainPins,
 }
@@ -109,6 +110,7 @@ impl Setting {
             Self::DeveloperMode => "Include developer items",
             Self::BigDownloads => "Flag old downloads",
             Self::UnknownCaches => "Discover other app caches",
+            Self::WholeDisk => "Measure the whole disk",
             Self::GitAggressive => "Aggressive garbage collection",
             Self::ToolchainPins => "Look for pinned versions",
         }
@@ -161,6 +163,9 @@ impl Setting {
             }
             Self::UnknownCaches => {
                 "List unrecognized folders inside your cache directory as review-only app caches."
+            }
+            Self::WholeDisk => {
+                "The disk explorer measures the whole disk that holds the scanned folders, so its totals match what the disk uses. Removing still works only inside the scanned folders."
             }
             Self::GitAggressive => {
                 "Run git gc with --aggressive. It frees more space and takes much longer."
@@ -227,6 +232,7 @@ impl Setting {
             Self::DeveloperMode => usize::from(config.developer.enabled),
             Self::BigDownloads => usize::from(config.big.downloads),
             Self::UnknownCaches => usize::from(config.catalog.unknown_caches),
+            Self::WholeDisk => usize::from(config.scan.whole_disk),
             Self::GitAggressive => usize::from(config.git.aggressive),
             Self::ToolchainPins => usize::from(config.toolchains.pins),
         }
@@ -309,6 +315,7 @@ impl Setting {
             Self::DeveloperMode => config.developer.enabled = on,
             Self::BigDownloads => config.big.downloads = on,
             Self::UnknownCaches => config.catalog.unknown_caches = on,
+            Self::WholeDisk => config.scan.whole_disk = on,
             Self::GitAggressive => config.git.aggressive = on,
             Self::ToolchainPins => config.toolchains.pins = on,
         }
@@ -374,6 +381,7 @@ impl Setting {
             Self::DeveloperMode => ("developer", "enabled", SettingValue::Bool(on)),
             Self::BigDownloads => ("big", "downloads", SettingValue::Bool(on)),
             Self::UnknownCaches => ("catalog", "unknown_caches", SettingValue::Bool(on)),
+            Self::WholeDisk => ("scan", "whole_disk", SettingValue::Bool(on)),
             Self::GitAggressive => ("git", "aggressive", SettingValue::Bool(on)),
             Self::ToolchainPins => ("toolchains", "pins", SettingValue::Bool(on)),
         }
@@ -765,6 +773,7 @@ const PAGES: [Page; 8] = [
                     Row::Setting(Setting::DeveloperMode),
                     Row::Setting(Setting::BigDownloads),
                     Row::Setting(Setting::UnknownCaches),
+                    Row::Setting(Setting::WholeDisk),
                 ],
             },
             Group {

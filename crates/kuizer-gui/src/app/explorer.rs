@@ -14,6 +14,12 @@ const LABEL: (f32, f32) = (72., 36.);
 /// The smallest tile, in pixels, that shows its name.
 const NAME: (f32, f32) = (40., 18.);
 
+const LOCKED: &str = "Only an administrator may open this folder, so its size is not counted";
+const LOCKED_INSIDE: &str =
+    "Holds folders only an administrator may open. Their sizes are not counted";
+const OUTSIDE: &str =
+    "Outside the scanned folders: kuizer only removes what lies inside the folders you scanned";
+
 const PROTECTED: &str = "Protected: kuizer never removes a scanned folder, a mount point, the home folder or protected app data";
 
 /// Which folder the explorer shows and how big its treemap was last painted.
@@ -57,6 +63,22 @@ pub(super) fn level<'a>(tree: &'a UsageTree, folder: Option<&Path>) -> Option<&'
 /// let rows = explorer::children(&tree, folder.as_deref());
 pub(super) fn children<'a>(tree: &'a UsageTree, folder: Option<&Path>) -> &'a [UsageNode] {
     level(tree, folder).map_or(&tree.roots[..], |node| &node.children[..])
+}
+
+fn explorer_tip(node: &UsageNode) -> impl Fn(&mut Window, &mut App) -> gpui::AnyView + 'static {
+    let tip = Tooltip::details(node.name.clone()).row("Files", grouped(node.files));
+    let tip = if node.unreadable() {
+        tip.note(LOCKED)
+    } else if node.locked > 0 {
+        tip.row(
+            "Not readable",
+            plural(usize::try_from(node.locked).unwrap_or(usize::MAX), "folder"),
+        )
+        .note(LOCKED_INSIDE)
+    } else {
+        tip.note(display_path(&node.path))
+    };
+    tip.build()
 }
 
 fn top(tree: &UsageTree) -> Option<&Path> {
@@ -148,6 +170,10 @@ impl Kuizer {
         let node = self.explorer_node(path)?;
         if node.protected {
             return Some(PROTECTED);
+        }
+        let roots = &self.report()?.roots;
+        if !roots.iter().any(|root| node.path.starts_with(root)) {
+            return Some(OUTSIDE);
         }
         self.explorer_lock()
     }
@@ -697,14 +723,15 @@ impl Kuizer {
                     .overflow_hidden()
                     .font_family(theme::FONT)
                     .text_size(unit(font::SMALL))
-                    .tip(
-                        Tooltip::details(node.name.clone())
-                            .row("Files", grouped(node.files))
-                            .note(display_path(&node.path))
-                            .build(),
-                    )
+                    .tip(explorer_tip(node))
                     .child(div().truncate().child(node.name.clone()))
-                    .when(node.protected, |this| {
+                    .when(node.unreadable(), |this| {
+                        this.child(
+                            ui::tag(("explorer-locked", key), "needs root", ui::Tone::Review)
+                                .debug_selector(move || format!("explorer-locked-{index}")),
+                        )
+                    })
+                    .when(node.protected && !node.unreadable(), |this| {
                         this.child(
                             ui::tag(("explorer-protected", key), "protected", ui::Tone::Neutral)
                                 .debug_selector(move || format!("explorer-protected-{index}")),

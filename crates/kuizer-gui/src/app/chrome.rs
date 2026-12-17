@@ -388,6 +388,18 @@ impl Kuizer {
         if reach == Reach::Computer {
             return Some("this computer".to_owned());
         }
+        if tab == Tab::DiskUsage
+            && self
+                .report()
+                .and_then(|report| report.usage.as_ref())
+                .is_some_and(|tree| {
+                    tree.roots
+                        .iter()
+                        .any(|root| !self.session.roots.contains(&root.path))
+                })
+        {
+            return Some("the whole disk".to_owned());
+        }
         if roots.is_empty() {
             return None;
         }

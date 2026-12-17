@@ -208,6 +208,7 @@ impl Loaded {
 }
 
 pub struct Disk {
+    pub mount: Option<PathBuf>,
     pub available: Option<u64>,
     pub total: Option<u64>,
 }
@@ -755,10 +756,18 @@ pub fn load(
         }
         let usage_pass = runs_usage_pass.then(|| {
             spawn_part(scope, "usage", move || {
+                let whole_disk = options.usage && config.scan.whole_disk;
+                let walked = if whole_disk {
+                    usage::disk_roots(roots)
+                } else {
+                    roots.to_vec()
+                };
                 let usage_opts = if options.usage {
+                    let defaults = UsageOptions::default();
                     UsageOptions {
+                        max_depth: defaults.max_depth + depth_below(roots, &walked),
                         one_file_system: config.scan.one_file_system,
-                        ..UsageOptions::default()
+                        ..defaults
                     }
                 } else {
                     UsageOptions {
@@ -769,12 +778,12 @@ pub fn load(
                     }
                 };
                 let mut report = usage::measure_report(
-                    roots,
+                    &walked,
                     config,
                     &MeasureConfig {
                         usage: usage_opts,
                         collect_large_files: options.big,
-                        collect_large_folders: options.big,
+                        collect_large_folders: options.big && !whole_disk,
                         large_min_size: config.big.min_size.0,
                         large_limit: config.big.limit,
                     },
@@ -783,10 +792,26 @@ pub fn load(
                         tracker.update(|activity| activity.measured(Step::Usage, dirs, bytes));
                     },
                 );
+                if whole_disk && options.big {
+                    report
+                        .large_files
+                        .retain(|file| roots.iter().any(|root| file.path.starts_with(root)));
+                    report.large_folders = report.tree.large_folders_within(
+                        roots,
+                        config.big.min_size.0,
+                        config.big.limit,
+                    );
+                }
                 let issues = if scans_artifacts {
                     Vec::new()
                 } else {
-                    report.tree.issues.clone()
+                    report
+                        .tree
+                        .issues
+                        .iter()
+                        .filter(|issue| roots.iter().any(|root| issue.path.starts_with(root)))
+                        .cloned()
+                        .collect()
                 };
                 let diagnostics = report.diagnostics.clone();
                 emit(Loaded::Diagnostics(diagnostics.clone()));
@@ -1082,10 +1107,24 @@ fn disks(roots: &[PathBuf]) -> Vec<Disk> {
     scan::mount_spaces(roots, &[])
         .into_iter()
         .map(|space| Disk {
+            mount: Some(space.mount),
             available: Some(space.available),
             total: Some(space.total),
         })
         .collect()
+}
+
+fn depth_below(roots: &[PathBuf], walked: &[PathBuf]) -> usize {
+    roots
+        .iter()
+        .filter_map(|root| {
+            walked
+                .iter()
+                .find(|top| root.starts_with(top))
+                .map(|top| root.components().count() - top.components().count())
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 fn measure_caches(
@@ -1719,6 +1758,7 @@ mod tests {
             docker: false,
             repos: false,
             system: false,
+            whole_disk: false,
             ..ScanOptions::from_config(&config)
         };
         let roots = scan::normalize_roots(&[root]);

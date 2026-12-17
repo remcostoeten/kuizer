@@ -6,6 +6,17 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-18
+
+### Changed
+
+- The disk explorer in the desktop app measures the whole disk that holds the scanned folders, so its totals add up to what the disk uses. The scanned folder is one level inside it. Removing still works only inside the scanned folders. `scan.whole_disk = false`, the start screen or the settings turn it off.
+- The overview's disk bar shows used space no scan can see as "hidden": folders only an administrator may open, deleted files apps still hold open and filesystem overhead.
+
+### Added
+
+- Folders kuizer may not open are marked "needs root" in the disk explorer and `[needs root]` in `kuizer usage`, and folders that hold them say how many. `kuizer usage --json` reports this as `locked` on each node.
+
 ## [0.3.9] - 2026-12-13
 
 ### Added

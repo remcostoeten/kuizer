@@ -37,23 +37,25 @@ Overall health: the walker, detector and Linux tree delete are careful and well 
 
 ### 2.1 Positioning
 
-kuizer today is a developer disk cleaner: it understands projects, so it can say why a folder is safe to remove. That is the thing no general cleaner does, and it should stay the lead message even if the general sources from plans 001 to 019 land.
+kuizer is a general PC cleaner that also cleans developer machines deeply (D1, recorded as general first). It shows what uses the whole disk and cleans app, browser and system caches, the trash, package caches, large files and old downloads. Understanding projects, so it can say why a build folder is safe to remove, is what sets it apart from other cleaners.
 
 Audience, in order:
 
-1. Developers on Linux and macOS with many projects and a full disk (JS, Rust, Python, JVM, mobile).
-2. Developers who also want their machine cleaned in general (browser and app caches, trash, package caches, downloads).
+1. Anyone on Linux and macOS with a full disk who wants to see what uses it and clean it safely.
+2. Developers with many projects (JS, Rust, Python, JVM, mobile), whose artifacts, caches and toolchains kuizer understands.
 3. Teams that want a scripted cleanup on CI runners or shared build machines (`clean --policy NAME --yes`, JSON output).
 
 ### 2.2 Decisions to make
 
 These change what kuizer is, or what it may delete. Nothing in sections 3 and later that depends on one of them should start before it is recorded.
 
+D1 to D3 are recorded in [`../plans/README.md`](../plans/README.md); the answer is in the last column.
+
 | Id | Question | Recommendation |
 | --- | --- | --- |
-| D1 | Reposition as a general cleaner, or stay a developer cleaner that also does general cleanup? (plans/README) | Developer first. Revisit after the general sources have been used for a release or two. |
-| D2 | May kuizer delete personal files that cannot be regenerated (large files, old downloads)? Gates plan 013. | Yes, behind the guards in plan 013: always `review`, never bulk-selected, typed confirmation, recheck, trash by default for that source. |
-| D3 | Is system cleanup with root rights (package caches, journal, snap revisions) in scope? Gates plan 012. | Not yet. List the space and print the command to run. |
+| D1 | Reposition as a general cleaner, or stay a developer cleaner that also does general cleanup? (plans/README) | Recorded: general first. |
+| D2 | May kuizer delete personal files that cannot be regenerated (large files, old downloads)? Gates plan 013. | Recorded: yes, behind the guards in plan 013. |
+| D3 | Is system cleanup with root rights (package caches, journal, snap revisions) in scope? Gates plan 012. | Recorded: yes. |
 | D4 | What does Enter or `d` do in the GUI when nothing is selected? Today it permanently deletes the cursor row, and the cursor falls back to the first row of a list nobody has moved in (section 3.1). | Require a selection. Enter on an unselected row opens or toggles; deleting one row goes through the row menu or selects it first. |
 | D5 | Does `delete.confirm = false` apply to the CLI? `AGENTS.md` says yes, `src/commands/removal.rs:156` ignores it. | Honor it, except for `review` items and projects with uncommitted changes. |
 | D6 | Cross-device trash (`delete.cross_device = refuse | copy`). From the follow-ups. | Add the key with `refuse` as default. |
@@ -343,7 +345,7 @@ Grouped by how far out they are. Each needs its decision (section 2.2) and a pla
 
 ### 13.1 Next (planned in `plans/`)
 
-The general-cleaner set, plans 001 to 019, waiting on D1 to D3. Nothing in it has started.
+The general-cleaner set, plans 001 to 019. D1 to D3 are recorded and the plans have landed; `plans/README.md` tracks their status.
 
 - A data-driven location catalog for app, browser and system caches (001, 002, 004, 005, 011), with cache folders inside browser and Electron profiles on an allowlist (003).
 - `kuizer trash` to list and empty the trash (006).
@@ -379,7 +381,7 @@ From `design.md` and `plans/README.md`, kept here so nobody re-proposes them wit
 - `design.md` section 2 describes one discovery thread and a bounded(256) channel; the code runs one work-stealing pool (`scan/pool.rs`).
 - `design.md` sections 5, 6 and 7 per sections 8, 9 and 10 above.
 - `shared-core-followups.md`: the invalid config banner and the cancellable duplicate search are done (`main.rs:91-97`, `app.rs:116-127`, `app/duplicates.rs:37`); mark them.
-- `plans/README.md`: record D1 to D3 and update the status column as plans land.
+- `plans/README.md`: keep the status column current as the last plans land.
 - `README.md`: once the TUI has more views or the general sources land, the feature list changes with them.
 
 ## 15. Milestones
@@ -400,7 +402,7 @@ Shared keymap (4.1, plans 009, 015, 016), delete executor and confirmation polic
 
 ### 0.1.7 and on: general cleanup
 
-Plans 001 to 019 in their waves, after D1 to D3, then `duplicates link`, per-project rules and `kuizer explain`.
+Plans 001 to 019 in their waves, then `duplicates link`, per-project rules and `kuizer explain`. D1 to D3 are recorded and most of these plans shipped by 0.3.
 
 ### Later: 1.0
 

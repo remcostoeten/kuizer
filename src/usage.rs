@@ -167,7 +167,9 @@ pub struct UsageReport {
 /// One folder or file of a usage tree. Totals cover the whole subtree, the node itself
 /// included. `other_bytes` and `other_count` hold the direct children that are not kept as
 /// nodes: smaller than `min_bytes`, past `max_children`, or below `max_depth`. A `protected`
-/// node is view-only: a scan root, a mount point, the home folder or protected data.
+/// node is view-only: a scan root, a mount point, the home folder or protected data. `locked`
+/// counts the folders in the subtree, the node itself included, that the walk was not allowed
+/// to open, so their contents are missing from the totals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageNode {
     pub path: PathBuf,
@@ -180,6 +182,8 @@ pub struct UsageNode {
     pub protected: bool,
     pub other_bytes: u64,
     pub other_count: u64,
+    #[serde(default)]
+    pub locked: u64,
     #[serde(default)]
     pub newest: Option<SystemTime>,
     pub children: Vec<UsageNode>,
@@ -249,9 +253,21 @@ impl UsageNode {
             protected: false,
             other_bytes: 0,
             other_count: 0,
+            locked: 0,
             newest: modified,
             children: Vec::new(),
         }
+    }
+
+    /// @name UsageNode::unreadable
+    /// @description Whether this is a folder the walk was not allowed to open, so none of its
+    /// contents are counted. A folder that opened but holds such a folder is not unreadable
+    /// itself; its `locked` count says how many it holds.
+    ///
+    /// @example
+    /// if node.unreadable() { label.push_str(" [needs root]"); }
+    pub const fn unreadable(&self) -> bool {
+        self.is_dir && self.dirs == 1 && self.locked == 1
     }
 
     /// @name UsageNode::find
@@ -308,6 +324,7 @@ impl UsageNode {
         self.apparent = self.apparent.saturating_sub(removed.apparent);
         self.files = self.files.saturating_sub(removed.files);
         self.dirs = self.dirs.saturating_sub(removed.dirs);
+        self.locked = self.locked.saturating_sub(removed.locked);
     }
 }
 
@@ -395,19 +412,44 @@ impl UsageTree {
         for root in &self.roots {
             collect_large_folders(root, min_bytes, &mut out);
         }
-        out.sort_unstable_by(|a, b| {
-            b.allocated
-                .cmp(&a.allocated)
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        out.truncate(limit);
-        for folder in &mut out {
-            folder.identity = fs::symlink_metadata(&folder.path)
-                .ok()
-                .and_then(|meta| platform::identity(&meta));
-        }
-        out
+        finish_large_folders(out, limit)
     }
+
+    /// @name UsageTree::large_folders_within
+    /// @description Like [`UsageTree::large_folders`], but only inside `within`, for a tree
+    /// measured from higher up than the folders the user chose, such as the whole disk.
+    ///
+    /// @example
+    /// let folders = tree.large_folders_within(&roots, 250_000_000, 50);
+    pub fn large_folders_within(
+        &self,
+        within: &[PathBuf],
+        min_bytes: u64,
+        limit: usize,
+    ) -> Vec<LargeFolder> {
+        let mut out = Vec::new();
+        for path in within {
+            if let Some(node) = self.roots.iter().find_map(|root| root.find(path)) {
+                collect_large_folders(node, min_bytes, &mut out);
+            }
+        }
+        finish_large_folders(out, limit)
+    }
+}
+
+fn finish_large_folders(mut out: Vec<LargeFolder>, limit: usize) -> Vec<LargeFolder> {
+    out.sort_unstable_by(|a, b| {
+        b.allocated
+            .cmp(&a.allocated)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    out.truncate(limit);
+    for folder in &mut out {
+        folder.identity = fs::symlink_metadata(&folder.path)
+            .ok()
+            .and_then(|meta| platform::identity(&meta));
+    }
+    out
 }
 
 fn collect_large_folders(node: &UsageNode, min_bytes: u64, out: &mut Vec<LargeFolder>) {
@@ -463,6 +505,7 @@ struct Building {
     dirs: u64,
     other_bytes: u64,
     other_count: u64,
+    locked: u64,
     newest: Option<SystemTime>,
     children: Vec<UsageNode>,
 }
@@ -497,6 +540,7 @@ impl Building {
         self.dirs += local.dirs;
         self.other_bytes += local.other_bytes;
         self.other_count += local.other_count;
+        self.locked += local.locked;
         self.newest = newer(self.newest, local.newest);
         self.children.append(&mut local.children);
         self.spill(max_children);
@@ -575,6 +619,7 @@ impl ViewOnly {
 
 struct Engine<'a, F> {
     options: &'a MeasureConfig,
+    nested_roots: Vec<PathBuf>,
     config: &'a Config,
     excludes: Excludes,
     mounts: MountTable,
@@ -653,6 +698,9 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
         if stat.device == device {
             return false;
         }
+        if self.nested_roots.iter().any(|root| root == path) {
+            return true;
+        }
         let other_filesystem = self.options.usage.one_file_system;
         if other_filesystem || self.excluded_mount(path) {
             self.issue(
@@ -710,6 +758,9 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
         let spawned = if !self.cancel.is_cancelled() {
             match Dir::open(&pending.path, pending.depth == 0) {
                 Err(error) => {
+                    if error.kind() == std::io::ErrorKind::PermissionDenied {
+                        scratch.local.locked += 1;
+                    }
                     self.issue(
                         Issue::from_io(pending.path.clone(), &error),
                         Some(&mut scratch.diag),
@@ -869,6 +920,7 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
             protected: matches!(pending.parent, Parent::Root(_)),
             other_bytes: state.other_bytes,
             other_count: state.other_count,
+            locked: state.locked,
             newest: state.newest,
             children: state.children,
         }
@@ -885,9 +937,10 @@ impl<F: Fn(u64, u64) + Sync> Engine<'_, F> {
         state.apparent += node.apparent;
         state.files += node.files;
         state.dirs += node.dirs;
+        state.locked += node.locked;
         state.newest = newer(state.newest, node.newest);
         if parent.depth < self.options.usage.max_depth
-            && node.allocated >= self.options.usage.min_bytes
+            && (node.allocated >= self.options.usage.min_bytes || node.locked > 0)
         {
             state.children.push(node);
             state.spill(self.options.usage.max_children);
@@ -964,7 +1017,7 @@ pub fn measure_report(
     on_progress: impl Fn(u64, u64) + Sync,
 ) -> UsageReport {
     let started = Instant::now();
-    let roots = scan::normalize_roots(roots);
+    let roots = walk_roots(roots, options.usage.one_file_system);
     let threads = scan::scan_threads(config, &roots).clamp(1, MAX_THREADS);
     let excludes = config
         .excludes()
@@ -1045,8 +1098,18 @@ pub fn measure_report(
 
     let has_seeds = !seeds.is_empty();
     let initial_issue_count = initial_issues.len();
+    let nested_roots = roots
+        .iter()
+        .filter(|root| {
+            roots
+                .iter()
+                .any(|other| other != *root && root.starts_with(other))
+        })
+        .cloned()
+        .collect();
     let engine = Engine {
         options: &effective,
+        nested_roots,
         config,
         excludes,
         mounts,
@@ -1125,6 +1188,64 @@ pub fn measure_report(
         large_folders,
         diagnostics,
     }
+}
+
+fn walk_roots(roots: &[PathBuf], one_file_system: bool) -> Vec<PathBuf> {
+    let mut resolved: Vec<PathBuf> = roots
+        .iter()
+        .map(|root| fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
+        .collect();
+    resolved.sort();
+    resolved.dedup();
+    let device = |path: &Path| fs::metadata(path).ok().map(|meta| platform::device(&meta));
+    let mut kept: Vec<PathBuf> = Vec::with_capacity(resolved.len());
+    for root in resolved {
+        let reached = kept.iter().any(|parent| {
+            root.starts_with(parent) && (!one_file_system || device(parent) == device(&root))
+        });
+        if !reached {
+            kept.push(root);
+        }
+    }
+    kept
+}
+
+/// @name disk_roots
+/// @description The top of every filesystem that holds one of `roots`: its mount point, or
+/// where no mount table is known, the highest folder on the same device. Measuring these
+/// instead of `roots` covers the whole disk, so the totals add up to what the disk reports as
+/// used, apart from what the user cannot read.
+///
+/// @example
+/// let tops = usage::disk_roots(&[home]);
+pub fn disk_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+    disk_roots_in(roots, &MountTable::load())
+}
+
+fn disk_roots_in(roots: &[PathBuf], mounts: &MountTable) -> Vec<PathBuf> {
+    let mut tops: Vec<PathBuf> = Vec::with_capacity(roots.len());
+    for root in roots {
+        let root = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        let top = mounts
+            .mount_point(&root)
+            .map(Path::to_path_buf)
+            .or_else(|| top_of_device(&root))
+            .unwrap_or(root);
+        if !tops.contains(&top) {
+            tops.push(top);
+        }
+    }
+    tops
+}
+
+fn top_of_device(path: &Path) -> Option<PathBuf> {
+    let device = platform::device(&fs::metadata(path).ok()?);
+    path.ancestors()
+        .take_while(|ancestor| {
+            fs::metadata(ancestor).is_ok_and(|meta| platform::device(&meta) == device)
+        })
+        .last()
+        .map(Path::to_path_buf)
 }
 
 /// @name measure
@@ -1454,5 +1575,52 @@ mod tests {
         assert_eq!(report.diagnostics.hardlinks_deduped, 1);
         assert!(report.diagnostics.hardlinks_saved_bytes > 0);
         assert_eq!(report.diagnostics.symlinks_skipped, 1);
+    }
+
+    #[test]
+    fn counts_folders_it_may_not_open_up_to_the_root() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let locked = root.join("a/locked");
+        write(&locked.join("secret.bin"), 4_000);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = fs::read_dir(&locked).is_ok();
+        let options = UsageOptions {
+            min_bytes: 1_000_000,
+            ..all_kept()
+        };
+        let tree = run(&root, &options, &Config::default());
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if readable {
+            return;
+        }
+        assert_eq!(tree.roots[0].locked, 1);
+        let a = tree.roots[0].find(&root.join("a")).unwrap();
+        assert_eq!(a.locked, 1);
+        assert!(tree.roots[0].find(&locked).unwrap().unreadable());
+    }
+
+    #[test]
+    fn disk_roots_are_the_mount_points_holding_the_roots() {
+        let mounts = MountTable::from_mounts(vec![
+            platform::Mount {
+                point: PathBuf::from("/"),
+                fs_type: "ext4".to_owned(),
+            },
+            platform::Mount {
+                point: PathBuf::from("/mnt/data"),
+                fs_type: "ext4".to_owned(),
+            },
+        ]);
+        let roots = [
+            PathBuf::from("/nonexistent-kuizer/home/me"),
+            PathBuf::from("/nonexistent-kuizer/home/me/work"),
+            PathBuf::from("/mnt/data/games"),
+        ];
+        assert_eq!(
+            disk_roots_in(&roots, &mounts),
+            [PathBuf::from("/"), PathBuf::from("/mnt/data")]
+        );
     }
 }

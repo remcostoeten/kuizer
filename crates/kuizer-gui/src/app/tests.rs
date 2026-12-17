@@ -23,8 +23,9 @@ pub(super) fn open_general(
 fn open_with(
     cx: &mut TestAppContext,
     recent: PathBuf,
-    config: Config,
+    mut config: Config,
 ) -> (Entity<Kuizer>, &mut VisualTestContext) {
+    config.scan.whole_disk = false;
     cx.add_window_view(|window, cx| {
         let mut app = Kuizer::new(
             config,

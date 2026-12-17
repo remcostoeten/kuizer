@@ -14,6 +14,7 @@ pub struct Segment {
     pub label: SharedString,
     pub bytes: u64,
     pub fill: Rgba,
+    pub note: Option<SharedString>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,10 +189,14 @@ fn segment_tip(
     segment: &Segment,
     share: f32,
 ) -> impl Fn(&mut gpui::Window, &mut gpui::App) -> gpui::AnyView + 'static {
-    Tooltip::details(segment.label.clone())
+    let tip = Tooltip::details(segment.label.clone())
         .row("Size", theme::bytes(segment.bytes))
-        .row("Share", percent(share))
-        .build()
+        .row("Share", percent(share));
+    match &segment.note {
+        Some(note) => tip.note(note.clone()),
+        None => tip,
+    }
+    .build()
 }
 
 fn legend_id(id: &'static str) -> SharedString {

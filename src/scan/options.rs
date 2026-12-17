@@ -37,6 +37,8 @@ pub struct ScanOptions {
     pub usage: bool,
     pub duplicates: bool,
     pub one_file_system: bool,
+    #[serde(default = "enabled")]
+    pub whole_disk: bool,
 }
 
 fn enabled() -> bool {
@@ -66,6 +68,7 @@ impl ScanOptions {
             usage: true,
             duplicates: config.duplicates.enabled,
             one_file_system: config.scan.one_file_system,
+            whole_disk: config.scan.whole_disk,
         }
     }
 
@@ -118,6 +121,7 @@ impl ScanOptions {
         config.scan.min_size = ByteSize(self.min_size);
         config.scan.max_depth = self.max_depth;
         config.scan.one_file_system = self.one_file_system;
+        config.scan.whole_disk = self.whole_disk;
         config
     }
 
