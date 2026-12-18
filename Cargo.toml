@@ -18,7 +18,7 @@ members = [".", "crates/kuizer-gui"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.3.10"
+version = "0.3.11"
 
 [[bin]]
 name = "kuizer"

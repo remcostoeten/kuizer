@@ -1,20 +1,21 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
 
-use super::app::{GitDone, GitTask, GitWork, RestoreDone, RestoreSummary, RestoreWork};
+use super::app::{GitDone, GitTask, GitWork, Removed, RestoreDone, RestoreSummary, RestoreWork};
 use super::jobs::{self, Job, Outcome};
 use crate::caches;
-use crate::config::{Config, GitConfig};
-use crate::delete::Executor;
+use crate::config::{Config, DeleteConfig, GitConfig};
+use crate::delete::{Batch, Executor, Mode, Status};
 use crate::docker;
 use crate::dupes::{self, Duplicates, Options, Stage};
+use crate::explore;
 use crate::history::restore::Status as RestoreStatus;
 use crate::history::{self, History, HistoryError, TrashSnapshot, TrashView};
 use crate::protect::Protected;
@@ -22,6 +23,7 @@ use crate::repos::{self, Inspected};
 use crate::scan::{self, Cancel, Candidate};
 use crate::source::Source;
 use crate::toolchains::{self, pins};
+use crate::usage::{self, UsageOptions, UsageTree};
 
 const STAGE_EVERY: Duration = Duration::from_millis(50);
 
@@ -42,6 +44,9 @@ pub enum Found {
     History(History, TrashSnapshot),
     HistoryFailed(String),
     Restored(RestoreDone),
+    Measuring(u64, u64),
+    Measured(UsageTree, Vec<PathBuf>),
+    Removed(Removed),
 }
 
 pub struct ListWork {
@@ -331,4 +336,85 @@ fn run_restore(mut request: RestoreWork) -> RestoreDone {
         result: Ok(summary),
         updated: Some((request.history, trash)),
     }
+}
+
+pub fn spawn_usage(
+    config: Config,
+    roots: Vec<PathBuf>,
+    cancel: Cancel,
+    found: Sender<Found>,
+) -> io::Result<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("kuizer-usage".to_owned())
+        .spawn(move || {
+            let walked = if config.scan.whole_disk {
+                usage::disk_roots(&roots)
+            } else {
+                roots.clone()
+            };
+            let defaults = UsageOptions::default();
+            let options = UsageOptions {
+                max_depth: defaults.max_depth + explore::depth_below(&roots, &walked),
+                one_file_system: config.scan.one_file_system,
+                ..defaults
+            };
+            let reported: Mutex<Option<Instant>> = Mutex::new(None);
+            let tree = usage::measure(&walked, &config, &options, &cancel, |dirs, bytes| {
+                let Ok(mut at) = reported.try_lock() else {
+                    return;
+                };
+                if at.is_none_or(|at| at.elapsed() >= STAGE_EVERY) {
+                    *at = Some(Instant::now());
+                    let _ = found.send(Found::Measuring(dirs, bytes));
+                }
+            });
+            let _ = found.send(Found::Measured(tree, roots));
+        })
+}
+
+pub fn spawn_remover(
+    delete: DeleteConfig,
+    mode: Mode,
+    work: Receiver<Batch>,
+    stop: Arc<AtomicBool>,
+    found: Sender<Found>,
+) -> io::Result<JoinHandle<()>> {
+    thread::Builder::new()
+        .name("kuizer-remove".to_owned())
+        .spawn(move || {
+            for batch in work {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                let batch = explore::refresh(batch);
+                let Some(candidate) = batch.candidates.first() else {
+                    continue;
+                };
+                let path = candidate.path.clone();
+                let bytes = candidate.usage.allocated;
+                let mode = batch.source.mode(mode);
+                let executor = Executor::new(&batch.roots, &delete)
+                    .with_session(crate::system::Session::graphical_only())
+                    .with_stop(Arc::clone(&stop));
+                let report = executor.run(vec![batch], mode, |_, _| {});
+                let history_error = executor.finish().err().map(|error| error.to_string());
+                let result = match report.removals.into_iter().next() {
+                    Some((_, removal)) if removal.status == Status::Failed => {
+                        Err(removal.error.unwrap_or_else(|| "unknown error".to_owned()))
+                    }
+                    Some(_) => Ok(()),
+                    None => Err("stopped before it started".to_owned()),
+                };
+                let done = Removed {
+                    path,
+                    mode,
+                    bytes,
+                    result,
+                    history_error,
+                };
+                if found.send(Found::Removed(done)).is_err() {
+                    return;
+                }
+            }
+        })
 }

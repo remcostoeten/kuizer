@@ -6,6 +6,17 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-18
+
+### Added
+
+- `kuizer usage --remove PATH` moves a folder or file to the trash after a preview, like the disk explorer in the desktop app. It works only inside the measured folders and refuses protected paths. `--dry-run` previews and `-y` skips the question.
+- The terminal UI has a disk tab on `9`: browse the measured disk by size with `enter` and `h`, and move a folder or file to the trash with `d`. It follows `scan.whole_disk` and opens at the scanned folder. `disk.open` and `disk.up` rebind its keys.
+
+### Changed
+
+- `kuizer usage` measures the whole disk that holds the given folders, like the desktop app, so its totals add up to what the disk uses. The tree opens the way down to each given folder, marked `[measured]`, and shows `--depth` levels below it. `--no-whole-disk` or `scan.whole_disk = false` measures only the given folders. The JSON report lists the given folders as `scanned`.
+
 ## [0.3.10] - 2026-12-18
 
 ### Changed

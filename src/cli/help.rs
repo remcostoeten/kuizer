@@ -561,7 +561,7 @@ pub(super) fn big_help() -> String {
 
 pub(super) fn usage_help() -> String {
     format!(
-        "Measures folders and files, largest first, and never deletes anything. Symlinks are not followed, hard links count once, and scan.exclude and excluded mounts apply. Protected folders are measured and marked [protected].\n\n{}",
+        "Measures folders and files, largest first. With scan.whole_disk on it measures the whole disk that holds each directory and opens the tree down to it. Symlinks are not followed, hard links count once, and scan.exclude and excluded mounts apply. Protected folders are measured and marked [protected]. Nothing is deleted unless you pass --remove, which moves entries inside the measured directories to the trash after a preview.\n\n{}",
         examples(&[
             ("kuizer usage", "", "Measure the current directory"),
             (
@@ -580,6 +580,16 @@ pub(super) fn usage_help() -> String {
                 "Show file lengths instead of the space used",
             ),
             ("kuizer --json usage", "~/apps", "Print the tree as JSON"),
+            (
+                "kuizer usage",
+                "~ --no-whole-disk",
+                "Measure only your home folder",
+            ),
+            (
+                "kuizer usage",
+                "~ --remove ~/Videos/old",
+                "Move one folder to the trash after a preview",
+            ),
         ])
     )
 }

@@ -16,6 +16,7 @@ use kuizer::delete::{Executor, Removal, Status};
 use kuizer::detect::Category;
 use kuizer::docker;
 use kuizer::dupes::{self, Duplicates, Options};
+use kuizer::explore;
 use kuizer::history::restore::Status as RestoreStatus;
 use kuizer::history::{self, Action, History, TrashSnapshot, TrashView};
 use kuizer::platform::{self, display_path};
@@ -765,7 +766,7 @@ pub fn load(
                 let usage_opts = if options.usage {
                     let defaults = UsageOptions::default();
                     UsageOptions {
-                        max_depth: defaults.max_depth + depth_below(roots, &walked),
+                        max_depth: defaults.max_depth + explore::depth_below(roots, &walked),
                         one_file_system: config.scan.one_file_system,
                         ..defaults
                     }
@@ -1114,19 +1115,6 @@ fn disks(roots: &[PathBuf]) -> Vec<Disk> {
         .collect()
 }
 
-fn depth_below(roots: &[PathBuf], walked: &[PathBuf]) -> usize {
-    roots
-        .iter()
-        .filter_map(|root| {
-            walked
-                .iter()
-                .find(|top| root.starts_with(top))
-                .map(|top| root.components().count() - top.components().count())
-        })
-        .max()
-        .unwrap_or(0)
-}
-
 fn measure_caches(
     config: &Config,
     include_developer: bool,
@@ -1246,69 +1234,6 @@ pub fn find_duplicates(
         on_stage,
     )
     .map_err(|error| error.to_string())
-}
-
-/// The rule name `UsageTree::candidate_for` gives the disk explorer's entries.
-pub const EXPLORED: &str = "disk-usage";
-
-/// @name explored
-/// @description Builds the removal candidate for one disk explorer entry, or `None` when the
-/// entry may not be removed: the explorer marks it protected, the protected paths refuse it,
-/// or it does not lie strictly inside one of the scanned folders. The candidate keeps the
-/// entry's current identity, so a folder swapped for another one before removal is refused.
-///
-/// @example
-/// let candidate = explored(&node, &report.roots, &config.delete.protected, id)?;
-pub fn explored(
-    node: &kuizer::usage::UsageNode,
-    roots: &[PathBuf],
-    protected: &[PathBuf],
-    id: u64,
-) -> Option<(Candidate, PathBuf)> {
-    if node.protected
-        || Protected::protects_system_path(&node.path)
-        || Protected::for_user()
-            .with_paths(protected)
-            .refuses(&node.path)
-    {
-        return None;
-    }
-    let parent = node.path.parent()?;
-    if !roots.iter().any(|root| parent.starts_with(root)) {
-        return None;
-    }
-    Some((UsageTree::candidate_for(node, id), parent.to_path_buf()))
-}
-
-/// @name refreshed
-/// @description Measures disk explorer entries again right before their removal. The large
-/// file remover refuses an entry whose size or newest change differs from what was listed, and
-/// the explorer's totals come from a measurement that may be minutes old.
-///
-/// @example
-/// let batches = batches.into_iter().map(refreshed).collect();
-pub fn refreshed(mut batch: Batch) -> Batch {
-    for candidate in &mut batch.candidates {
-        if candidate.rule.name == big::LARGE_FOLDER_RULE {
-            big::refresh_folder(candidate);
-            continue;
-        }
-        if candidate.rule.name != EXPLORED {
-            continue;
-        }
-        let Ok(metadata) = std::fs::symlink_metadata(&candidate.path) else {
-            continue;
-        };
-        if metadata.is_dir() {
-            let measured = scan::measure(&candidate.path, &Cancel::new());
-            candidate.usage.apparent = measured.usage.apparent;
-            candidate.newest = measured.newest;
-        } else {
-            candidate.usage.apparent = metadata.len();
-            candidate.newest = metadata.modified().ok();
-        }
-    }
-    batch
 }
 
 pub struct Outcome {

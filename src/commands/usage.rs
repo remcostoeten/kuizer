@@ -3,18 +3,32 @@ use std::path::PathBuf;
 
 use super::AppError;
 use super::interrupt::Interrupt;
-use crate::cli::UsageArgs;
+use super::removal::{self, Request};
+use crate::cli::{Format, UsageArgs};
 use crate::config::Config;
+use crate::delete::Mode;
+use crate::explore;
 use crate::output;
 use crate::output::usage::View;
-use crate::scan::{self, Cancel};
+use crate::scan::{self, Cancel, Candidate};
+use crate::source::Source;
 use crate::units::ByteSize;
 use crate::usage::{self, UsageOptions};
 
 pub fn run(config: &Config, args: UsageArgs, json: bool, quiet: bool) -> Result<(), AppError> {
+    let whole_disk = args.whole_disk(config.scan.whole_disk);
     let roots = resolve_roots(args.paths)?;
+    if !args.remove.is_empty() {
+        return remove(config, &roots, args.remove, args.dry_run, args.yes, json);
+    }
+    let walked = if whole_disk {
+        usage::disk_roots(&roots)
+    } else {
+        roots.clone()
+    };
+    let scanned: &[PathBuf] = if walked == roots { &[] } else { &roots };
     let options = UsageOptions {
-        max_depth: args.depth,
+        max_depth: args.depth + explore::depth_below(&roots, &walked),
         max_children: args.limit,
         min_bytes: args.min_size.0,
         one_file_system: !args.all_filesystems,
@@ -25,7 +39,7 @@ pub fn run(config: &Config, args: UsageArgs, json: bool, quiet: bool) -> Result<
     if show_progress {
         output::print_status("measuring");
     }
-    let tree = usage::measure(&roots, config, &options, &cancel, |dirs, bytes| {
+    let tree = usage::measure(&walked, config, &options, &cancel, |dirs, bytes| {
         if interrupt.requested() {
             cancel.cancel();
         } else if show_progress {
@@ -36,15 +50,56 @@ pub fn run(config: &Config, args: UsageArgs, json: bool, quiet: bool) -> Result<
         output::clear_progress();
     }
     if json {
-        println!("{}", output::usage::usage_report(&roots, &tree)?);
+        println!("{}", output::usage::usage_report(&walked, &roots, &tree)?);
     } else {
         let view = View {
             apparent: args.apparent,
             depth: args.depth,
+            scanned,
         };
         output::usage::print_usage(&tree, view, quiet);
     }
     Ok(())
+}
+
+fn remove(
+    config: &Config,
+    roots: &[PathBuf],
+    paths: Vec<PathBuf>,
+    dry_run: bool,
+    yes: bool,
+    json: bool,
+) -> Result<(), AppError> {
+    let mut candidates: Vec<Candidate> = Vec::with_capacity(paths.len());
+    for (id, path) in (0u64..).zip(&paths) {
+        let (candidate, _) = explore::candidate_at(path, roots, &config.delete.protected, id)
+            .map_err(|refusal| {
+                AppError::Usage(format!(
+                    "{}: not removed, {refusal}",
+                    output::display_path(path)
+                ))
+            })?;
+        if !candidates.iter().any(|kept| kept.path == candidate.path) {
+            candidates.push(candidate);
+        }
+    }
+    let request = Request {
+        command: "usage",
+        policy: None,
+        roots,
+        mode: if dry_run {
+            Mode::DryRun
+        } else {
+            Source::Big.mode(config.delete.mode.into())
+        },
+        yes,
+        confirm: config.delete.confirm,
+        format: if json { Format::Json } else { Format::Text },
+        source: Source::Big,
+        engines: &[],
+        delete: &config.delete,
+    };
+    removal::run(&request, candidates, &[])
 }
 
 fn resolve_roots(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, AppError> {

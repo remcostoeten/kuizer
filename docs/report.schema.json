@@ -375,6 +375,7 @@
         "version",
         "command",
         "roots",
+        "scanned",
         "allocated",
         "apparent",
         "files",
@@ -386,7 +387,8 @@
       "properties": {
         "version": {"$ref": "#/$defs/version"},
         "command": {"const": "usage"},
-        "roots": {"$ref": "#/$defs/paths"},
+        "roots": {"$ref": "#/$defs/paths", "description": "The folders walked: the top of each disk when the whole disk was measured."},
+        "scanned": {"$ref": "#/$defs/paths", "description": "The folders asked for. They equal roots unless the whole disk was measured."},
         "allocated": {"$ref": "#/$defs/count"},
         "apparent": {"$ref": "#/$defs/count"},
         "files": {"$ref": "#/$defs/count"},
@@ -414,7 +416,7 @@
       "required": ["schema_version", "command", "mode", "roots", "items", "issues", "summary"],
       "properties": {
         "schema_version": {"$ref": "#/$defs/version"},
-        "command": {"enum": ["clean", "cache", "toolchain", "docker", "trash", "big", "system"]},
+        "command": {"enum": ["clean", "cache", "toolchain", "docker", "trash", "big", "system", "usage"]},
         "mode": {"enum": ["trash", "permanent", "dry-run"]},
         "roots": {"$ref": "#/$defs/paths"},
         "items": {"type": "array", "items": {"$ref": "#/$defs/removalItem"}},

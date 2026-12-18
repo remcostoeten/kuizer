@@ -11,8 +11,11 @@ use tempfile::TempDir;
 
 fn command(home: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_kuizer"));
+    command.args(args);
+    if args.contains(&"usage") {
+        command.arg("--no-whole-disk");
+    }
     command
-        .args(args)
         .env("HOME", home)
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
@@ -212,5 +215,39 @@ fn rejects_json_lines_and_paths_that_are_not_directories() {
         let output = kuizer(&fixture.home, &["usage", path.to_str().expect("utf8")]);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn remove_previews_entries_inside_the_measured_folder_and_refuses_the_rest() {
+    let fixture = setup();
+    let media = fixture.root.join("media");
+    let preview = kuizer(
+        &fixture.home,
+        &[
+            "usage",
+            fixture.root_arg(),
+            "--remove",
+            media.to_str().expect("utf8"),
+            "--dry-run",
+        ],
+    );
+    assert!(preview.status.success(), "{preview:?}");
+    assert!(stdout(&preview).contains("Dry run, nothing was removed"));
+    assert!(media.join("cover.bin").exists());
+
+    for refused in [fixture.root.clone(), fixture.home.clone()] {
+        let output = kuizer(
+            &fixture.home,
+            &[
+                "usage",
+                fixture.root_arg(),
+                "--remove",
+                refused.to_str().expect("utf8"),
+                "-y",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(refused.exists());
     }
 }

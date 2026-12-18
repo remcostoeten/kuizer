@@ -232,7 +232,7 @@ impl Kuizer {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let worker_stop = std::sync::Arc::clone(&stop);
         let spawned = spawn_worker("kuizer-gui-clean", move || {
-            let batches = batches.into_iter().map(model::refreshed).collect();
+            let batches = batches.into_iter().map(kuizer::explore::refresh).collect();
             model::clean(
                 batches,
                 &delete_config,

@@ -12,12 +12,31 @@ use crate::units::ByteSize;
 use crate::usage::{UsageNode, UsageTree};
 
 #[derive(Debug, Clone, Copy)]
-pub struct View {
+pub struct View<'a> {
     pub apparent: bool,
     pub depth: usize,
+    pub scanned: &'a [PathBuf],
 }
 
-impl View {
+impl View<'_> {
+    fn expands(self, node: &UsageNode, level: usize) -> bool {
+        if self.scanned.is_empty() {
+            return level < self.depth;
+        }
+        self.scanned.iter().any(|scanned| {
+            if scanned.starts_with(&node.path) {
+                return scanned != &node.path || self.depth > 0;
+            }
+            node.path
+                .strip_prefix(scanned)
+                .is_ok_and(|below| below.components().count() < self.depth)
+        })
+    }
+
+    fn marks(self, node: &UsageNode) -> bool {
+        self.scanned.contains(&node.path)
+    }
+
     fn size(self, node: &UsageNode) -> u64 {
         if self.apparent {
             node.apparent
@@ -77,6 +96,9 @@ fn write_node(
         if node.unreadable() {
             name.push(' ');
             name.push_str(&dim("[needs root]"));
+        } else if view.marks(node) {
+            name.push(' ');
+            name.push_str(&dim("[measured]"));
         } else if node.protected && level > 0 {
             name.push(' ');
             name.push_str(&dim("[protected]"));
@@ -84,7 +106,7 @@ fn write_node(
     }
     let indent = "  ".repeat(level);
     write_row(out, view.size(node), whole, &format!("{indent}{name}"))?;
-    if level >= view.depth {
+    if !view.expands(node, level) {
         return Ok(());
     }
     let mut children: Vec<&UsageNode> = node.children.iter().collect();
@@ -213,6 +235,8 @@ struct UsageReport<'a> {
     command: &'static str,
     #[serde(serialize_with = "lossy_paths")]
     roots: &'a [PathBuf],
+    #[serde(serialize_with = "lossy_paths")]
+    scanned: &'a [PathBuf],
     allocated: u64,
     apparent: u64,
     files: u64,
@@ -223,16 +247,22 @@ struct UsageReport<'a> {
 }
 
 /// @name usage_report
-/// @description Serializes a measured usage tree as the `usage` JSON report. Paths that are not
-/// UTF-8 are converted and their node carries `path_lossy`.
+/// @description Serializes a measured usage tree as the `usage` JSON report. `roots` are the
+/// folders walked, `scanned` the folders asked for, which sit inside them when the whole disk
+/// was measured. Paths that are not UTF-8 are converted and their node carries `path_lossy`.
 ///
 /// @example
-/// println!("{}", output::usage::usage_report(&roots, &tree)?);
-pub fn usage_report(roots: &[PathBuf], tree: &UsageTree) -> Result<String, serde_json::Error> {
+/// println!("{}", output::usage::usage_report(&walked, &roots, &tree)?);
+pub fn usage_report(
+    roots: &[PathBuf],
+    scanned: &[PathBuf],
+    tree: &UsageTree,
+) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(&UsageReport {
         version: SCHEMA_VERSION,
         command: "usage",
         roots,
+        scanned,
         allocated: tree.total_allocated,
         apparent: tree.total_apparent,
         files: tree.total_files,
@@ -316,6 +346,7 @@ mod tests {
         let lines = lines(View {
             apparent: false,
             depth: 3,
+            scanned: &[],
         });
         let (_, text) = row(&lines, "/data/");
         assert!(text.contains("100.0%") && !text.contains("[protected]"));
@@ -335,6 +366,7 @@ mod tests {
         let lines = lines(View {
             apparent: true,
             depth: 1,
+            scanned: &[],
         });
         let (sparse, text) = row(&lines, "sparse.img");
         assert!(text.contains("87.5%"));
@@ -344,11 +376,32 @@ mod tests {
     }
 
     #[test]
+    fn whole_disk_view_opens_only_the_trail_and_the_measured_folder() {
+        let scanned = [PathBuf::from("/data/keep")];
+        let open = lines(View {
+            apparent: false,
+            depth: 1,
+            scanned: &scanned,
+        });
+        assert!(row(&open, "keep/").1.contains("[measured]"));
+        assert!(row(&open, "deep.bin").1.contains("66.7%"));
+        assert!(row(&open, "sparse.img").1.contains("12.5%"));
+
+        let closed = lines(View {
+            apparent: false,
+            depth: 0,
+            scanned: &scanned,
+        });
+        assert!(closed.iter().all(|line| !line.contains("deep.bin")));
+    }
+
+    #[test]
     fn report_has_the_published_fields_and_converts_odd_paths() {
         let mut tree = tree();
         tree.roots[0].children[1].path = PathBuf::from(OsStr::from_bytes(b"/data/bad\xff.img"));
         let report: serde_json::Value = serde_json::from_str(
-            &usage_report(&[PathBuf::from("/data")], &tree).expect("serializes"),
+            &usage_report(&[PathBuf::from("/data")], &[PathBuf::from("/data")], &tree)
+                .expect("serializes"),
         )
         .expect("valid JSON");
         let schema: serde_json::Value =

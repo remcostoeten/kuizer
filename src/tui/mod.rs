@@ -17,7 +17,7 @@ use crossbeam_channel::{Receiver, Sender, TryRecvError, unbounded};
 use ratatui::crossterm::event::{self, Event as TermEvent, KeyCode, KeyEvent, KeyEventKind};
 
 use crate::config::Config;
-use crate::delete::Mode;
+use crate::delete::{Batch, Mode};
 use crate::history::HistoryError;
 use crate::keymap::{Action, Keymap, Scope};
 use crate::repos::{self, Walked};
@@ -41,6 +41,7 @@ struct Queues {
     waiting: Vec<Receiver<Job>>,
     git: Sender<GitWork>,
     restore: Sender<RestoreWork>,
+    remove: Sender<Batch>,
 }
 
 fn dispatch(app: &mut App, queues: &Queues, batch: Vec<(u64, Mode)>) {
@@ -101,6 +102,15 @@ fn dispatch_restore(app: &mut App, queues: &Queues, work: Option<RestoreWork>) {
     }
 }
 
+fn dispatch_remove(app: &mut App, queues: &Queues, batch: Option<Batch>) {
+    let Some(batch) = batch else {
+        return;
+    };
+    if queues.remove.send(batch).is_err() {
+        app.remove_unavailable();
+    }
+}
+
 fn list_only(action: Action) -> bool {
     matches!(
         action,
@@ -157,6 +167,12 @@ fn receive(app: &mut App, found: Found) {
             notify(app, problem);
         }
         Found::Restored(done) => app.restore_done(done),
+        Found::Measuring(dirs, bytes) => {
+            app.disk.dirs = dirs;
+            app.disk.bytes = bytes;
+        }
+        Found::Measured(tree, roots) => app.set_disk(tree, roots),
+        Found::Removed(done) => app.remove_done(done),
     }
 }
 
@@ -274,6 +290,31 @@ fn handle_restore(app: &mut App, key: KeyEvent, queues: &Queues, held: bool) {
     }
 }
 
+fn handle_remove(app: &mut App, key: KeyEvent, queues: &Queues, held: bool) {
+    match keys::action(&app.keymap, Scope::TuiConfirm, key) {
+        Some(Action::DialogToggle) => app.toggle_remove_focus(),
+        Some(Action::Confirm) if !held => {
+            let batch = app.answer_remove();
+            dispatch_remove(app, queues, batch);
+        }
+        Some(Action::Cancel) => app.close_overlay(),
+        _ => {}
+    }
+}
+
+fn handle_disk(app: &mut App, key: KeyEvent, held: bool) -> bool {
+    match keys::action(&app.keymap, Scope::TuiDisk, key) {
+        Some(Action::DiskOpen) => app.open_disk_folder(),
+        Some(Action::DiskUp) => app.disk_up(),
+        _ => match keys::action(&app.keymap, Scope::Tui, key) {
+            Some(Action::DeleteCursor) if held => {}
+            Some(Action::DeleteCursor) => app.ask_remove(),
+            _ => return false,
+        },
+    }
+    true
+}
+
 fn handle_repos(app: &mut App, key: KeyEvent, queues: &Queues, held: bool) -> bool {
     match keys::action(&app.keymap, Scope::TuiRepos, key) {
         Some(Action::Gc | Action::GcAll | Action::Branches | Action::BranchesAll) if held => {}
@@ -361,6 +402,9 @@ fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
     {
         return None;
     }
+    if app.overlay == Overlay::None && app.tab == Tab::Disk && handle_disk(app, key, held_key) {
+        return None;
+    }
     if app.overlay == Overlay::None && app.tab.source().is_none() && action.is_some_and(list_only) {
         app.message = Some(match app.tab {
             Tab::Repos => format!(
@@ -371,6 +415,11 @@ fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
                 "history: press {} to inspect a session or {} to restore from trash",
                 view::bound_key(app, Scope::TuiHistory, Action::HistoryToggle, "enter"),
                 view::bound_key(app, Scope::TuiHistory, Action::Restore, "r")
+            ),
+            Tab::Disk => format!(
+                "disk: press {} to open a folder or {} to move an entry to the trash",
+                view::bound_key(app, Scope::TuiDisk, Action::DiskOpen, "enter"),
+                view::bound_key(app, Scope::Tui, Action::DeleteCursor, "d")
             ),
             tab => format!(
                 "{} are a report, nothing here is selected or deleted",
@@ -384,6 +433,7 @@ fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
         Overlay::Branches { .. } => handle_branches(app, key, queues, held),
         Overlay::Exclude { .. } => return handle_exclude(app, key, held),
         Overlay::Restore { .. } => handle_restore(app, key, queues, held),
+        Overlay::Remove { .. } => handle_remove(app, key, queues, held),
         Overlay::Help => {
             if !modified {
                 app.overlay = Overlay::None;
@@ -442,6 +492,7 @@ struct Background {
     repositories: Option<Vec<PathBuf>>,
     repos: Option<JoinHandle<()>>,
     history: Option<JoinHandle<()>>,
+    usage: Option<JoinHandle<()>>,
 }
 
 impl Background {
@@ -515,6 +566,23 @@ impl Background {
                 }
             }
         }
+        self.measure(app);
+    }
+
+    fn measure(&mut self, app: &mut App) {
+        if app.tab != Tab::Disk || app.disk.load != Load::Idle {
+            return;
+        }
+        app.disk.load = Load::Loading;
+        match sources::spawn_usage(
+            self.config.clone(),
+            self.roots.clone(),
+            self.cancel.clone(),
+            self.found.clone(),
+        ) {
+            Ok(handle) => self.usage = Some(handle),
+            Err(error) => app.disk_failed(format!("could not measure the disk: {error}")),
+        }
     }
 
     fn walked(&mut self, app: &mut App, walked: Result<Walked, TryRecvError>) -> bool {
@@ -546,6 +614,9 @@ impl Background {
         if let Some(handle) = self.history {
             let _ = handle.join();
         }
+        if let Some(handle) = self.usage {
+            let _ = handle.join();
+        }
         for handle in self.lists {
             if let Ok(Some(error)) = handle.join() {
                 eprintln!("kuizer: {error}");
@@ -569,6 +640,7 @@ pub(crate) fn run_with_config(
     app.min_gain = config.git.min_gain.0;
     app.message = notice;
     app.config_path = config_path;
+    app.disk.protected = config.delete.protected.clone();
     let mut terminal = ratatui::try_init()?;
     let scan_cancel = Cancel::new();
     let started = terminal
@@ -601,11 +673,13 @@ pub(crate) fn run_with_config(
     }
     let (git_tx, git_rx) = unbounded::<GitWork>();
     let (restore_tx, restore_rx) = unbounded::<RestoreWork>();
+    let (remove_tx, remove_rx) = unbounded::<Batch>();
     let queues = Queues {
         jobs: job_queues,
         waiting,
         git: git_tx,
         restore: restore_tx,
+        remove: remove_tx,
     };
     let stop = Arc::new(AtomicBool::new(false));
     let (found_tx, found_rx) = unbounded::<Found>();
@@ -628,6 +702,22 @@ pub(crate) fn run_with_config(
             None
         }
     };
+    let remover = match sources::spawn_remover(
+        config.delete.clone(),
+        app.mode,
+        remove_rx,
+        Arc::clone(&stop),
+        found_tx.clone(),
+    ) {
+        Ok(remover) => Some(remover),
+        Err(error) => {
+            notify(
+                &mut app,
+                format!("could not start the remove worker: {error}"),
+            );
+            None
+        }
+    };
     let mut background = Background {
         config: config.clone(),
         roots: roots.to_vec(),
@@ -640,6 +730,7 @@ pub(crate) fn run_with_config(
         repositories: None,
         repos: None,
         history: None,
+        usage: None,
     };
     let deleter = match jobs::spawn_deleters(
         roots.to_vec(),
@@ -709,11 +800,12 @@ pub(crate) fn run_with_config(
                 app.set_statuses(updates);
                 redraw = true;
             }
+            let mut removed = false;
             for found in found_rx.try_iter() {
+                removed |= matches!(found, Found::Removed(_));
                 receive(&mut app, found);
                 redraw = true;
             }
-            let mut removed = false;
             for (source, outcomes) in &results {
                 removed |= drain(&mut app, outcomes, *source);
             }
@@ -774,6 +866,7 @@ pub(crate) fn run_with_config(
                         | Overlay::Branches { .. }
                         | Overlay::Exclude { .. }
                         | Overlay::Restore { .. }
+                        | Overlay::Remove { .. }
                         | Overlay::Quit
                 );
                 if app.quit || confirming || !event::poll(Duration::ZERO)? {
@@ -801,6 +894,9 @@ pub(crate) fn run_with_config(
     }
     if let Some(restore) = restore {
         let _ = restore.join();
+    }
+    if let Some(remover) = remover {
+        let _ = remover.join();
     }
     outcome
 }
@@ -851,6 +947,7 @@ mod tests {
         let (jobs, queued) = unbounded::<Job>();
         let (git, _) = unbounded::<GitWork>();
         let (restore, _) = unbounded::<RestoreWork>();
+        let (remove, _) = unbounded::<Batch>();
         (
             Queues {
                 jobs: Source::ALL
@@ -860,6 +957,7 @@ mod tests {
                 waiting: vec![queued.clone()],
                 git,
                 restore,
+                remove,
             },
             queued,
         )
@@ -875,12 +973,14 @@ mod tests {
         }
         let (git, git_work) = unbounded::<GitWork>();
         let (restore, _) = unbounded::<RestoreWork>();
+        let (remove, _) = unbounded::<Batch>();
         (
             Queues {
                 jobs: senders,
                 waiting: Vec::new(),
                 git,
                 restore,
+                remove,
             },
             receivers,
             git_work,
@@ -891,6 +991,7 @@ mod tests {
         let (jobs, _) = unbounded::<Job>();
         let (git, _) = unbounded::<GitWork>();
         let (restore, restore_work) = unbounded::<RestoreWork>();
+        let (remove, _) = unbounded::<Batch>();
         (
             Queues {
                 jobs: Source::ALL
@@ -900,6 +1001,7 @@ mod tests {
                 waiting: Vec::new(),
                 git,
                 restore,
+                remove,
             },
             restore_work,
         )

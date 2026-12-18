@@ -495,3 +495,130 @@ fn duplicate_rows_follow_the_search_and_keep_the_cursor_in_range() {
     );
     assert_eq!(app.duplicates.cursor, 2);
 }
+
+fn measured_disk() -> (tempfile::TempDir, PathBuf, crate::usage::UsageTree) {
+    let dir = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(dir.path()).unwrap();
+    let write = |path: PathBuf, bytes: usize| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![b'x'; bytes]).unwrap();
+    };
+    let root = base.join("root");
+    write(root.join("big/inner/blob.bin"), 64 * 1024);
+    write(root.join("keep/data.bin"), 16 * 1024);
+    write(root.join("small.bin"), 8 * 1024);
+    write(base.join("outside/file.bin"), 4 * 1024);
+    let tree = crate::usage::measure(
+        std::slice::from_ref(&base),
+        &crate::config::Config::default(),
+        &crate::usage::UsageOptions {
+            min_bytes: 0,
+            ..crate::usage::UsageOptions::default()
+        },
+        &crate::scan::Cancel::new(),
+        |_, _| {},
+    );
+    (dir, root, tree)
+}
+
+fn disk_names(app: &App) -> Vec<String> {
+    let children = app.disk.children();
+    app.disk
+        .rows
+        .iter()
+        .map(|&index| children[index].name.clone())
+        .collect()
+}
+
+#[test]
+fn disk_starts_at_the_scanned_folder_and_moves_one_level_at_a_time() {
+    let (_dir, root, tree) = measured_disk();
+    let base = root.parent().unwrap().to_path_buf();
+    let mut app = App::new(Mode::Trash, true);
+    app.switch(Tab::Disk);
+    app.set_disk(tree, vec![root.clone()]);
+    assert_eq!(app.disk.level().unwrap().path, root);
+    assert_eq!(disk_names(&app), ["big", "keep", "small.bin"]);
+
+    app.open_disk_folder();
+    assert_eq!(app.disk.level().unwrap().path, root.join("big"));
+    assert_eq!(disk_names(&app), ["inner"]);
+
+    app.back_out();
+    assert_eq!(app.disk.level().unwrap().path, root);
+    assert_eq!(app.disk.current().unwrap().path, root.join("big"));
+
+    app.move_to(2);
+    app.open_disk_folder();
+    assert_eq!(app.disk.level().unwrap().path, root);
+
+    app.disk_up();
+    assert_eq!(app.disk.level().unwrap().path, base);
+    assert_eq!(app.disk.current().unwrap().path, root);
+    app.disk_up();
+    assert_eq!(app.disk.level().unwrap().path, base);
+    assert!(app.message.as_deref().is_some_and(|m| m.contains("top")));
+}
+
+#[test]
+fn disk_refuses_protected_and_outside_entries_and_trashes_the_rest() {
+    let (_dir, root, tree) = measured_disk();
+    let mut app = App::new(Mode::Permanent, true);
+    app.switch(Tab::Disk);
+    app.disk.protected = vec![root.join("keep")];
+    app.set_disk(tree, vec![root.clone()]);
+    let before = app.disk.level().unwrap().allocated;
+
+    app.move_to(1);
+    app.ask_remove();
+    assert_eq!(app.overlay, Overlay::None);
+    assert!(app.message.take().unwrap().contains("protected"));
+
+    app.disk_up();
+    let outside = app
+        .disk
+        .rows
+        .iter()
+        .position(|&index| app.disk.children()[index].name == "outside")
+        .unwrap();
+    app.move_to(outside);
+    app.ask_remove();
+    assert_eq!(app.overlay, Overlay::None);
+    assert!(app.message.take().unwrap().contains("outside"));
+
+    app.move_to(0);
+    assert_eq!(app.disk.current().unwrap().path, root);
+    app.ask_remove();
+    assert_eq!(app.overlay, Overlay::None);
+
+    app.open_disk_folder();
+    app.move_to(0);
+    app.ask_remove();
+    assert!(matches!(
+        app.overlay,
+        Overlay::Remove { confirm: false, .. }
+    ));
+    assert!(app.answer_remove().is_none());
+
+    app.ask_remove();
+    app.toggle_remove_focus();
+    let batch = app.answer_remove().expect("confirmed removal");
+    assert_eq!(batch.source, Source::Big);
+    assert_eq!(batch.roots, std::slice::from_ref(&root));
+    assert_eq!(batch.candidates[0].path, root.join("big"));
+    assert_eq!(app.unfinished(), 1);
+
+    let bytes = batch.candidates[0].usage.allocated;
+    app.remove_done(Removed {
+        path: root.join("big"),
+        mode: Source::Big.mode(Mode::Permanent),
+        bytes,
+        result: Ok(()),
+        history_error: None,
+    });
+    assert_eq!(app.unfinished(), 0);
+    assert_eq!(app.trashed, bytes);
+    assert_eq!(app.freed, 0);
+    assert_eq!(disk_names(&app), ["keep", "small.bin"]);
+    assert_eq!(app.disk.level().unwrap().allocated, before - bytes);
+}

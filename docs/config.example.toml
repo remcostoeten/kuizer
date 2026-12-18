@@ -22,8 +22,8 @@ min_size = "1MB"
 # Omit for unlimited depth.
 max_depth = 16
 one_file_system = true
-# The desktop app's disk explorer measures the whole disk that holds the scanned folders, so
-# its totals match what the disk reports as used. false measures only the scanned folders.
+# The disk explorer and `kuizer usage` measure the whole disk that holds the scanned folders,
+# so their totals match what the disk reports as used. false measures only the scanned folders.
 whole_disk = true
 excluded_fs_types = [
   "proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2",
@@ -199,7 +199,7 @@ downloads_min_size = "10MB"
 # Default view keys. An override replaces the keys in both interfaces.
 #   action             GUI             TUI
 #   view.overview      shift-1         none
-#   view.disk_usage    shift-2         none
+#   view.disk_usage    shift-2         9
 #   view.app_caches    shift-3         none
 #   view.trash         shift-4         none
 #   view.system        shift-5         none
@@ -214,6 +214,9 @@ downloads_min_size = "10MB"
 #   view.issues        none            4
 #   view.next          ctrl-tab        none
 #   view.previous      ctrl-shift-tab  none
+#
+# In the TUI disk view, disk.open (enter, l, right) opens a folder and disk.up (h, left,
+# backspace) goes up one folder.
 [keys]
 # "nav.down" = ["n", "down"]
 # "nav.up" = ["shift-n", "up"]

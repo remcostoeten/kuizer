@@ -1,6 +1,6 @@
 # kuizer design
 
-Status: the CLI, the Ratatui TUI and the GPUI desktop app (`kuizer-gui`) are shipped on Linux and macOS: the disk usage explorer, tool, app, browser and system caches, the trash, system package cleanup, large files and old downloads, project artifacts, toolchains, Docker/Podman, git repositories, duplicates and `duplicates link`, `--idle`, policies, HTML reports and dashboard, guarded deletion (permanent by default, opt-in trash), deletion history with ids, `restore`, a shared `[keys]` table and a JSON schema file. `usage`, `trash`, `system` and `big` have no TUI view. Still open from this spec: `--idle` on non-project sources.
+Status: the CLI, the Ratatui TUI and the GPUI desktop app (`kuizer-gui`) are shipped on Linux and macOS: the disk usage explorer, tool, app, browser and system caches, the trash, system package cleanup, large files and old downloads, project artifacts, toolchains, Docker/Podman, git repositories, duplicates and `duplicates link`, `--idle`, policies, HTML reports and dashboard, guarded deletion (permanent by default, opt-in trash), deletion history with ids, `restore`, a shared `[keys]` table and a JSON schema file. `trash`, `system` and `big` have no TUI view; the TUI disk tab browses the `usage` tree and moves entries to the trash. Still open from this spec: `--idle` on non-project sources.
 
 ## 1. Product specification
 
@@ -9,7 +9,7 @@ kuizer is a general PC cleaner that also cleans developer machines deeply. It sh
 Principles:
 
 - Scanning never deletes. Deletion is a separate, explicit step with its own validation.
-- Measuring disk usage reaches further than cleaning: protected folders are measured so the sizes add up, and are marked view-only. The desktop app measures the whole disk that holds the scanned folders (`scan.whole_disk`) but removes only inside the scanned folders. Folders the user may not open are counted as `locked` and shown as needing root.
+- Measuring disk usage reaches further than cleaning: protected folders are measured so the sizes add up, and are marked view-only. The disk explorer and `kuizer usage` measure the whole disk that holds the scanned folders (`scan.whole_disk`) but remove only inside the scanned folders. Folders the user may not open are counted as `locked` and shown as needing root.
 - A candidate needs evidence, not just a name. `dist` is only a candidate next to a `package.json`; `target` only next to a `Cargo.toml` and with Cargo's own `CACHEDIR.TAG` or `.rustc_info.json` inside.
 - Every candidate carries a safety level. A regenerable item can be `safe`: the tool or app that owns it recreates it. `review` means a person should look first. Bulk actions select `safe` only unless the user widens them.
 - Personal files (`big`: large files and old downloads) cannot be regenerated. They are always `review`, so no default or safe selection includes them: `kuizer big --clean` removes nothing without `--select`. Removing them always asks for confirmation (unless `--yes` or `--count N` is passed), the core checks size and modification time again, and they always move to the trash.
@@ -31,7 +31,7 @@ Every item comes from a source, and every source has the same verbs, filters, se
 | `system` | package manager caches, disabled snap revisions, unused Flatpak runtimes, the systemd journal | yes, `system clean`, through each tool's own command, always permanently |
 | `big` | large files, and old files and folders in Downloads, all `review` | yes, `big --clean`, always to the trash |
 
-`usage` is not a removal source: it measures folders and files into a tree.
+`usage` is not a removal source: it measures folders and files into a tree. An entry picked from that tree is removed as a large file through `explore`, which always moves it to the trash.
 
 Non-goals for 1.0: a daemon, cloud storage, Windows-specific caches before the platform layer exists. Scheduled cleanup is out of scope; run `kuizer clean --policy NAME --yes` from cron or a timer you manage.
 
@@ -65,6 +65,7 @@ Non-goals for 1.0: a daemon, cloud storage, Windows-specific caches before the p
 | `trashcan` | finding, measuring and emptying the home trash | other sources |
 | `system` | listing package caches, snap revisions, Flatpak, Homebrew and the journal, and cleaning them through each tool with administrator rights where needed | file deletion |
 | `usage` | measuring where disk space sits as a bounded tree, marking view-only nodes | rules, deletion |
+| `explore` | which usage tree entries may be removed, their candidates and the recheck before removal | walking, deletion itself |
 | `big` | large file search, file kinds, old downloads, the size and modification time recheck, removal to the trash | artifact rules |
 | `output` | text tables, HTML pages and the versioned JSON reports | scanning |
 | `commands` | one entry point per CLI command, wiring the above | rendering details |
@@ -120,6 +121,7 @@ kuizer/
 │  ├─ toolchains/        installed toolchain versions
 │  ├─ system/            package cache and journal listing and cleanup
 │  ├─ usage.rs           disk usage tree
+│  ├─ explore.rs         removing entries picked from the usage tree
 │  ├─ caches.rs          cache source
 │  ├─ trashcan.rs        trash source
 │  ├─ big.rs             large files and old downloads
@@ -285,7 +287,7 @@ kuizer clean [PATHS...] [FILTERS] [REMOVAL]
     --policy NAME                         filters and selection from the config; flags only narrow
     --permanent                           skip the trash (refused with --policy unless permanent = true)
 
-kuizer usage [PATHS...]                            disk usage tree, deletes nothing; `du` is an alias
+kuizer usage [PATHS...] [--remove PATH]...         disk usage tree; `--remove` trashes entries; `du` is an alias
     --depth N                                      levels below each path [3]
     --limit N                                      entries shown per directory [20]
     --min-size SIZE                                roll up entries using less on disk [1MB]
@@ -383,7 +385,7 @@ The core classifies a large file by its extension as video, archive, disk image,
 
 `kuizer git` (`repos` alias) lists repositories with reclaimable loose objects (`--gc`) or merged local branches (`--branches`), and runs directly through `git` rather than the trash.
 
-`usage` measures the given directories, or the current one, with `usage::measure` and prints a tree, largest first: size, share of the parent (for a root, of the total), name, `[protected]` on view-only folders below a root and an `other (N items)` line for what a folder holds beyond the listed entries. It walks on up to 32 threads, never follows symlinks, counts hard links once, applies `scan.exclude`, excluded mounts and filesystem types, and stays on one filesystem unless `--all-filesystems` is given. A scan root, a mount point, the home folder and protected data are view-only. `--apparent` shows and sorts by file lengths; which entries are listed is still decided by space on disk. Ctrl-C prints the partial tree and marks it cancelled. It deletes nothing and records no history.
+`usage` measures the given directories, or the current one, with `usage::measure` and prints a tree, largest first. With `scan.whole_disk` (default on, `--whole-disk` and `--no-whole-disk` override it) it measures the top of each disk that holds them instead: the tree opens only the way down to each given directory, marked `[measured]`, and `--depth` levels below it. Each row shows size, share of the parent (for a root, of the total), name, `[protected]` on view-only folders below a root and an `other (N items)` line for what a folder holds beyond the listed entries. It walks on up to 32 threads, never follows symlinks, counts hard links once, applies `scan.exclude`, excluded mounts and filesystem types, and stays on one filesystem unless `--all-filesystems` is given. A scan root, a mount point, the home folder and protected data are view-only. `--apparent` shows and sorts by file lengths; which entries are listed is still decided by space on disk. Ctrl-C prints the partial tree and marks it cancelled. Without `--remove` it deletes nothing and records no history. `--remove PATH` skips the tree: `explore::candidate_at` measures each path and refuses a path that is not strictly inside a given directory, a mount point or a protected path; the rest goes through the shared preview, confirmation and executor as a `big` batch, so it always moves to the trash and is recorded in the history.
 
 ### 6.3 Idle time
 
@@ -403,7 +405,7 @@ Large files moved to the trash and emptied trash folders are recorded like other
 
 Exit codes: `0` success, `1` error, `2` usage error. Unreadable paths are reported as issues and do not change the exit code; scripts read `issues` in the JSON.
 
-Versioned JSON reports use `schema_version: 2`. Scan, cache, toolchain, Docker and `big` listings use `candidates`. Their rows include `source` and the same candidate fields. The `trash` listing uses `folders` and the `system` listing uses `items`, each with its own fields. Removal reports use `items` with the candidate fields and a removal outcome. The `usage` report carries the same number in `version`, and holds `roots`, the totals `allocated`, `apparent`, `files` and `dirs`, `cancelled`, the `tree` with one node per root, and `issues`. [JSON Schema for versioned reports](report.schema.json).
+Versioned JSON reports use `schema_version: 2`. Scan, cache, toolchain, Docker and `big` listings use `candidates`. Their rows include `source` and the same candidate fields. The `trash` listing uses `folders` and the `system` listing uses `items`, each with its own fields. Removal reports use `items` with the candidate fields and a removal outcome. The `usage` report carries the same number in `version`, and holds `roots` (the folders walked), `scanned` (the folders asked for), the totals `allocated`, `apparent`, `files` and `dirs`, `cancelled`, the `tree` with one node per root, and `issues`. [JSON Schema for versioned reports](report.schema.json).
 
 Scripts migrating from version 1 can read `candidates` in place of `caches`, `toolchains` and `objects`. The Docker row's numeric `id` identifies the candidate in the report. The engine's object ID is in `object_id`, and Docker issues have `path`, `kind` and `message` fields.
 

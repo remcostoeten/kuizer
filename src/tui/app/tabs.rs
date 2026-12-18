@@ -301,6 +301,8 @@ impl App {
             || !self.repos.running.is_empty()
             || self.history.load == Load::Loading
             || self.history.restoring
+            || self.disk.load == Load::Loading
+            || self.disk.removing.is_some()
     }
 
     pub fn feed(&self, source: Source) -> &Feed {
@@ -482,6 +484,7 @@ impl App {
                 .map(|repo| repo.root.clone())
                 .ok_or("nothing under the cursor to exclude"),
             Tab::History => Err("history entries cannot be excluded"),
+            Tab::Disk => Err("disk entries cannot be excluded"),
         }
     }
 

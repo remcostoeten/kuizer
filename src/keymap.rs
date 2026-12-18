@@ -34,6 +34,7 @@ pub enum Scope {
     TuiQuit,
     TuiRepos,
     TuiHistory,
+    TuiDisk,
 }
 
 impl Scope {
@@ -50,6 +51,7 @@ impl Scope {
                 | Self::TuiQuit
                 | Self::TuiRepos
                 | Self::TuiHistory
+                | Self::TuiDisk
         )
     }
 
@@ -136,7 +138,7 @@ actions! {
     StopDuplicates => "duplicates.stop", Gui: ["escape"];
     StopDelete => "delete.stop", Gui: ["escape"], Tui: ["D"];
     Overview => "view.overview", Gui: ["shift-1"];
-    DiskUsage => "view.disk_usage", Gui: ["shift-2"];
+    DiskUsage => "view.disk_usage", Gui: ["shift-2"], Tui: ["9"];
     AppCaches => "view.app_caches", Gui: ["shift-3"];
     Trash => "view.trash", Gui: ["shift-4"];
     System => "view.system", Gui: ["shift-5"];
@@ -182,6 +184,8 @@ actions! {
     HistoryToggle => "history.toggle", TuiHistory: ["enter", "space"];
     HistoryExpand => "history.expand", TuiHistory: ["right", "l"];
     HistoryCollapse => "history.collapse", TuiHistory: ["left", "h"];
+    DiskOpen => "disk.open", TuiDisk: ["enter", "l", "right"];
+    DiskUp => "disk.up", TuiDisk: ["h", "left", "backspace"];
     Exclude => "file.exclude", Gui: ["x"], Tui: ["x"];
     CopyCommand => "history.copy_command", Gui: ["shift-y"];
     Back => "nav.back", GuiBack: ["escape"], Control: ["escape"], Palette: ["escape"], GuiFilter: ["escape"], Settings: ["escape"], PathEditor: ["escape"], Dialog: ["escape"], Tui: ["escape"], TuiFilter: ["escape"];

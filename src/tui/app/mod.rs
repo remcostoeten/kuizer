@@ -1,4 +1,5 @@
 mod deletion;
+mod disk;
 mod filter;
 mod selection;
 mod tabs;
@@ -20,6 +21,8 @@ use crate::scan::{Candidate, Issue, Progress, Summary};
 use crate::source::Source;
 use ratatui::crossterm::event::KeyEvent;
 
+pub use disk::{DiskList, LOCKED, Removed, refusal_text};
+
 const SHOWN: usize = 8;
 const KEY_HOLD: Duration = Duration::from_millis(1200);
 
@@ -34,10 +37,11 @@ pub enum Tab {
     Docker,
     Repos,
     History,
+    Disk,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Self::Artifacts,
         Self::Caches,
         Self::Duplicates,
@@ -46,6 +50,7 @@ impl Tab {
         Self::Docker,
         Self::Repos,
         Self::History,
+        Self::Disk,
     ];
 
     pub fn source(self) -> Option<Source> {
@@ -54,7 +59,7 @@ impl Tab {
             Self::Caches => Some(Source::Cache),
             Self::Toolchains => Some(Source::Toolchain),
             Self::Docker => Some(Source::Docker),
-            Self::Duplicates | Self::Issues | Self::Repos | Self::History => None,
+            Self::Duplicates | Self::Issues | Self::Repos | Self::History | Self::Disk => None,
         }
     }
 
@@ -68,6 +73,7 @@ impl Tab {
             Self::Docker => Key::Docker,
             Self::Repos => Key::Repos,
             Self::History => Key::History,
+            Self::Disk => Key::DiskUsage,
         }
     }
 
@@ -81,6 +87,7 @@ impl Tab {
             Self::Docker => "docker",
             Self::Repos => "git",
             Self::History => "history",
+            Self::Disk => "disk",
         }
     }
 }
@@ -301,6 +308,11 @@ pub enum Overlay {
         bytes: u64,
         confirm: bool,
     },
+    Remove {
+        path: PathBuf,
+        bytes: u64,
+        confirm: bool,
+    },
     Quit,
     Help,
 }
@@ -379,6 +391,7 @@ pub struct App {
     pub issues: IssueList,
     pub repos: RepoList,
     pub history: HistoryList,
+    pub disk: DiskList,
     pub min_gain: u64,
     pub overlay: Overlay,
     pub confirm_stats: Option<ConfirmStats>,
@@ -444,6 +457,7 @@ impl App {
             issues: IssueList::default(),
             repos: RepoList::default(),
             history: HistoryList::default(),
+            disk: DiskList::default(),
             min_gain: 0,
             overlay: Overlay::None,
             confirm_stats: None,

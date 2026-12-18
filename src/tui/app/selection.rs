@@ -42,6 +42,7 @@ impl App {
             Tab::Issues => (&mut self.issues.cursor, self.issues.rows.len()),
             Tab::Repos => (&mut self.repos.cursor, self.repos.rows.len()),
             Tab::History => (&mut self.history.cursor, self.history.rows.len()),
+            Tab::Disk => (&mut self.disk.cursor, self.disk.rows.len()),
         }
     }
 
@@ -231,7 +232,9 @@ impl App {
     }
 
     pub fn back_out(&mut self) {
-        if self.tab.source().is_none() {
+        if self.tab == Tab::Disk && self.filter.is_empty() && self.disk.nested() {
+            self.disk_up();
+        } else if self.tab.source().is_none() {
             if self.filter.is_empty() {
                 self.message = Some(format!("nothing to back out of, {} quits", self.quit_key()));
             } else {

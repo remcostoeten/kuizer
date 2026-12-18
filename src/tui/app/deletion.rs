@@ -252,7 +252,10 @@ impl App {
     }
 
     pub fn unfinished(&self) -> usize {
-        self.deleting() + self.repos.running.len() + usize::from(self.history.restoring)
+        self.deleting()
+            + self.repos.running.len()
+            + usize::from(self.history.restoring)
+            + usize::from(self.disk.removing.is_some())
     }
 
     pub fn deleting_in(&self, source: Source) -> usize {

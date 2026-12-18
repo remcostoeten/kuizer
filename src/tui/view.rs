@@ -10,8 +10,8 @@ use ratatui::widgets::{
 };
 
 use super::app::{
-    App, ConfirmStats, GitScope, GitTask, Group, Grouping, HistorySpot, Item, Load, Overlay, Row,
-    Spot, Status, Tab, counted, project_of,
+    App, ConfirmStats, GitScope, GitTask, Group, Grouping, HistorySpot, Item, LOCKED, Load,
+    Overlay, Row, Spot, Status, Tab, counted, project_of, refusal_text,
 };
 use super::palette::{
     self, ACCENT, CURSOR, DANGER, FAINT, KEY_BG, KEY_FG, MUTED, ON_FILL, SAFE, SEARCH_FILL,
@@ -21,12 +21,14 @@ use crate::cli::SortKey;
 use crate::delete::Mode;
 use crate::detect::{Category, Safety};
 use crate::dupes::Stage;
+use crate::explore;
 use crate::history::{self, Action as HistoryAction, ItemState, TrashState};
 use crate::keymap::{Action, Scope};
 use crate::output::display_path;
 use crate::scan::IssueKind;
 use crate::source::Source;
 use crate::units::{ByteSize, age, since};
+use crate::usage::UsageNode;
 
 const BAR: u16 = 8;
 const SHOWN_REPOS: usize = 5;
@@ -244,6 +246,26 @@ fn summary(app: &App) -> Vec<Span<'static>> {
             vec![Span::raw(text)]
         }
         Tab::History => vec![Span::styled(" loading history ", Style::new().fg(MUTED))],
+        Tab::Disk => match (&app.disk.tree, app.disk.load) {
+            (Some(tree), _) => vec![Span::raw(format!(
+                " {} measured  {} ",
+                ByteSize(tree.total_allocated),
+                counted(
+                    usize::try_from(tree.total_dirs).unwrap_or(usize::MAX),
+                    "folder",
+                    "folders"
+                )
+            ))],
+            (None, Load::Loading) => vec![Span::styled(
+                format!(
+                    " measuring {} folders  {} ",
+                    app.disk.dirs,
+                    ByteSize(app.disk.bytes)
+                ),
+                Style::new().fg(MUTED),
+            )],
+            (None, _) => Vec::new(),
+        },
     }
 }
 
@@ -593,12 +615,140 @@ fn history_table(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_stateful_widget(table, area, &mut state);
 }
 
+fn share(bytes: u64, total: u64) -> String {
+    match total {
+        0 => "   -".to_owned(),
+        total => format!(
+            "{:>3}%",
+            (u128::from(bytes) * 100 / u128::from(total)).min(100)
+        ),
+    }
+}
+
+fn disk_tag(app: &App, node: &UsageNode) -> Cell<'static> {
+    if app.disk.removing.as_deref() == Some(node.path.as_path()) {
+        Cell::from("trashing…").style(Style::new().fg(MUTED))
+    } else if node.unreadable() {
+        Cell::from("needs root").style(Style::new().fg(WARNING))
+    } else if node.protected {
+        Cell::from("protected").style(Style::new().fg(MUTED))
+    } else {
+        Cell::from("")
+    }
+}
+
+fn disk_row(app: &App, node: &UsageNode, total: u64, name_width: usize) -> TableRow<'static> {
+    let name = if node.is_dir {
+        format!("{}/", node.name)
+    } else {
+        node.name.clone()
+    };
+    TableRow::new(vec![
+        Cell::from(format!("{:>10}", ByteSize(node.allocated).to_string()))
+            .style(Style::new().fg(palette::size(node.allocated))),
+        Cell::from(size_bar(node.allocated, total)).style(Style::new().fg(FAINT)),
+        Cell::from(share(node.allocated, total)).style(Style::new().fg(MUTED)),
+        Cell::from(shorten(&name, name_width)),
+        disk_tag(app, node),
+    ])
+    .style(if node.is_dir {
+        Style::new().add_modifier(Modifier::BOLD)
+    } else {
+        Style::new()
+    })
+}
+
+fn disk_crumb(app: &App) -> Line<'static> {
+    let list = &app.disk;
+    let Some(tree) = &list.tree else {
+        return Line::raw("");
+    };
+    let (path, bytes) = match list.level() {
+        Some(level) => (display_path(&level.path), level.allocated),
+        None => ("every measured folder".to_owned(), tree.total_allocated),
+    };
+    let mut spans = vec![
+        Span::styled(
+            format!(" {path}"),
+            Style::new().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!("  {}", ByteSize(bytes)), Style::new().fg(MUTED)),
+    ];
+    if list.nested() {
+        spans.push(Span::raw("   "));
+        spans.extend(key_hints(app, Scope::TuiDisk, &[(Action::DiskUp, "up")]));
+    }
+    Line::from(spans)
+}
+
+fn disk_table(frame: &mut Frame, app: &App, area: Rect) {
+    let [crumb, area] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    frame.render_widget(Paragraph::new(disk_crumb(app)), crumb);
+    let list = &app.disk;
+    if list.tree.is_none() {
+        return;
+    }
+    let level = list.level();
+    let total = level.map_or_else(
+        || list.tree.as_ref().map_or(0, |tree| tree.total_allocated),
+        |level| level.allocated,
+    );
+    let other = level.filter(|level| level.other_count > 0 && app.filter.is_empty());
+    let height =
+        usize::from(area.height.saturating_sub(1)).saturating_sub(usize::from(other.is_some()));
+    let name_width = usize::from(area.width.saturating_sub(10 + BAR + 4 + 10 + 4));
+    let children = list.children();
+    let (start, stop) = window(list.cursor, list.rows.len(), height);
+    let mut rows: Vec<TableRow<'static>> = list.rows[start.min(stop)..stop]
+        .iter()
+        .map(|&index| disk_row(app, &children[index], total, name_width))
+        .collect();
+    if let Some(level) = other
+        && stop == list.rows.len()
+    {
+        rows.push(
+            TableRow::new(vec![
+                Cell::from(format!("{:>10}", ByteSize(level.other_bytes).to_string())),
+                Cell::from(size_bar(level.other_bytes, total)),
+                Cell::from(share(level.other_bytes, total)),
+                Cell::from(format!(
+                    "other ({})",
+                    counted(
+                        usize::try_from(level.other_count).unwrap_or(usize::MAX),
+                        "smaller item",
+                        "smaller items"
+                    )
+                )),
+                Cell::from(""),
+            ])
+            .style(Style::new().fg(FAINT)),
+        );
+    }
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(10),
+            Constraint::Length(BAR),
+            Constraint::Length(4),
+            Constraint::Fill(1),
+            Constraint::Length(10),
+        ],
+    )
+    .header(TableRow::new(["      SIZE", "", "", "NAME", ""]).style(Style::new().fg(MUTED)))
+    .row_highlight_style(Style::new().bg(CURSOR))
+    .column_spacing(1);
+    let mut state =
+        TableState::default().with_selected((!list.rows.is_empty()).then(|| list.cursor - start));
+    frame.render_stateful_widget(table, area, &mut state);
+}
+
 fn table(frame: &mut Frame, app: &App, area: Rect) {
     match app.tab {
         Tab::Duplicates => return duplicates_table(frame, app, area),
         Tab::Issues => return issues_table(frame, app, area),
         Tab::Repos => return repos_table(frame, app, area),
         Tab::History => return history_table(frame, app, area),
+        Tab::Disk => return disk_table(frame, app, area),
         Tab::Artifacts | Tab::Caches | Tab::Toolchains | Tab::Docker => {}
     }
     let path_width = usize::from(area.width.saturating_sub(FIXED_COLUMNS + 8));
@@ -708,6 +858,16 @@ fn empty_text(app: &App) -> String {
             }
             (None, Load::Done) => "No history entry matches the search.".to_owned(),
             (None, _) => "Reading deletion history and trash.".to_owned(),
+        },
+        Tab::Disk => match (&app.disk.problem, &app.disk.tree) {
+            (Some(problem), _) => problem.clone(),
+            (None, Some(_)) if !app.filter.is_empty() => {
+                "Nothing in this folder matches the search.".to_owned()
+            }
+            (None, Some(_)) => "This folder holds nothing big enough to list.".to_owned(),
+            (None, None) => {
+                "Measuring where the disk space sits, the folders appear when done.".to_owned()
+            }
         },
     }
 }
@@ -917,12 +1077,50 @@ fn history_detail(app: &App) -> Option<Vec<Line<'static>>> {
     }
 }
 
+fn disk_detail(app: &App) -> Option<Vec<Line<'static>>> {
+    let list = &app.disk;
+    let node = list.current()?;
+    let first = Line::raw(format!(" {}", display_path(&node.path)));
+    let count = |value: u64| usize::try_from(value).unwrap_or(usize::MAX);
+    let mut facts = vec![counted(count(node.files), "file", "files")];
+    if node.is_dir {
+        facts.push(counted(
+            count(node.dirs.saturating_sub(1)),
+            "folder",
+            "folders",
+        ));
+    }
+    facts.push(format!("{} apparent", ByteSize(node.apparent)));
+    facts.push(format!("changed {}", since(node.newest)));
+    let second = muted(facts.join(" · "));
+    let third = if node.unreadable() {
+        Line::styled(format!(" Needs root: {LOCKED}."), Style::new().fg(WARNING))
+    } else if let Some(refusal) = explore::refusal(node, &list.roots, &list.protected) {
+        muted(format!("Kept: {}.", refusal_text(refusal)))
+    } else if node.locked > 0 {
+        Line::styled(
+            format!(
+                " Holds {} only an administrator may open, their sizes are not counted.",
+                counted(count(node.locked), "folder", "folders")
+            ),
+            Style::new().fg(WARNING),
+        )
+    } else {
+        muted(format!(
+            "Press {} to move it to the trash. Entries here never delete for good.",
+            bound_key(app, Scope::Tui, Action::DeleteCursor, "d")
+        ))
+    };
+    Some(vec![first, second, third])
+}
+
 fn detail(app: &App) -> Vec<Line<'static>> {
     let shown = match app.tab {
         Tab::Duplicates => duplicate_detail(app),
         Tab::Issues => issue_detail(app),
         Tab::Repos => repo_detail(app),
         Tab::History => history_detail(app),
+        Tab::Disk => disk_detail(app),
         Tab::Artifacts | Tab::Caches | Tab::Toolchains | Tab::Docker => {
             app.current().map(|item| item_detail(app, item))
         }
@@ -1079,6 +1277,7 @@ fn mode_chip(app: &App) -> Span<'static> {
         | Overlay::Branches { .. }
         | Overlay::Exclude { .. }
         | Overlay::Restore { .. }
+        | Overlay::Remove { .. }
         | Overlay::Quit => ("Confirm", WARNING),
         Overlay::Help => ("Help", MUTED),
         Overlay::None if app.filtering => ("Filter", MUTED),
@@ -1184,6 +1383,34 @@ fn restore_prompt(
     Line::from(spans)
 }
 
+fn remove_prompt(app: &App, path: &Path, bytes: u64, confirm: bool) -> Line<'static> {
+    let mut spans = vec![
+        mode_chip(app),
+        Span::styled(
+            format!(
+                " Move {} ({}) to the trash? ",
+                shorten(&display_path(path), CURRENT_WIDTH),
+                ByteSize(bytes)
+            ),
+            Style::new().fg(WARNING).add_modifier(Modifier::BOLD),
+        ),
+        button("Cancel".to_owned(), !confirm, ACCENT),
+        Span::raw(" "),
+        button("Move to trash".to_owned(), confirm, WARNING),
+        Span::raw("  "),
+    ];
+    spans.extend(key_hints(
+        app,
+        Scope::TuiConfirm,
+        &[
+            (Action::DialogToggle, "switch"),
+            (Action::Confirm, "accept"),
+            (Action::Cancel, "cancel"),
+        ],
+    ));
+    Line::from(spans)
+}
+
 fn quit_prompt(app: &App) -> Line<'static> {
     let deleting = app.deleting();
     let running = app.repos.running.len();
@@ -1203,6 +1430,9 @@ fn quit_prompt(app: &App) -> Line<'static> {
     }
     if app.history.restoring {
         parts.push("a restore running".to_owned());
+    }
+    if app.disk.removing.is_some() {
+        parts.push("a removal running".to_owned());
     }
     let unfinished = if parts.is_empty() {
         "unfinished work".to_owned()
@@ -1248,6 +1478,14 @@ fn footer(app: &App) -> Line<'static> {
     {
         return restore_prompt(app, label, targets.len(), *bytes, *confirm);
     }
+    if let Overlay::Remove {
+        path,
+        bytes,
+        confirm,
+    } = &app.overlay
+    {
+        return remove_prompt(app, path, *bytes, *confirm);
+    }
     if app.filtering {
         let mut spans = vec![mode_chip(app), Span::raw(format!(" {}█   ", app.filter))];
         spans.extend(key_hints(
@@ -1262,6 +1500,9 @@ fn footer(app: &App) -> Line<'static> {
     }
     if app.tab == Tab::History {
         return history_footer(app);
+    }
+    if app.tab == Tab::Disk {
+        return disk_footer(app);
     }
     if app.tab.source().is_none() {
         return report_footer(app);
@@ -1406,6 +1647,42 @@ fn repos_footer(app: &App) -> Line<'static> {
             ),
             Style::new().fg(MUTED),
         ));
+    }
+    Line::from(spans)
+}
+
+fn disk_footer(app: &App) -> Line<'static> {
+    let mut spans = vec![mode_chip(app), Span::raw(" ")];
+    if let Some(message) = &app.message {
+        spans.push(Span::raw(format!(" {message}  ")));
+    }
+    spans.extend(key_hints(
+        app,
+        Scope::TuiDisk,
+        &[(Action::DiskOpen, "open"), (Action::DiskUp, "up")],
+    ));
+    spans.extend(key_hints(
+        app,
+        Scope::Tui,
+        &[
+            (Action::DeleteCursor, "trash"),
+            (Action::FilterFocus, "search"),
+            (Action::Help, "help"),
+            (Action::Quit, "quit"),
+        ],
+    ));
+    if !app.filter.is_empty() {
+        spans.extend(key_hints(
+            app,
+            Scope::Tui,
+            &[(Action::Back, "clear search")],
+        ));
+    }
+    if app.trashed > 0 {
+        spans.push(Span::raw(format!(" trashed {} ", ByteSize(app.trashed))));
+    }
+    if app.disk.removing.is_some() {
+        spans.push(Span::styled(" moving to trash… ", Style::new().fg(MUTED)));
     }
     Line::from(spans)
 }
@@ -1678,7 +1955,7 @@ fn branches(frame: &mut Frame, app: &App, scope: &GitScope, delete: bool) {
     dialog(frame, lines, title, if delete { DANGER } else { FAINT });
 }
 
-const HELP_LEFT: [HelpSection; 3] = {
+const HELP_LEFT: [HelpSection; 4] = {
     use Action::*;
     [
         (
@@ -1693,6 +1970,7 @@ const HELP_LEFT: [HelpSection; 3] = {
                 (&[Docker], "Docker/Podman, deleted for good"),
                 (&[Repos], "git repos: gc & merged branches"),
                 (&[History], "history and restore"),
+                (&[DiskUsage], "disk explorer, moves to trash"),
             ],
         ),
         (
@@ -1716,6 +1994,11 @@ const HELP_LEFT: [HelpSection; 3] = {
                 (&[SelectProject], "project: safe, +review, clear"),
                 (&[SelectNone], "clear selection"),
             ],
+        ),
+        (
+            "Disk",
+            Scope::TuiDisk,
+            &[(&[DiskOpen], "open folder"), (&[DiskUp], "up one folder")],
         ),
     ]
 };
@@ -1891,7 +2174,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
         }
         Overlay::Branches { scope, delete } => branches(frame, app, scope, *delete),
         Overlay::Help => help(frame, app),
-        Overlay::None | Overlay::Quit | Overlay::Exclude { .. } | Overlay::Restore { .. } => {}
+        Overlay::None
+        | Overlay::Quit
+        | Overlay::Exclude { .. }
+        | Overlay::Restore { .. }
+        | Overlay::Remove { .. } => {}
     }
 }
 
@@ -1951,6 +2238,8 @@ mod tests {
             "GIT",
             "HISTORY",
             "CONFIRM",
+            "DISK",
+            "up one folder",
             "history and restore",
             "restore trashed session or item",
             "cycle sort: size, path, category",

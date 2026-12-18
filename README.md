@@ -31,7 +31,7 @@ Website and documentation: [kuizer.app](https://kuizer.app), [kuizer.app/docs](h
 kuizer ships as a terminal tool and as a desktop app built on [GPUI](https://gpui.rs). Both use the same core for scanning, safety checks and deletion, and share one config file and one history. A scan on its own never deletes anything.
 
 
-- **Disk usage.** `kuizer usage`, or `kuizer du`, prints folders and files as a tree, largest first, and deletes nothing. The desktop app's Disk Explorer draws the same measurement as a treemap you can drill into.
+- **Disk usage.** `kuizer usage`, or `kuizer du`, measures the whole disk that holds the given folder and prints the way down to it as a tree, largest first. `--remove PATH` moves a folder or file inside the measured folder to the trash. The desktop app's Disk Explorer draws the same measurement as a treemap you can drill into.
 - **App, browser and system caches.** `kuizer cache` lists them next to the tool caches, and `--group developer`, `apps`, `browsers` or `system` narrows the list. A cache whose app is running is `review`. The catalog covers, among others, headless Chrome, debuginfod, DotSlash, Cypress, electron-builder and Codex runtime caches, Android Virtual Device settings and images, Telegram's cache and Homebrew logs on macOS, and one entry per Flatpak app, labelled with its name.
 - **Trash.** `kuizer trash` shows the size of your trash, and `kuizer trash --clean` empties it for good.
 - **System package caches.** `kuizer system` lists the pacman, APT, DNF and Zypper caches, disabled snap revisions, unused Flatpak runtimes, Homebrew cleanup and the systemd journal. `kuizer system clean` runs each tool's own cleanup command after a preview. Commands that need administrator rights use `sudo` in a terminal or `pkexec` in a graphical session, and the desktop app uses `pkexec`.
@@ -53,6 +53,7 @@ Configuration lives in `~/.config/kuizer/config.toml`; every key is optional and
 kuizer                                     # interactive list of the current directory
 kuizer ~/projects                          # interactive list of a folder, ? shows the keys
 kuizer usage ~ --depth 2                   # show what fills your home folder (alias: du)
+kuizer usage ~ --remove ~/Videos/old       # move one folder to the trash after a preview
 kuizer scan ~/projects --min-size 50MB     # print large artifacts
 kuizer scan ~/projects --report            # open an interactive treemap report
 kuizer dashboard ~/projects                # open a web overview of everything

@@ -91,6 +91,7 @@ impl App {
             self.rebuild_issues();
             self.rebuild_repos();
             self.rebuild_history();
+            self.rebuild_disk();
         }
         let keep = self.keep.take().or_else(|| self.current_id());
         self.order_items();

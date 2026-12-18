@@ -770,12 +770,58 @@ pub struct UsageArgs {
     pub all_filesystems: bool,
     #[arg(
         long,
+        overrides_with = "no_whole_disk",
+        help = "Measure the whole disk that holds each directory, so the totals match what the disk uses [config: scan.whole_disk]"
+    )]
+    pub whole_disk: bool,
+    #[arg(
+        long,
+        overrides_with = "whole_disk",
+        help = "Measure only the given directories"
+    )]
+    pub no_whole_disk: bool,
+    #[arg(
+        long,
         help = "Show apparent file sizes instead of the space used on disk",
         help_heading = "Output"
     )]
     pub apparent: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Move PATH to the trash after a preview, repeatable; it must lie inside a measured directory",
+        help_heading = "Remove"
+    )]
+    pub remove: Vec<PathBuf>,
+    #[arg(
+        long,
+        requires = "remove",
+        help = "Show what --remove would move without moving it",
+        help_heading = "Remove"
+    )]
+    pub dry_run: bool,
+    #[arg(
+        short,
+        long,
+        requires = "remove",
+        help = "Remove without asking for confirmation",
+        help_heading = "Remove"
+    )]
+    pub yes: bool,
     #[command(subcommand)]
     pub command: Option<NestedCommand>,
+}
+
+impl UsageArgs {
+    pub fn whole_disk(&self, configured: bool) -> bool {
+        if self.whole_disk {
+            true
+        } else if self.no_whole_disk {
+            false
+        } else {
+            configured
+        }
+    }
 }
 
 #[derive(Debug, Args, Default)]

@@ -328,11 +328,14 @@ impl UsageNode {
     }
 }
 
-fn usage_rule() -> Match {
+/// The rule name [`UsageTree::candidate_for`] gives disk explorer entries.
+pub const EXPLORED: &str = "disk-usage";
+
+pub(crate) fn usage_rule() -> Match {
     static RULE: OnceLock<Match> = OnceLock::new();
     Arc::clone(RULE.get_or_init(|| {
         Arc::new(RuleInfo {
-            name: "disk-usage".to_owned(),
+            name: EXPLORED.to_owned(),
             category: Category::Files,
             safety: Safety::Review,
             ecosystem: "files".to_owned(),

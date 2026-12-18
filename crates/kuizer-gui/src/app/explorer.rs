@@ -213,7 +213,7 @@ impl Kuizer {
         let (Some(report), Some(node)) = (self.report(), self.explorer_node(path)) else {
             return;
         };
-        match model::explored(node, &report.roots, &self.config.delete.protected, 0) {
+        match kuizer::explore::removable(node, &report.roots, &self.config.delete.protected, 0) {
             Some((candidate, root)) => self.ask_explored(Explored { candidate, root }, cx),
             None => {
                 let shown = self.shown_path(path);

@@ -11,6 +11,7 @@ pub mod detect;
 pub mod diagnostics;
 pub mod docker;
 pub mod dupes;
+pub mod explore;
 pub mod git;
 pub mod history;
 pub mod keymap;
