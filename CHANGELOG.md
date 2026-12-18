@@ -16,6 +16,7 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 ### Added
 
 - Folders kuizer may not open are marked "needs root" in the disk explorer and `[needs root]` in `kuizer usage`, and folders that hold them say how many. `kuizer usage --json` reports this as `locked` on each node.
+- The packaged `kuizer` binary is 7.11 MB and `kuizer-gui` is 21.43 MB. In 0.3.9 they were 7.10 MB and 21.41 MB.
 
 ## [0.3.9] - 2026-12-13
 
