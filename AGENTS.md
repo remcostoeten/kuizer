@@ -105,9 +105,9 @@ The binary should stay as small as possible and builds as fast as possible.
 
 - Run the GUI: `cargo run -p kuizer-gui -- <folder>`
 - Run the CLI: `cargo run -p kuizer -- <args>`
-- Test: `cargo test --workspace --all-targets -j 2 -- --test-threads=2`
+- Test: `cargo test --workspace --all-targets -j 6 -- --test-threads=2`
 - Check what CI checks: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo deny check`
 
-This machine has 8 GB of RAM. Run one build or test at a time, with at most 2 jobs.
+This machine has 16 GB of RAM. Run one build or test at a time, with at most 6 jobs.
 
 Before calling a task done, build and test both packages, and run clippy with no warnings.

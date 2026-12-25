@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 REPOSITORY_URL = "https://github.com/remcostoeten/kuizer"
 RELEASES_API = "https://api.github.com/repos/remcostoeten/kuizer/releases/latest"
-TEST_FLAGS = ("-j", "2", "--", "--test-threads=2")
+TEST_FLAGS = ("-j", "6", "--", "--test-threads=2")
 SITE_PORT = "4173"
 PACKAGES = ROOT / "target/packages"
 SYSTEM = platform.system()
