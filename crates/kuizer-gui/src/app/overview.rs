@@ -6,6 +6,9 @@ const WIN_ROWS: usize = 5;
 const FOLDER_ROWS: usize = 6;
 /// How many bars the smaller breakdowns of the artifacts show.
 const BREAKDOWN_ROWS: usize = 6;
+/// The widths the two top cards need before they sit side by side.
+const RECLAIM_CARD: f32 = 500.;
+const DISK_CARD: f32 = 380.;
 
 impl Kuizer {
     pub(super) fn render_overview(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -22,30 +25,34 @@ impl Kuizer {
         let charts = figures.charts(report);
         let growth = self.overview_growth(report);
         let artifacts = figures.artifacts.all.count > 0;
-        let mut part = 0;
-        let mut band = |name: &str| {
-            part += 1;
-            ui::hatch(format!("{part:02} / {name}")).mx(unit(-space::PAGE))
-        };
         scroll("overview")
-            .gap(unit(space::XXL))
-            .child(overview_hero(report, figures))
-            .child(band("RECLAIM"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .flex_none()
+                    .gap(unit(space::XL))
+                    .child(
+                        self.overview_reclaim(report, cx)
+                            .flex_grow()
+                            .flex_basis(unit(RECLAIM_CARD)),
+                    )
+                    .child(
+                        self.overview_disk(report, cx)
+                            .flex_grow()
+                            .flex_basis(unit(DISK_CARD)),
+                    ),
+            )
+            .child(self.overview_wins(report, cx))
             .child(pair(
-                self.overview_wins(report, cx),
-                self.overview_sections(cx),
-            ))
-            .child(band("DISK ACTIVITY"))
-            .child(pair(
-                self.overview_folders(report, cx),
-                overview_removed(charts),
+                ui::surface().child(self.overview_folders(report, cx)),
+                ui::surface().child(overview_removed(charts)),
             ))
             .when_some(growth, |this, growth| {
-                this.child(band("GROWTH")).child(growth)
+                this.child(ui::surface().flex_none().child(growth))
             })
             .when(artifacts, |this| {
-                this.child(band("PROJECT ARTIFACTS"))
-                    .child(overview_artifacts(report, figures, charts))
+                this.child(overview_artifacts(report, figures, charts))
             })
             .child(scan_footnote(report))
             .into_any_element()
@@ -95,19 +102,50 @@ impl Kuizer {
             .iter()
             .filter(|(_, candidate)| !report.holds(&candidate.path))
             .count();
-        let mut count = plural(keys.len(), "item");
+        let mut count = format!("{} · {}", plural(keys.len(), "item"), theme::bytes(*bytes));
         if outside > 0 {
             count.push_str(&format!(" · {outside} outside the scanned folders"));
         }
         let key = self.hint(&Command::SelectWins);
+        let select = self
+            .icon_button(
+                "overview-wins-select",
+                Icon::Check,
+                "Select these",
+                ButtonKind::Primary,
+                self.blocked(&Command::SelectWins).is_none(),
+                cx,
+                |app, _, cx| app.select_wins(cx),
+            )
+            .tip(
+                Tooltip::new(
+                    "Selects them and opens the list of the largest one. Nothing is deleted yet",
+                )
+                .keys(&[&key])
+                .build(),
+            );
         let header = div()
             .flex()
             .items_center()
             .justify_between()
-            .px(unit(space::L))
-            .py(unit(space::L))
-            .child(ui::title("Biggest safe wins"))
-            .child(ui::note(count.to_uppercase()));
+            .gap(unit(space::L))
+            .px(unit(space::GUTTER))
+            .py(unit(space::XL))
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(unit(space::L))
+                    .child(ui::marked_title(2, "Biggest safe wins"))
+                    .child(ui::note(count).truncate()),
+            )
+            .child(select);
+        let largest = picks
+            .iter()
+            .map(|(_, candidate)| candidate.usage.allocated)
+            .max()
+            .unwrap_or(0);
         let rows =
             picks
                 .into_iter()
@@ -115,63 +153,76 @@ impl Kuizer {
                 .enumerate()
                 .map(|(index, (source, candidate))| {
                     let tab = self.target_tab(&Target::Item(source, candidate.id, PathBuf::new()));
+                    let name = candidate.path.file_name().map_or_else(
+                        || model::short_path(&candidate.path, &report.roots),
+                        |name| name.to_string_lossy().into_owned(),
+                    );
                     div()
                         .id(("win", index))
                         .flex()
                         .items_center()
-                        .gap(unit(space::INSET))
-                        .h(unit(size::WIN))
-                        .px(unit(space::L))
+                        .gap(unit(space::XL))
+                        .h(unit(size::row()))
+                        .px(unit(space::GUTTER))
                         .border_t_1()
                         .border_color(theme::border())
+                        .bg(theme::background())
+                        .hover(|style| style.bg(theme::hover_row()))
                         .tip(tooltip::path(&candidate.path))
-                        .child(icon::view(tab.icon(), theme::faint()))
+                        .child(icon_tile(tab.icon()))
+                        .child(
+                            div()
+                                .w(unit(size::LABEL * 0.75))
+                                .flex_none()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(unit(font::SMALL))
+                                .text_color(theme::muted())
+                                .child(model::short_path(&candidate.path, &report.roots)),
+                        )
                         .child(
                             div()
                                 .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_w_0()
+                                .flex_none()
+                                .items_center()
+                                .gap(unit(space::M))
+                                .w(unit(size::SETTINGS_NAV * 0.75))
+                                .text_size(unit(font::SMALL))
+                                .text_color(theme::soft())
+                                .child(dot(tab_color(tab)))
+                                .child(div().min_w_0().truncate().child(tab.label())),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .w(unit(size::GAUGE))
+                                .h(unit(size::TRACK))
+                                .rounded(theme::radius_pill())
+                                .bg(theme::border())
                                 .child(
                                     div()
-                                        .truncate()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(model::short_path(&candidate.path, &report.roots)),
-                                )
-                                .child(
-                                    ui::note(format!("{} · {}", tab.label(), candidate.rule.name))
-                                        .truncate(),
+                                        .h_full()
+                                        .rounded(theme::radius_pill())
+                                        .w(relative(theme::share(
+                                            candidate.usage.allocated,
+                                            largest,
+                                        )))
+                                        .bg(tab_color(tab)),
                                 ),
                         )
-                        .child(ui::figure(theme::bytes(candidate.usage.allocated)))
+                        .child(
+                            ui::figure(theme::bytes(candidate.usage.allocated))
+                                .w(unit(size::FIGURE))
+                                .font_weight(FontWeight::MEDIUM),
+                        )
                 });
-        let footer = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .px(unit(space::L))
-            .py(unit(space::INSET))
-            .border_t_1()
-            .border_color(theme::border())
-            .child(
-                self.icon_button(
-                    "overview-wins-select",
-                    Icon::Check,
-                    "Select safe wins",
-                    ButtonKind::Primary,
-                    self.blocked(&Command::SelectWins).is_none(),
-                    cx,
-                    |app, _, cx| app.select_wins(cx),
-                )
-                .tip(
-                    Tooltip::new(
-                        "Selects them and opens the list of the largest one. Nothing is deleted yet",
-                    )
-                    .keys(&[&key])
-                    .build(),
-                ),
-            )
-            .child(ui::note(theme::bytes(*bytes)));
         ui::frame(
             div()
                 .debug_selector(|| "overview-wins".to_owned())
@@ -183,53 +234,212 @@ impl Kuizer {
                     } else {
                         "No safe items in this scan"
                     }))
-                })
-                .child(footer),
+                }),
         )
+        .flex_none()
     }
 
-    /// The sections that can free space, largest first, each a way into its list.
-    fn overview_sections(&self, cx: &mut Context<Self>) -> Div {
+    /// The sections that can free space, largest first, as a ring and a legend that leads into
+    /// each list.
+    fn overview_reclaim(&self, report: &Report, cx: &mut Context<Self>) -> Div {
+        let figures = &self.session.report_stats;
+        let Reclaim { safe, review } = Reclaim::of(report, figures);
+        let elsewhere = figures.elsewhere;
         let mut sections: Vec<(Tab, u64)> = Tab::ALL
             .into_iter()
             .filter_map(|tab| Some((tab, self.tab_bytes(tab)?)))
             .filter(|(_, bytes)| *bytes > 0)
             .collect();
         sections.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
-        let largest = sections.first().map_or(0, |(_, bytes)| *bytes);
+        let total: u64 = sections.iter().map(|(_, bytes)| *bytes).sum();
         let count = sections.len();
+        let slices: Vec<(f32, gpui::Rgba)> = sections
+            .iter()
+            .map(|&(tab, bytes)| (theme::share(bytes, total), tab_color(tab)))
+            .collect();
         let rows = sections
             .into_iter()
             .enumerate()
             .map(|(index, (tab, bytes))| {
-                let label = match self.tab_reach(tab) {
-                    Some(reach) => format!("{} · {reach}", tab.label()),
-                    None => tab.label().to_owned(),
-                };
-                let row = ui::bar_row(
-                    label,
-                    theme::bytes(bytes),
-                    theme::share(bytes, largest),
-                    theme::bar_mid(),
-                )
-                .id(("overview-section", index))
-                .debug_selector(move || format!("overview-section-{index}"))
-                .relative()
-                .cursor_pointer()
-                .tip(tooltip::term(tab.term()));
+                let row = div()
+                    .id(("overview-section", index))
+                    .debug_selector(move || format!("overview-section-{index}"))
+                    .relative()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(unit(space::INSET))
+                    .h(unit(size::SPACE_ROW))
+                    .px(unit(space::M))
+                    .rounded(theme::radius_control())
+                    .cursor_pointer()
+                    .text_size(unit(font::SMALL))
+                    .text_color(theme::soft())
+                    .hover(|style| style.bg(theme::control()).text_color(theme::text()))
+                    .tip(tooltip::term(tab.term()))
+                    .child(dot(tab_color(tab)))
+                    .child(div().flex_1().min_w_0().truncate().child(tab.label()))
+                    .child(
+                        ui::figure(theme::bytes(bytes))
+                            .text_size(unit(font::SMALL))
+                            .text_color(theme::text())
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(
+                        ui::figure(chart::percent(theme::share(bytes, total)))
+                            .w(unit(col::XS))
+                            .text_color(theme::muted()),
+                    );
                 self.control(row, cx, move |app, _, cx| app.go_to(tab, cx))
             });
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::section_header(
-                "Where the space is",
-                ui::note(plural(count, "section").to_uppercase()),
+        let share = |id: &'static str, bytes: u64, color: gpui::Rgba, label: &'static str, term| {
+            div()
+                .id(id)
+                .flex()
+                .gap(unit(space::XS))
+                .text_color(theme::muted())
+                .tip(tooltip::term(term))
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(theme::bytes(bytes)),
+                )
+                .child(label)
+        };
+        ui::surface()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(unit(space::L))
+                    .child(ui::marked_title(0, "Reclaimable space"))
+                    .child(ui::note(plural(count, "section"))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(unit(space::XXL))
+                    .child(donut(slices, theme::bytes(total)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .children(rows)
+                            .when(count == 0, |this| {
+                                this.child(ui::empty("Nothing to clean up found"))
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(unit(space::XL))
+                    .text_size(unit(font::SMALL))
+                    .child(share("hero-safe", safe, theme::ok(), "safe", Term::Safe))
+                    .child(share(
+                        "hero-review",
+                        review,
+                        theme::review(),
+                        "to review",
+                        Term::Review,
+                    ))
+                    .when(elsewhere > 0, |this| {
+                        this.child(
+                            ui::caption_path(format!(
+                                "{} in {} · {} elsewhere on this computer",
+                                theme::bytes((safe + review).saturating_sub(elsewhere)),
+                                model::roots_label(&report.roots),
+                                theme::bytes(elsewhere),
+                            ))
+                            .debug_selector(|| "hero-elsewhere".to_owned()),
+                        )
+                    }),
+            )
+    }
+
+    /// How full the disk is, split into what can be freed, the rest and what is free.
+    fn overview_disk(&self, report: &Report, cx: &mut Context<Self>) -> Div {
+        let figures = &self.session.report_stats;
+        let (parts, whole) = disk_parts(report, figures);
+        let explore = self
+            .button(
+                "explore-disk",
+                "Explore disk",
+                ButtonKind::Ghost,
+                true,
+                cx,
+                |app, _, cx| app.go_to(Tab::DiskUsage, cx),
+            )
+            .child(icon::sized(Icon::Arrow, theme::muted(), size::CHECK))
+            .tip(tooltip::term(Tab::DiskUsage.term()));
+        let cells = meter_cells(&parts, whole).into_iter().map(|fill| {
+            div()
+                .flex_1()
+                .h_full()
+                .rounded(theme::radius_dot())
+                .bg(fill)
+        });
+        ui::surface()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(unit(space::L))
+                    .child(ui::marked_title(1, "Disk usage"))
+                    .child(explore),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(unit(space::M))
+                    .children(overview_disks(report)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(unit(space::XXS))
+                    .h(unit(size::WIN))
+                    .children(cells),
+            )
+            .child(div().flex().flex_wrap().gap_y(unit(space::M)).children(
+                parts.into_iter().enumerate().map(|(index, part)| {
+                    let tip = Tooltip::details(part.label.clone())
+                        .row("Size", theme::bytes(part.bytes))
+                        .row("Share", chart::percent(theme::share(part.bytes, whole)));
+                    let tip = match part.note.clone() {
+                        Some(note) => tip.row("About", note),
+                        None => tip,
+                    };
+                    div()
+                        .id(("disk-part", index))
+                        .debug_selector(move || format!("disk-part-{index}"))
+                        .flex()
+                        .items_center()
+                        .gap(unit(space::M))
+                        .w(relative(0.5))
+                        .pr(unit(space::XL))
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::muted())
+                        .tip(tip.build())
+                        .child(dot(part.fill))
+                        .child(div().flex_1().min_w_0().truncate().child(part.label))
+                        .child(
+                            ui::figure(theme::bytes(part.bytes))
+                                .text_size(unit(font::SMALL))
+                                .text_color(theme::text())
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                }),
             ))
-            .children(rows)
-            .when(count == 0, |this| {
-                this.child(ui::empty("Nothing to clean up found"))
-            })
     }
 
     /// The folders that take the most space, or the projects when the scan did not measure
@@ -281,7 +491,7 @@ impl Kuizer {
                         .tip(tooltip::path(path))
                         .child(icon::view(Icon::Folder, theme::muted()))
                         .child(
-                            theme::mono(div())
+                            theme::tabular(div())
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
@@ -444,37 +654,39 @@ fn overview_disks(report: &Report) -> impl Iterator<Item = Div> {
         .enumerate()
         .map(|(index, (free, total))| {
             let used = total.saturating_sub(free);
-            theme::mono(div())
+            theme::tabular(div())
                 .debug_selector(move || format!("overview-disk-{index}"))
                 .flex()
-                .flex_col()
                 .items_end()
-                .gap(unit(space::XS))
-                .text_size(unit(font::CAPTION))
+                .justify_between()
+                .gap(unit(space::L))
+                .text_size(unit(font::SMALL))
                 .text_color(theme::muted())
                 .child(
                     div()
                         .flex()
-                        .items_center()
-                        .gap(unit(space::M))
-                        .child(icon::view(Icon::System, theme::muted()))
-                        .child(format!("{}% full", percent_full(used, total))),
-                )
-                .child(
-                    div()
-                        .flex()
+                        .items_end()
+                        .gap(unit(space::S))
                         .child(
                             div()
+                                .text_size(unit(font::FIGURE))
+                                .line_height(relative(1.2))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(disk_fill(used, total))
                                 .child(theme::bytes(used)),
                         )
-                        .child(format!(" / {} used", theme::bytes(total))),
+                        .child(format!("of {}", theme::bytes(total))),
                 )
                 .child(
                     div()
                         .id(("disk-free", index))
+                        .text_color(theme::soft())
                         .tip(tooltip::term(Term::DiskFree))
-                        .child(format!("{} available", theme::bytes(free))),
+                        .child(format!(
+                            "{}% used · {} available",
+                            percent_full(used, total),
+                            theme::bytes(free)
+                        )),
                 )
         })
 }
@@ -527,140 +739,180 @@ impl Reclaim {
     }
 }
 
-fn overview_hero(report: &Report, figures: &ReportStats) -> Div {
+/// The parts of the first disk, and how many bytes the whole meter stands for.
+fn disk_parts(report: &Report, figures: &ReportStats) -> (Vec<Segment>, u64) {
     let Reclaim { safe, review } = Reclaim::of(report, figures);
     let reclaimable = safe + review;
-    let elsewhere = figures.elsewhere;
-    let mut segments = vec![
+    let mut parts = vec![
         Segment {
-            label: "Safe".into(),
+            label: "Safe to remove".into(),
             bytes: safe,
-            fill: theme::bar(),
+            fill: theme::chart(3),
             note: None,
         },
         Segment {
-            label: "Review".into(),
+            label: "To review".into(),
             bytes: review,
-            fill: theme::bar_mid(),
+            fill: theme::chart(0),
             note: None,
         },
     ];
-    let disk = report
+    let Some((free, size)) = report
         .disks
         .first()
-        .and_then(|disk| Some((disk.available?, disk.total?)));
-    let whole = match disk {
-        Some((free, size)) => {
-            let used = size.saturating_sub(free);
-            let hidden = hidden_bytes(report, used, figures.docker.all.bytes);
-            segments.push(Segment {
-                label: "Other files".into(),
-                bytes: used.saturating_sub(reclaimable).saturating_sub(hidden),
-                fill: theme::bar_rest(),
-                note: None,
-            });
-            if hidden > 0 {
-                segments.push(Segment {
-                    label: "Hidden".into(),
-                    bytes: hidden,
-                    fill: theme::bar_soft(),
-                    note: Some(HIDDEN.into()),
-                });
-            }
-            segments.push(Segment {
-                label: "Free".into(),
-                bytes: free,
-                fill: theme::panel(),
-                note: None,
-            });
-            size.max(reclaimable)
+        .and_then(|disk| Some((disk.available?, disk.total?)))
+    else {
+        return (parts, reclaimable);
+    };
+    let used = size.saturating_sub(free);
+    let hidden = hidden_bytes(report, used, figures.docker.all.bytes);
+    parts.push(Segment {
+        label: "Other files".into(),
+        bytes: used.saturating_sub(reclaimable).saturating_sub(hidden),
+        fill: theme::bar_mid(),
+        note: None,
+    });
+    if hidden > 0 {
+        parts.push(Segment {
+            label: "Hidden".into(),
+            bytes: hidden,
+            fill: theme::bar_soft(),
+            note: Some(HIDDEN.into()),
+        });
+    }
+    parts.push(Segment {
+        label: "Free".into(),
+        bytes: free,
+        fill: theme::border(),
+        note: None,
+    });
+    (parts, size.max(reclaimable))
+}
+
+/// How many cells the disk meter is cut into.
+const METER_CELLS: usize = 56;
+
+/// The color of each cell of the disk meter, filled part by part in order.
+fn meter_cells(parts: &[Segment], whole: u64) -> Vec<gpui::Rgba> {
+    let mut cells = Vec::with_capacity(METER_CELLS);
+    let mut end = 0.0;
+    for part in parts {
+        end += theme::share(part.bytes, whole) * METER_CELLS as f32;
+        while cells.len() < METER_CELLS && (cells.len() as f32) + 0.5 < end {
+            cells.push(part.fill);
         }
-        None => reclaimable,
-    };
-    let text = theme::bytes(reclaimable);
-    let (number, suffix) = text.split_once(' ').unwrap_or((text.as_str(), ""));
-    let total = theme::display(div())
-        .flex()
-        .items_end()
-        .gap(unit(space::M))
-        .line_height(relative(1.15))
-        .text_size(unit(font::DISPLAY))
-        .text_color(theme::focus())
-        .child(number.to_owned())
-        .child(
-            div()
-                .pb(unit(space::S))
-                .text_size(unit(font::DISPLAY_UNIT))
-                .text_color(theme::muted())
-                .child(suffix.to_owned()),
-        );
-    let share = |id: &'static str, bytes: u64, color: gpui::Rgba, label: &'static str, term| {
-        div()
-            .id(id)
-            .flex()
-            .gap(unit(space::XS))
-            .text_color(theme::muted())
-            .tip(tooltip::term(term))
-            .child(
-                div()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(color)
-                    .child(theme::bytes(bytes)),
-            )
-            .child(label)
-    };
+    }
+    cells.resize(METER_CELLS, theme::border());
+    cells
+}
+
+/// The color a section keeps in the overview charts.
+fn tab_color(tab: Tab) -> gpui::Rgba {
+    theme::chart(match tab {
+        Tab::LargeFiles => 0,
+        Tab::System => 1,
+        Tab::AppCaches => 2,
+        Tab::Trash => 3,
+        Tab::Duplicates => 4,
+        Tab::Artifacts => 5,
+        Tab::Caches => 6,
+        Tab::Toolchains => 4,
+        Tab::Docker => 2,
+        _ => 0,
+    })
+}
+
+fn dot(color: gpui::Rgba) -> Div {
     div()
+        .flex_none()
+        .size(unit(size::DOT + space::XXS))
+        .rounded(theme::radius_pill())
+        .bg(color)
+}
+
+fn icon_tile(tile: Icon) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(unit(size::CONTROL - space::XS))
+        .rounded(theme::radius_control())
+        .bg(theme::active())
+        .child(icon::view(tile, theme::soft()))
+}
+
+/// The width of the ring of the reclaimable chart and of the hole inside it.
+const DONUT: f32 = 184.;
+const DONUT_STROKE: f32 = 22.;
+/// The gap between two slices, as a share of the whole ring.
+const DONUT_GAP: f32 = 0.005;
+
+/// A ring of `slices`, each a share and its color, with `total` in the middle.
+fn donut(slices: Vec<(f32, gpui::Rgba)>, total: String) -> Div {
+    let ring = canvas(
+        |_, _, _| {},
+        move |area, (), window, _| {
+            let rem = window.rem_size();
+            let width = unit(DONUT_STROKE).to_pixels(rem);
+            let radius = (area.size.width - width) / 2.;
+            let centre = area.center();
+            let at = |turn: f32| {
+                let angle = (turn - 0.25) * std::f32::consts::TAU;
+                point(
+                    centre.x + radius * angle.cos(),
+                    centre.y + radius * angle.sin(),
+                )
+            };
+            let arc = |from: f32, to: f32, color: gpui::Rgba, window: &mut Window| {
+                let steps = (((to - from) * 180.).ceil() as usize).max(2);
+                let mut path = PathBuilder::stroke(width);
+                path.move_to(at(from));
+                for step in 1..=steps {
+                    path.line_to(at(from + (to - from) * step as f32 / steps as f32));
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+            };
+            if slices.is_empty() {
+                arc(0., 1., theme::border(), window);
+                return;
+            }
+            let gap = if slices.len() > 1 { DONUT_GAP } else { 0. };
+            let mut start = 0.;
+            for &(share, color) in &slices {
+                let end = start + share;
+                if share > gap {
+                    arc(start + gap / 2., end - gap / 2., color, window);
+                }
+                start = end;
+            }
+        },
+    )
+    .absolute()
+    .size_full();
+    div()
+        .relative()
         .flex()
         .flex_col()
         .flex_none()
-        .gap(unit(space::XXL))
+        .items_center()
+        .justify_center()
+        .size(unit(DONUT))
+        .child(ring)
+        .child(
+            theme::tabular(div())
+                .text_size(unit(font::FIGURE))
+                .font_weight(FontWeight::MEDIUM)
+                .child(total),
+        )
         .child(
             div()
-                .flex()
-                .justify_between()
-                .gap(unit(space::XXL))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(unit(space::S))
-                        .child(ui::caption("Space you can reclaim on this computer"))
-                        .child(total)
-                        .child(
-                            div()
-                                .flex()
-                                .gap(unit(space::XL))
-                                .child(share("hero-safe", safe, theme::text(), "safe", Term::Safe))
-                                .child(share(
-                                    "hero-review",
-                                    review,
-                                    theme::review(),
-                                    "to review",
-                                    Term::Review,
-                                )),
-                        )
-                        .when(elsewhere > 0, |this| {
-                            this.child(
-                                ui::caption_path(format!(
-                                    "{} in {} · {} elsewhere on this computer",
-                                    theme::bytes(reclaimable.saturating_sub(elsewhere)),
-                                    model::roots_label(&report.roots),
-                                    theme::bytes(elsewhere),
-                                ))
-                                .debug_selector(|| "hero-elsewhere".to_owned()),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(unit(space::L))
-                        .pt(unit(space::M))
-                        .children(overview_disks(report)),
-                ),
+                .text_size(unit(font::SMALL))
+                .text_color(theme::muted())
+                .child("Total"),
         )
-        .child(chart::composition("disk", &segments, whole))
 }
 
 /// The space removed in each of the last twelve months.
@@ -677,7 +929,7 @@ fn overview_removed(charts: &Charts) -> Div {
     let total: u64 = months.iter().map(|month| month.bytes).sum();
     let column = div().flex().flex_col().child(ui::section_header(
         "Space removed",
-        ui::note(format!("{} / 12 MONTHS", theme::bytes(total))),
+        ui::note(format!("{} in 12 months", theme::bytes(total))),
     ));
     if months.is_empty() {
         column.child(ui::empty("No cleanups recorded yet"))
@@ -690,10 +942,7 @@ fn overview_removed(charts: &Charts) -> Div {
 fn overview_artifacts(report: &Report, figures: &ReportStats, charts: &Charts) -> Div {
     let total = figures.artifacts.all.bytes;
     let panel = |title: &'static str, note: String| {
-        div()
-            .flex()
-            .flex_col()
-            .child(ui::section_header(title, ui::note(note)))
+        ui::surface().child(ui::section_header(title, ui::note(note)))
     };
     let ecosystems = charts.ecosystems.iter().take(BREAKDOWN_ROWS);
     let top_ecosystem = charts.ecosystems.first().map_or(0, |bucket| bucket.bytes);
@@ -714,7 +963,7 @@ fn overview_artifacts(report: &Report, figures: &ReportStats, charts: &Charts) -
                 .child(chart::columns("age", &charts.ages, Measure::Bytes, "Items")),
             panel(
                 "Artifact sizes",
-                plural(figures.artifacts.all.count, "item").to_uppercase(),
+                plural(figures.artifacts.all.count, "item"),
             )
             .child(chart::columns(
                 "size",
@@ -724,79 +973,73 @@ fn overview_artifacts(report: &Report, figures: &ReportStats, charts: &Charts) -
             )),
         ))
         .child(pair(
-            panel(
-                "By ecosystem",
-                plural(charts.ecosystems.len(), "ecosystem").to_uppercase(),
-            )
-            .children(ecosystems.enumerate().map(|(index, bucket)| {
-                ui::bar_row(
-                    bucket.label.clone(),
-                    theme::bytes(bucket.bytes),
-                    theme::share(bucket.bytes, top_ecosystem),
-                    theme::bar_mid(),
-                )
-                .id(("ecosystem", index))
-                .tip(
-                    Tooltip::details(bucket.label.clone())
-                        .row("Size", theme::bytes(bucket.bytes))
-                        .row("Items", bucket.count.to_string())
-                        .row("Share", chart::percent(theme::share(bucket.bytes, total)))
-                        .build(),
-                )
-            })),
-            panel(
-                "By kind",
-                plural(charts.categories.len(), "kind").to_uppercase(),
-            )
-            .children(charts.categories.iter().enumerate().map(|(index, bucket)| {
-                ui::bar_row(
-                    bucket.key.as_str(),
-                    theme::bytes(bucket.bytes),
-                    theme::share(bucket.bytes, top_kind),
-                    theme::bar_mid(),
-                )
-                .id(("space", index))
-                .tip(tooltip::term(Term::category(bucket.key)))
-            })),
-        ))
-        .child(pair(
-            panel(
-                "Largest projects",
-                plural(charts.projects.len(), "project").to_uppercase(),
-            )
-            .children(charts.projects.iter().take(BREAKDOWN_ROWS).enumerate().map(
-                |(index, bucket)| {
+            panel("By ecosystem", plural(charts.ecosystems.len(), "ecosystem")).children(
+                ecosystems.enumerate().map(|(index, bucket)| {
                     ui::bar_row(
-                        model::short_path(&bucket.key, &report.roots),
+                        bucket.label.clone(),
                         theme::bytes(bucket.bytes),
-                        theme::share(bucket.bytes, top_project),
+                        theme::share(bucket.bytes, top_ecosystem),
                         theme::bar_mid(),
                     )
-                    .id(("project", index))
-                    .tip(tooltip::path(&bucket.key))
-                },
-            )),
-            panel(
-                "Largest caches",
-                plural(report.caches.len(), "cache").to_uppercase(),
-            )
-            .children(
-                report
-                    .caches
+                    .id(("ecosystem", index))
+                    .tip(
+                        Tooltip::details(bucket.label.clone())
+                            .row("Size", theme::bytes(bucket.bytes))
+                            .row("Items", bucket.count.to_string())
+                            .row("Share", chart::percent(theme::share(bucket.bytes, total)))
+                            .build(),
+                    )
+                }),
+            ),
+            panel("By kind", plural(charts.categories.len(), "kind")).children(
+                charts.categories.iter().enumerate().map(|(index, bucket)| {
+                    ui::bar_row(
+                        bucket.key.as_str(),
+                        theme::bytes(bucket.bytes),
+                        theme::share(bucket.bytes, top_kind),
+                        theme::bar_mid(),
+                    )
+                    .id(("space", index))
+                    .tip(tooltip::term(Term::category(bucket.key)))
+                }),
+            ),
+        ))
+        .child(pair(
+            panel("Largest projects", plural(charts.projects.len(), "project")).children(
+                charts
+                    .projects
                     .iter()
                     .take(BREAKDOWN_ROWS)
-                    .map(|(cache, candidate)| {
+                    .enumerate()
+                    .map(|(index, bucket)| {
                         ui::bar_row(
-                            cache_label(cache),
-                            theme::bytes(candidate.usage.allocated),
-                            theme::share(candidate.usage.allocated, top_cache),
+                            model::short_path(&bucket.key, &report.roots),
+                            theme::bytes(bucket.bytes),
+                            theme::share(bucket.bytes, top_project),
                             theme::bar_mid(),
                         )
+                        .id(("project", index))
+                        .tip(tooltip::path(&bucket.key))
                     }),
-            )
-            .when(report.caches.is_empty(), |this| {
-                this.child(ui::empty("No caches found"))
-            }),
+            ),
+            panel("Largest caches", plural(report.caches.len(), "cache"))
+                .children(
+                    report
+                        .caches
+                        .iter()
+                        .take(BREAKDOWN_ROWS)
+                        .map(|(cache, candidate)| {
+                            ui::bar_row(
+                                cache_label(cache),
+                                theme::bytes(candidate.usage.allocated),
+                                theme::share(candidate.usage.allocated, top_cache),
+                                theme::bar_mid(),
+                            )
+                        }),
+                )
+                .when(report.caches.is_empty(), |this| {
+                    this.child(ui::empty("No caches found"))
+                }),
         ))
 }
 

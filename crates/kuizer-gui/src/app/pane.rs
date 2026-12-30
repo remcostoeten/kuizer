@@ -64,7 +64,8 @@ impl Render for Dock {
         let Some(app) = self.app.upgrade() else {
             return div().into_any_element();
         };
-        if app.read(cx).session.flow.bar_moving() {
+        let app_state = app.read(cx);
+        if app_state.session.flow.bar_moving() || app_state.session.cleaning.is_some() {
             window.request_animation_frame();
         }
         app.update(cx, |app, cx| app.render_dock(cx))
@@ -84,7 +85,13 @@ impl Kuizer {
             bars.extend(self.render_exclude_confirm(cx));
             bars.extend(self.render_remove_confirm(cx));
             docked = self.session.flow.bar().map_or(0.0, |(_, shown)| shown);
-            bars.extend(summary);
+            match self.render_progress(cx).or_else(|| self.render_result(cx)) {
+                Some(bar) => {
+                    docked = 1.0;
+                    bars.push(bar);
+                }
+                None => bars.extend(summary),
+            }
         }
         if bars.is_empty() {
             return div().into_any_element();

@@ -1107,8 +1107,13 @@ fn disk_detail(app: &App) -> Option<Vec<Line<'static>>> {
         )
     } else {
         muted(format!(
-            "Press {} to move it to the trash. Entries here never delete for good.",
-            bound_key(app, Scope::Tui, Action::DeleteCursor, "d")
+            "Press {} to {}.",
+            bound_key(app, Scope::Tui, Action::DeleteCursor, "d"),
+            if trashes_entries(app) {
+                "move it to the trash"
+            } else {
+                "delete it for good"
+            }
         ))
     };
     Some(vec![first, second, third])
@@ -1383,20 +1388,30 @@ fn restore_prompt(
     Line::from(spans)
 }
 
+fn trashes_entries(app: &App) -> bool {
+    Source::Big.mode(app.mode) == Mode::Trash
+}
+
 fn remove_prompt(app: &App, path: &Path, bytes: u64, confirm: bool) -> Line<'static> {
+    let trash = trashes_entries(app);
+    let shown = shorten(&display_path(path), CURRENT_WIDTH);
     let mut spans = vec![
         mode_chip(app),
         Span::styled(
-            format!(
-                " Move {} ({}) to the trash? ",
-                shorten(&display_path(path), CURRENT_WIDTH),
-                ByteSize(bytes)
-            ),
+            if trash {
+                format!(" Move {shown} ({}) to the trash? ", ByteSize(bytes))
+            } else {
+                format!(" Delete {shown} ({}) for good? ", ByteSize(bytes))
+            },
             Style::new().fg(WARNING).add_modifier(Modifier::BOLD),
         ),
         button("Cancel".to_owned(), !confirm, ACCENT),
         Span::raw(" "),
-        button("Move to trash".to_owned(), confirm, WARNING),
+        button(
+            if trash { "Move to trash" } else { "Delete" }.to_owned(),
+            confirm,
+            WARNING,
+        ),
         Span::raw("  "),
     ];
     spans.extend(key_hints(

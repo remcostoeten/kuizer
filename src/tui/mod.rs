@@ -417,7 +417,7 @@ fn handle_key(app: &mut App, key: KeyEvent, queues: &Queues) -> Option<String> {
                 view::bound_key(app, Scope::TuiHistory, Action::Restore, "r")
             ),
             Tab::Disk => format!(
-                "disk: press {} to open a folder or {} to move an entry to the trash",
+                "disk: press {} to open a folder or {} to remove an entry",
                 view::bound_key(app, Scope::TuiDisk, Action::DiskOpen, "enter"),
                 view::bound_key(app, Scope::Tui, Action::DeleteCursor, "d")
             ),

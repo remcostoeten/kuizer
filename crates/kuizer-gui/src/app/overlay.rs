@@ -434,7 +434,7 @@ impl Kuizer {
                 .flex_none()
                 .items_baseline()
                 .gap(unit(space::XS))
-                .font_family(theme::MONO_FONT)
+                .font_family(theme::FONT)
                 .text_size(unit(font::CAPTION))
                 .text_color(theme::faint())
                 .when_some(tip, |this, tip| this.tip(tip.build()))
@@ -448,13 +448,14 @@ impl Kuizer {
         )
     }
 
-    /// Opens the palette from the titlebar, and shows the key that does the same.
-    pub(super) fn render_search(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Opens the palette from the titlebar, and shows the key that does the same. `compact`
+    /// leaves only the icon, for a header without room for the words.
+    pub(super) fn render_search(&self, compact: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = self.hint(&Command::Palette);
         self.icon_button(
             "search",
             Icon::Search,
-            "Commands",
+            if compact { "" } else { "Commands" },
             ButtonKind::Secondary,
             true,
             cx,
@@ -467,6 +468,6 @@ impl Kuizer {
                 .keys(&[&key])
                 .build(),
         )
-        .child(ui::kbd(key))
+        .when(!compact, |this| this.child(ui::kbd(key)))
     }
 }

@@ -51,6 +51,9 @@ impl Report {
     }
 }
 
+/// Receives the entries done and in total of an item removed entry by entry.
+pub type Steps = Arc<dyn Fn(usize, usize) + Send + Sync>;
+
 struct Attempt {
     removal: Removal,
     retry: bool,
@@ -79,6 +82,7 @@ pub struct Executor {
     lanes: Lanes,
     tools: Mutex<()>,
     stop: Arc<AtomicBool>,
+    steps: Option<Steps>,
 }
 
 impl Executor {
@@ -104,6 +108,7 @@ impl Executor {
             lanes: Lanes::default(),
             tools: Mutex::new(()),
             stop: Arc::new(AtomicBool::new(false)),
+            steps: None,
         }
     }
 
@@ -181,6 +186,17 @@ impl Executor {
         Guard::new(roots)
             .with_protected(&self.protected)
             .with_cross_device(self.cross_device)
+    }
+
+    /// @name Executor::with_steps
+    /// @description Calls `steps` with the entries done and in total while an item that is
+    /// removed entry by entry, such as the trash, is being emptied.
+    ///
+    /// @example
+    /// let executor = Executor::new(&roots, &config.delete).with_steps(Arc::new(|done, total| {}));
+    pub fn with_steps(mut self, steps: Steps) -> Self {
+        self.steps = Some(steps);
+        self
     }
 
     /// @name Executor::stop
@@ -365,7 +381,12 @@ impl Executor {
             }
             Source::Toolchain => crate::toolchains::remove(guard, candidate, mode),
             Source::Docker => crate::docker::remove(&self.engines, candidate, mode),
-            Source::Trash => crate::trashcan::remove(guard, candidate, mode),
+            Source::Trash => crate::trashcan::remove(guard, candidate, mode, &|done, total| {
+                if let Some(steps) = &self.steps {
+                    steps(done, total);
+                }
+                !self.stopped()
+            }),
             Source::Big => crate::big::remove(guard, candidate, mode),
             Source::System => crate::system::remove(
                 guard,

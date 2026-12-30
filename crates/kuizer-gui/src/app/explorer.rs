@@ -225,8 +225,8 @@ impl Kuizer {
         }
     }
 
-    /// Moves a confirmed explorer entry to the trash as a large file, which never deletes for
-    /// good, checked against the folder that holds it.
+    /// Removes a confirmed explorer entry as a large file, checked against the folder that holds
+    /// it.
     pub(super) fn clean_explored(&mut self, explored: Explored, cx: &mut Context<Self>) {
         if self.explorer_refusal(&explored.candidate.path).is_some() {
             return;
@@ -238,7 +238,7 @@ impl Kuizer {
             roots: vec![explored.root],
             candidates: vec![explored.candidate],
         }];
-        self.run_clean(batches, paths, 1, cx);
+        self.run_clean(batches, paths, cx);
     }
 
     fn explorer_size(&self) -> (f32, f32) {
@@ -268,7 +268,7 @@ impl Kuizer {
         let (other_bytes, other_count) =
             level.map_or((0, 0), |node| (node.other_bytes, node.other_count));
         let header = table_header()
-            .child(div().flex_1().child("NAME"))
+            .child(div().flex_1().child("Name"))
             .child(head(col::M, "Size", Term::Size).text_right());
         let listed = self.listed(Tab::DiskUsage);
         let count = listed.slots.len();
@@ -476,7 +476,7 @@ impl Kuizer {
                     .items_center()
                     .gap(unit(space::XXS))
                     .overflow_hidden()
-                    .font_family(theme::MONO_FONT)
+                    .font_family(theme::FONT)
                     .text_size(unit(font::CAPTION))
                     .children(crumbs),
             )
@@ -630,7 +630,7 @@ impl Kuizer {
             })
             .when(labelled, |this| {
                 this.child(
-                    theme::mono(div())
+                    theme::tabular(div())
                         .truncate()
                         .text_size(unit(font::CAPTION))
                         .text_color(theme::muted())
@@ -760,7 +760,7 @@ impl Kuizer {
 
 /// The row under the list for the entries too small to keep on their own.
 fn other_row(bytes: u64, count: u64) -> Div {
-    theme::mono(div())
+    theme::tabular(div())
         .debug_selector(|| "explorer-other".to_owned())
         .flex()
         .flex_none()

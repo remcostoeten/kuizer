@@ -127,7 +127,7 @@ impl Term {
                 "Totals for this scan: what is safe to remove, what needs review, and the largest projects and caches."
             }
             Self::DiskUsage => {
-                "Every folder under the scanned folders by the space it takes on disk, largest first. Open a folder to look inside. Folders and files that are not protected can be moved to the trash one at a time."
+                "Every folder under the scanned folders by the space it takes on disk, largest first. Open a folder to look inside. Folders and files that are not protected can be removed one at a time."
             }
             Self::History => {
                 "Every cleanup kuizer made on this machine, from this window and from the command line, and what is still in the trash."

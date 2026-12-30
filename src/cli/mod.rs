@@ -722,7 +722,7 @@ pub struct BigArgs {
     pub include_artifacts: bool,
     #[arg(
         long,
-        help = "Move the selected files to the trash after a preview; nothing is selected unless you pass --select"
+        help = "Remove the selected files after a preview, permanently or to the trash per delete.mode; nothing is selected unless you pass --select"
     )]
     pub clean: bool,
     #[arg(
@@ -789,7 +789,7 @@ pub struct UsageArgs {
     #[arg(
         long,
         value_name = "PATH",
-        help = "Move PATH to the trash after a preview, repeatable; it must lie inside a measured directory",
+        help = "Remove PATH after a preview, permanently or to the trash per delete.mode, repeatable; it must lie inside a measured directory",
         help_heading = "Remove"
     )]
     pub remove: Vec<PathBuf>,

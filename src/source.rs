@@ -42,18 +42,16 @@ impl Source {
 
     /// @name Source::trashed
     /// @description Whether a removal of this source under `mode` ends up in the trash.
-    /// Personal files (`Source::Big`) always move to the trash regardless of `delete.mode`.
     ///
     /// @example
     /// let label = if Source::Cache.trashed(config.delete.mode) { "Move to trash" } else { "Delete" };
     pub fn trashed(self, mode: DeleteMode) -> bool {
-        self == Self::Big || (mode == DeleteMode::Trash && !self.permanent())
+        mode == DeleteMode::Trash && !self.permanent()
     }
 
     /// @name Source::mode
     /// @description The removal mode this source actually runs with when `wanted` is asked for:
-    /// a dry run stays a dry run, a trash request becomes permanent for a permanent source, and
-    /// personal files (`Source::Big`) always move to the trash.
+    /// a dry run stays a dry run and a trash request becomes permanent for a permanent source.
     ///
     /// @example
     /// let mode = Source::Toolchain.mode(removal::mode(&args, &config));
@@ -61,7 +59,6 @@ impl Source {
         match wanted {
             Mode::DryRun => Mode::DryRun,
             Mode::Trash if self.permanent() => Mode::Permanent,
-            Mode::Permanent if self == Self::Big => Mode::Trash,
             other => other,
         }
     }
@@ -81,13 +78,11 @@ mod tests {
         assert!(
             Source::ALL
                 .iter()
-                .filter(|&&source| source != Source::Big)
                 .all(|source| !source.trashed(DeleteMode::Permanent))
         );
-        assert!(Source::Big.trashed(DeleteMode::Permanent));
         assert_eq!(Source::Docker.mode(Mode::Trash), Mode::Permanent);
         assert_eq!(Source::System.mode(Mode::Trash), Mode::Permanent);
-        assert_eq!(Source::Big.mode(Mode::Permanent), Mode::Trash);
+        assert_eq!(Source::Big.mode(Mode::Permanent), Mode::Permanent);
         assert_eq!(Source::Big.mode(Mode::DryRun), Mode::DryRun);
         assert_eq!(Source::Toolchain.mode(Mode::DryRun), Mode::DryRun);
         assert_eq!(Source::Cache.mode(Mode::Trash), Mode::Trash);

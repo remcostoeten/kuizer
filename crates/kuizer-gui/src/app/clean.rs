@@ -124,7 +124,6 @@ impl Kuizer {
                 .or_default()
                 .insert(candidate.path.clone());
         }
-        let count = items.len();
         let mut artifacts = Vec::new();
         let mut caches = Vec::new();
         let mut toolchains = Vec::new();
@@ -207,7 +206,7 @@ impl Kuizer {
                 candidates: system,
             });
         }
-        self.run_clean(batches, paths, count, cx);
+        self.run_clean(batches, paths, cx);
     }
 
     /// Hands the batches to a worker and shows their rows as leaving until it reports back.
@@ -215,7 +214,6 @@ impl Kuizer {
         &mut self,
         batches: Vec<Batch>,
         paths: HashMap<Source, HashSet<PathBuf>>,
-        count: usize,
         cx: &mut Context<Self>,
     ) {
         let Some(report) = self.report() else {
@@ -231,6 +229,8 @@ impl Kuizer {
         let system_config = self.config.system.clone();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let worker_stop = std::sync::Arc::clone(&stop);
+        let tally = std::sync::Arc::new(model::Tally::default());
+        let worker_tally = std::sync::Arc::clone(&tally);
         let spawned = spawn_worker("kuizer-gui-clean", move || {
             let batches = batches.into_iter().map(kuizer::explore::refresh).collect();
             model::clean(
@@ -240,6 +240,7 @@ impl Kuizer {
                 &system_config,
                 history,
                 &worker_stop,
+                &worker_tally,
             )
         });
         let receiver = match spawned {
@@ -265,9 +266,10 @@ impl Kuizer {
             paths,
             started: Instant::now(),
             stop,
+            tally,
             _task: task,
         });
-        self.show_toast(Notice::Deleting(count), cx);
+        self.show_toast(Notice::Deleting, cx);
     }
 
     /// Keeps deleted items out of the scan saved for the next launch: a running scan leaves
@@ -313,7 +315,7 @@ impl Kuizer {
         if matches!(
             self.overlays.toast,
             Some(Toast {
-                notice: Notice::Deleting(_),
+                notice: Notice::Deleting,
                 ..
             })
         ) {
@@ -387,12 +389,43 @@ impl Kuizer {
             self.session.history_fresh = true;
         }
         self.settle(cleaning, removed, cx);
+        if finished.trashed > 0 || outcome.failed().any(|(source, _)| *source == Source::Trash) {
+            self.remeasure_trash(cx);
+        }
         let clean = finished.failures.is_empty() && finished.history_error.is_none();
         if clean && finished.removed > 0 {
             self.show_toast(Notice::Info(finished.summary()), cx);
         }
         self.overlays.dialog = (!clean).then_some(Dialog::Finished(finished));
         cx.notify();
+    }
+
+    /// Measures the trash again after a cleanup moved items there or could not empty all of it,
+    /// so its section and sidebar figure are right without a rescan.
+    fn remeasure_trash(&mut self, cx: &mut Context<Self>) {
+        if !self.session.options.trash {
+            return;
+        }
+        let (config, options) = (self.config.clone(), self.session.options.clone());
+        let Ok(receiver) = spawn_worker("kuizer-gui-trash", move || {
+            model::trash_listing(&config, &options)
+        }) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let Ok(loaded) = receiver.await else {
+                return;
+            };
+            let _ = this.update(cx, |app, cx| {
+                let mut dropped = Vec::new();
+                app.replace(loaded, &mut dropped);
+                app.refresh_stats();
+                app.refresh_rows();
+                cx.background_spawn(async move { drop(dropped) }).detach();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn render_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -439,45 +472,7 @@ impl Kuizer {
             .pr(unit(space::S))
             .text_size(unit(font::SMALL));
         let panel = match &toast.notice {
-            Notice::Deleting(count) => {
-                let stopping = self.session.cleaning.as_ref().is_some_and(|cleaning| {
-                    cleaning.stop.load(std::sync::atomic::Ordering::Relaxed)
-                });
-                panel.child(
-                    line.child(
-                        div()
-                            .flex_1()
-                            .debug_selector(|| "toast-deleting".to_owned())
-                            .text_color(theme::muted())
-                            .child(if stopping {
-                                "Stopping after the items in progress".to_owned()
-                            } else {
-                                format!("Deleting {}", plural(*count, "item"))
-                            }),
-                    )
-                    .when(!stopping, |line| {
-                        line.child(
-                            self.button(
-                                "stop-delete",
-                                "Stop",
-                                ButtonKind::Ghost,
-                                true,
-                                cx,
-                                |app, _, cx| app.stop_cleaning(cx),
-                            )
-                            .debug_selector(|| "stop-delete".to_owned())
-                            .h(unit(size::SEGMENT))
-                            .px(unit(space::M))
-                            .text_size(unit(font::SMALL))
-                            .tip(
-                                Tooltip::new("Stop deleting and keep the items not reached yet")
-                                    .keys(&[&self.key_hint(Scope::Gui, Key::StopDelete)])
-                                    .build(),
-                            ),
-                        )
-                    }),
-                )
-            }
+            Notice::Deleting => return None,
             Notice::Restoring { session } => panel.child(
                 line.child(
                     div()
@@ -560,94 +555,197 @@ impl Kuizer {
         Some(ui::rise("toast-rise", open, panel))
     }
 
-    pub(super) fn render_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let dialog = self.overlays.dialog.as_ref()?;
-        let panel = div()
-            .flex()
-            .flex_col()
-            .gap(unit(space::L))
-            .w(unit(size::DIALOG))
-            .p(unit(space::XL))
-            .rounded(theme::radius_dialog())
-            .bg(theme::elevated())
-            .border_1()
-            .border_color(theme::border_strong());
-        let body = match dialog {
-            Dialog::Branches { .. } | Dialog::Exclude { .. } | Dialog::Remove(_) => return None,
-            Dialog::Finished(finished) => panel
-                .child(
-                    div()
-                        .font_family(theme::DISPLAY_FONT)
-                        .font_weight(FontWeight::LIGHT)
-                        .text_size(unit(font::TITLE))
-                        .child(if finished.removed == 0 {
-                            "Nothing was deleted".to_owned()
-                        } else {
-                            finished.summary()
-                        }),
-                )
-                .when(!finished.failures.is_empty(), |this| {
-                    this.child(
-                        div()
-                            .text_color(theme::danger())
-                            .child(format!("{} could not be deleted", finished.failures.len())),
-                    )
-                    .children(
-                        finished.failures.iter().take(LIST_LIMIT).enumerate().map(
-                            |(index, (path, error))| {
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .id(("failure", index))
-                                            .truncate()
-                                            .tip(tooltip::plain(path.clone()))
-                                            .child(path.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(unit(font::SMALL))
-                                            .text_color(theme::faint())
-                                            .child(error.clone()),
-                                    )
-                            },
-                        ),
-                    )
-                })
-                .children(finished.history_error.as_ref().map(|error| {
-                    div()
-                        .text_color(theme::danger())
-                        .child(format!("The history could not be saved: {error}"))
-                }))
-                .child(
-                    div().flex().justify_end().child(
-                        ui::button("done", "Done", ButtonKind::Primary, true)
-                            .tip(
-                                Tooltip::new("Close this summary")
-                                    .keys(&[&self.key_hint(Scope::Dialog, Key::Confirm)])
-                                    .build(),
-                            )
-                            .on_click(cx.listener(|app, _: &ClickEvent, _, cx| {
-                                app.overlays.dialog = None;
-                                cx.notify();
-                            })),
-                    ),
-                ),
+    /// The bar docked under the list while a cleanup runs, with the button that cancels it.
+    pub(super) fn render_progress(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let cleaning = self.session.cleaning.as_ref()?;
+        let stopping = cleaning.stop.load(std::sync::atomic::Ordering::Relaxed);
+        let key = self.key_hint(Scope::Gui, Key::StopDelete);
+        let total: usize = cleaning.paths.values().map(HashSet::len).sum();
+        let title = if stopping {
+            "Cancelling after the items in progress".to_owned()
+        } else {
+            format!("Deleting {}…", plural(total, "item"))
         };
-        Some(
-            div()
-                .id("scrim")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(theme::scrim())
-                .occlude()
-                .child(body)
+        let share = cleaning.tally.share(total);
+        let elapsed = cleaning.started.elapsed().as_secs();
+        let mut detail = format!(
+            "{} of {total} done · {}:{:02}",
+            cleaning.tally.done(),
+            elapsed / 60,
+            elapsed % 60
+        );
+        if cleaning.tally.freed() > 0 {
+            detail.push_str(&format!(
+                " · {} freed",
+                theme::bytes(cleaning.tally.freed())
+            ));
+        }
+        let meter = match share {
+            Some(share) => div()
+                .h(unit(size::TRACK))
+                .w_full()
+                .overflow_hidden()
+                .rounded(theme::radius_pill())
+                .bg(theme::border())
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(share))
+                        .rounded(theme::radius_pill())
+                        .bg(theme::mark(1)),
+                )
                 .into_any_element(),
-        )
+            None => chart::loader(),
+        };
+        let bar = div()
+            .id("progress-bar")
+            .debug_selector(|| "progress-bar".to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(unit(space::XL))
+            .w_full()
+            .px(unit(space::GUTTER))
+            .py(unit(space::L))
+            .border_t_1()
+            .border_color(theme::border())
+            .bg(theme::active())
+            .occlude()
+            .child(
+                div()
+                    .debug_selector(|| "toast-deleting".to_owned())
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(unit(space::S))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap(unit(space::L))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(title),
+                            )
+                            .children(share.map(|share| {
+                                ui::figure(chart::percent(share)).font_weight(FontWeight::MEDIUM)
+                            })),
+                    )
+                    .child(meter)
+                    .child(
+                        theme::tabular(div())
+                            .truncate()
+                            .text_size(unit(font::CAPTION))
+                            .text_color(theme::muted())
+                            .child(detail),
+                    ),
+            )
+            .when(!stopping, |this| {
+                this.child(
+                    self.button(
+                        "stop-delete",
+                        "Cancel",
+                        ButtonKind::Secondary,
+                        true,
+                        cx,
+                        |app, _, cx| app.stop_cleaning(cx),
+                    )
+                    .debug_selector(|| "stop-delete".to_owned())
+                    .child(ui::kbd(key.clone()))
+                    .tip(
+                        Tooltip::new("Stop deleting and keep what has not been reached yet")
+                            .keys(&[&key])
+                            .build(),
+                    ),
+                )
+            });
+        Some(ui::rise("progress-rise", true, bar))
+    }
+
+    /// What a cleanup that did not fully succeed reports, docked under the list in the place of
+    /// the selection bar.
+    pub(super) fn render_result(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Some(Dialog::Finished(finished)) = self.overlays.dialog.as_ref() else {
+            return None;
+        };
+        let title = if finished.removed > 0 {
+            finished.summary()
+        } else if finished.failures.is_empty() {
+            "Nothing was deleted".to_owned()
+        } else {
+            "Not everything was deleted".to_owned()
+        };
+        let failures =
+            finished
+                .failures
+                .iter()
+                .take(LIST_LIMIT)
+                .enumerate()
+                .map(|(index, (path, error))| {
+                    div()
+                        .id(("failure", index))
+                        .truncate()
+                        .text_size(unit(font::SMALL))
+                        .text_color(theme::soft())
+                        .tip(tooltip::plain(format!("{path}: {error}")))
+                        .child(if path.is_empty() {
+                            error.clone()
+                        } else {
+                            format!("{path} · {error}")
+                        })
+                });
+        let more = finished.failures.len().saturating_sub(LIST_LIMIT);
+        let bar = div()
+            .id("result-bar")
+            .debug_selector(|| "result-bar".to_owned())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(unit(space::XL))
+            .w_full()
+            .px(unit(space::GUTTER))
+            .py(unit(space::XL))
+            .border_t_1()
+            .border_color(theme::border())
+            .bg(theme::active())
+            .occlude()
+            .child(icon::view(Icon::Close, theme::danger()))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(unit(space::XXS))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                    .children(failures)
+                    .when(more > 0, |this| {
+                        this.child(ui::note(format!("and {more} more")))
+                    })
+                    .children(finished.history_error.as_ref().map(|error| {
+                        div()
+                            .text_size(unit(font::SMALL))
+                            .text_color(theme::danger())
+                            .child(format!("The history could not be saved: {error}"))
+                    })),
+            )
+            .child(
+                ui::button("done", "Done", ButtonKind::Primary, true)
+                    .child(ui::kbd(self.key_hint(Scope::Dialog, Key::Confirm)))
+                    .tip(
+                        Tooltip::new("Close this summary")
+                            .keys(&[&self.key_hint(Scope::Dialog, Key::Confirm)])
+                            .build(),
+                    )
+                    .on_click(cx.listener(|app, _: &ClickEvent, _, cx| {
+                        app.overlays.dialog = None;
+                        cx.notify();
+                    })),
+            );
+        Some(ui::rise("result-rise", true, bar))
     }
 
     /// The bar docked under the list that sums up the selection and deletes it. It slides out of
@@ -702,7 +800,7 @@ impl Kuizer {
             .px(unit(space::GUTTER))
             .border_t_1()
             .border_color(theme::border())
-            .bg(theme::elevated())
+            .bg(theme::active())
             .occlude()
             .when(shown < 1.0, |this| this.opacity(shown))
             .child(close)
@@ -728,7 +826,7 @@ impl Kuizer {
                             ),
                     )
                     .child(
-                        theme::mono(div())
+                        theme::tabular(div())
                             .flex()
                             .text_size(unit(font::CAPTION))
                             .text_color(theme::muted())
@@ -761,7 +859,7 @@ impl Kuizer {
                 self.button(
                     "clear",
                     "Clear",
-                    ButtonKind::Secondary,
+                    ButtonKind::Ghost,
                     ready,
                     cx,
                     |app, _, cx| app.clear_selection(cx),

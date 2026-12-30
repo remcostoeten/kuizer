@@ -518,10 +518,10 @@ pub fn refresh_folder(candidate: &mut Candidate) {
 }
 
 /// @name remove
-/// @description Moves a selected large file or old download to the trash, or previews it in
-/// dry-run mode. Refuses an item that is not marked `review`, then checks the guard and refuses
-/// an item whose size or modification time changed since it was listed (a folder is measured
-/// again). Personal files never get deleted permanently, whatever `delete.mode` says.
+/// @description Removes a selected large file or old download the way `mode` asks, or previews
+/// it in dry-run mode. Refuses an item that is not marked `review`, then checks the guard and
+/// refuses an item whose size or modification time changed since it was listed (a folder is
+/// measured again).
 ///
 /// @example
 /// big::remove(&guard, &candidate, Mode::Trash)?;

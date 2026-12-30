@@ -1,8 +1,6 @@
-use std::sync::Arc;
-
 use gpui::{
-    Animation, AnimationExt, AnyElement, Div, ElementId, FontFeatures, FontWeight, ParentElement,
-    PathBuilder, Rgba, SharedString, Stateful, Styled, canvas, div, point, prelude::*, relative,
+    Animation, AnimationExt, AnyElement, Div, ElementId, FontWeight, ParentElement, Rgba,
+    SharedString, Stateful, Styled, div, prelude::*, relative,
 };
 
 use crate::glossary::Term;
@@ -44,9 +42,9 @@ pub fn icon_button(
 impl ButtonKind {
     fn ink(self) -> Rgba {
         match self {
-            Self::Primary => theme::focus(),
+            Self::Primary => theme::on_accent(),
             Self::Secondary => theme::text(),
-            Self::Ghost => theme::muted(),
+            Self::Ghost => theme::soft(),
             Self::Danger => theme::danger(),
         }
     }
@@ -55,13 +53,13 @@ impl ButtonKind {
 fn button_base(id: impl Into<ElementId>, kind: ButtonKind, enabled: bool) -> Stateful<Div> {
     let (background, border, hover, pressed) = match kind {
         ButtonKind::Primary => (
-            theme::selected(),
-            theme::action_border(),
-            theme::selected_hover(),
-            theme::selected_pressed(),
+            theme::focus(),
+            theme::focus(),
+            theme::mix(theme::focus(), theme::background(), 0.84),
+            theme::mix(theme::focus(), theme::background(), 0.68),
         ),
         ButtonKind::Secondary => (
-            theme::control(),
+            theme::background(),
             theme::border(),
             theme::hover(),
             theme::pressed(),
@@ -73,8 +71,8 @@ fn button_base(id: impl Into<ElementId>, kind: ButtonKind, enabled: bool) -> Sta
             theme::hover(),
         ),
         ButtonKind::Danger => (
-            theme::danger_soft(),
-            theme::danger_border(),
+            theme::background(),
+            theme::border(),
             theme::danger_hover(),
             theme::danger_pressed(),
         ),
@@ -84,11 +82,13 @@ fn button_base(id: impl Into<ElementId>, kind: ButtonKind, enabled: bool) -> Sta
         .flex()
         .items_center()
         .gap(unit(space::S))
+        .flex_none()
+        .justify_center()
         .h(unit(size::CONTROL))
         .px(unit(if kind == ButtonKind::Ghost {
-            space::S
+            space::M
         } else {
-            space::INSET
+            space::L
         }))
         .rounded(theme::radius_button())
         .border_1()
@@ -124,11 +124,11 @@ pub fn check_mark(weight: f32) -> Div {
         a: color.a * weight,
         ..color
     };
-    check_box(theme::mix(theme::bar(), theme::faint(), weight)).when(weight > 0.0, |this| {
+    check_box(theme::mix(theme::bar(), theme::border_strong(), weight)).when(weight > 0.0, |this| {
         this.bg(faded(theme::bar())).child(icon::sized(
             Icon::Check,
             faded(theme::on_accent()),
-            size::GLYPH,
+            size::GLYPH + space::XXS,
         ))
     })
 }
@@ -165,41 +165,69 @@ pub fn switch(on: bool) -> Div {
         .w(unit(size::SWITCH))
         .h(unit(size::SWITCH_HEIGHT))
         .p(unit(space::XXS))
-        .rounded(theme::radius_control())
-        .border_1()
-        .border_color(if on { theme::bar() } else { theme::border() })
-        .bg(if on {
-            theme::selected()
-        } else {
-            theme::control()
-        })
+        .rounded(theme::radius_pill())
+        .bg(if on { theme::bar() } else { theme::control() })
         .child(
             div()
-                .size(unit(
-                    size::SWITCH_HEIGHT - 2. * space::XXS - 2. * size::HAIR,
-                ))
-                .rounded(theme::radius_checkbox())
-                .bg(if on { theme::bar() } else { theme::faint() }),
+                .size(unit(size::SWITCH_HEIGHT - 2. * space::XXS))
+                .rounded(theme::radius_pill())
+                .bg(if on {
+                    theme::on_accent()
+                } else {
+                    theme::soft()
+                }),
         )
 }
 
 pub fn card(title: impl Into<SharedString>) -> Div {
+    surface().child(marked_title(0, title))
+}
+
+/// The box of a card, without a title.
+pub fn surface() -> Div {
     div()
         .flex()
         .flex_col()
         .min_w_0()
         .gap(unit(space::L))
-        .px(unit(space::XL))
-        .pt(unit(space::L))
-        .pb(unit(space::XL))
+        .px(unit(space::GUTTER))
+        .py(unit(space::XL))
         .rounded(theme::radius_panel())
-        .bg(theme::panel())
+        .bg(theme::card())
         .border_1()
         .border_color(theme::border())
-        .child(self::title(title))
 }
 
-/// The title of a panel or a dialog, in the light serif.
+/// @name marked_title
+/// @description A card title behind a small gradient square. `mark` picks the gradient.
+///
+/// @example
+/// ui::marked_title(1, "Disk usage")
+pub fn marked_title(mark: usize, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(unit(space::INSET))
+        .child(
+            div()
+                .flex_none()
+                .size(unit(size::ICON - space::XXS))
+                .rounded(theme::radius_tag())
+                .bg(theme::mark(mark)),
+        )
+        .child(
+            div()
+                .text_size(unit(font::BODY))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .child(text.into()),
+        )
+}
+
+pub use crate::theme::tabular;
+
+/// The title of a panel or a dialog.
 pub fn title(text: impl Into<SharedString>) -> Div {
     theme::display(div())
         .text_size(unit(font::TITLE))
@@ -225,9 +253,9 @@ pub fn section_header(title: impl Into<SharedString>, end: impl IntoElement) -> 
         .child(end)
 }
 
-/// A count or total next to a title, in the smallest monospace type.
+/// A count or total next to a title, in the smallest type.
 pub fn note(text: impl Into<SharedString>) -> Div {
-    theme::mono(div())
+    tabular(div())
         .flex_none()
         .text_size(unit(font::TINY))
         .text_color(theme::faint())
@@ -236,7 +264,7 @@ pub fn note(text: impl Into<SharedString>) -> Div {
 
 /// A note that holds a folder path and is cut short when there is no room for it.
 pub fn caption_path(text: impl Into<SharedString>) -> Div {
-    theme::mono(div())
+    tabular(div())
         .flex_initial()
         .min_w_0()
         .truncate()
@@ -246,108 +274,41 @@ pub fn caption_path(text: impl Into<SharedString>) -> Div {
 }
 
 /// @name frame
-/// @description A panel inside a second hairline border with a cross on each corner.
+/// @description A card whose content reaches its edges, for tables and lists of rows.
 ///
 /// @example
 /// ui::frame(div().child(rows))
 pub fn frame(content: Div) -> Div {
-    const REACH: f32 = 7.;
-    let cross = || {
-        theme::mono(div())
-            .absolute()
-            .text_size(unit(font::BODY))
-            .line_height(unit(font::BODY))
-            .text_color(theme::faint())
-            .child("+")
-    };
     div()
-        .relative()
         .flex()
         .flex_col()
         .min_w_0()
-        .p(unit(space::XS - size::HAIR))
-        .rounded(theme::radius_dialog())
+        .overflow_hidden()
+        .rounded(theme::radius_panel())
         .border_1()
         .border_color(theme::border())
-        .child(
-            content
-                .flex()
-                .flex_col()
-                .flex_1()
-                .rounded(theme::radius_tag())
-                .border_1()
-                .border_color(theme::border())
-                .bg(theme::panel()),
-        )
-        .child(cross().top(unit(-REACH)).left(unit(-REACH / 2.)))
-        .child(cross().top(unit(-REACH)).right(unit(-REACH / 2.)))
-        .child(cross().bottom(unit(-REACH)).left(unit(-REACH / 2.)))
-        .child(cross().bottom(unit(-REACH)).right(unit(-REACH / 2.)))
-}
-
-/// @name hatch
-/// @description A hatched band that separates two parts of a page, with its number and name at
-/// the right end.
-///
-/// @example
-/// ui::hatch("01 / RECLAIM")
-pub fn hatch(label: impl Into<SharedString>) -> Div {
-    let lines = canvas(
-        |_, _, _| {},
-        |area, (), window, _| {
-            let rem = window.rem_size();
-            let step = unit(size::HATCH_STEP).to_pixels(rem);
-            let mut path = PathBuilder::stroke(unit(size::HAIR / 2.).to_pixels(rem));
-            let mut x = area.left() - area.size.height;
-            while x < area.right() {
-                path.move_to(point(x, area.bottom()));
-                path.line_to(point(x + area.size.height, area.top()));
-                x += step;
-            }
-            if let Ok(path) = path.build() {
-                window.paint_path(path, theme::border());
-            }
-        },
-    )
-    .absolute()
-    .size_full();
-    div()
-        .relative()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_end()
-        .h(unit(size::HATCH))
-        .pr(unit(space::XL))
-        .overflow_hidden()
-        .border_t_1()
-        .border_b_1()
-        .border_color(theme::border())
-        .child(lines)
-        .child(
-            note(label)
-                .relative()
-                .px(unit(space::M))
-                .bg(theme::background()),
-        )
+        .bg(theme::card())
+        .child(content.flex().flex_col().flex_1())
 }
 
 pub fn heading(title: impl Into<SharedString>) -> Div {
     theme::label(div())
         .text_color(theme::faint())
-        .child(title.into().to_uppercase())
+        .font_weight(FontWeight::MEDIUM)
+        .child(title.into())
 }
 
 /// @name caption
-/// @description A small upper case label in the monospace typeface, as group names, column
-/// headings and figure captions are set.
+/// @description A small muted label, as group names, column headings and figure captions are
+/// set.
 ///
 /// @example
 /// ui::caption("Reclaimable")
 pub fn caption(text: impl Into<SharedString>) -> Div {
     theme::label(div())
         .text_color(theme::faint())
-        .child(text.into().to_uppercase())
+        .font_weight(FontWeight::MEDIUM)
+        .child(text.into())
 }
 
 pub fn stat(
@@ -483,12 +444,29 @@ pub fn appear(
 }
 
 pub fn safety_label(id: impl Into<ElementId>, review: bool) -> Stateful<Div> {
-    let (label, tone, term) = if review {
-        ("review", Tone::Review, Term::Review)
+    let (label, term) = if review {
+        ("Review", Term::Review)
     } else {
-        ("safe", Tone::Safe, Term::Safe)
+        ("Safe", Term::Safe)
     };
-    tag(id, label, tone).tip(tooltip::term(term))
+    let color = if review { theme::review() } else { theme::ok() };
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(unit(space::S))
+        .text_size(unit(font::SMALL))
+        .text_color(theme::soft())
+        .child(
+            div()
+                .flex_none()
+                .size(unit(size::DOT + space::XXS))
+                .rounded(theme::radius_pill())
+                .bg(color),
+        )
+        .child(label)
+        .tip(tooltip::term(term))
 }
 
 pub fn segment(
@@ -570,7 +548,7 @@ pub fn kbd(key: impl Into<SharedString>) -> Div {
 
 /// A key badge on a filled control, in the colors that read on that fill.
 pub fn kbd_on(key: impl Into<SharedString>, fill: Rgba, color: Rgba) -> Div {
-    theme::mono(div())
+    tabular(div())
         .flex()
         .flex_none()
         .items_center()
@@ -579,8 +557,6 @@ pub fn kbd_on(key: impl Into<SharedString>, fill: Rgba, color: Rgba) -> Div {
         .h(unit(size::KEY))
         .px(unit(space::XS))
         .rounded(theme::radius_tag())
-        .border_1()
-        .border_color(theme::border())
         .bg(fill)
         .text_color(color)
         .text_size(unit(font::TINY))
@@ -596,7 +572,7 @@ pub enum Tone {
 }
 
 pub fn tag(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone) -> Stateful<Div> {
-    theme::mono(div())
+    tabular(div())
         .id(id)
         .flex()
         .flex_none()
@@ -604,39 +580,24 @@ pub fn tag(id: impl Into<ElementId>, label: impl Into<SharedString>, tone: Tone)
         .h(unit(size::BADGE))
         .px(unit(space::S - size::HAIR))
         .rounded(theme::radius_tag())
-        .border_1()
-        .border_color(theme::border())
         .bg(theme::kbd())
         .text_size(unit(font::TINY))
         .text_color(match tone {
-            Tone::Neutral | Tone::Safe => theme::muted(),
+            Tone::Neutral => theme::soft(),
+            Tone::Safe => theme::ok(),
             Tone::Review => theme::review(),
             Tone::Danger => theme::danger(),
         })
         .child(label.into())
 }
 
-/// @name tabular
-/// @description Gives digits a fixed width, so sizes and counts line up in columns and do not
-/// shift while they change.
-///
-/// @example
-/// ui::tabular(div().child(theme::bytes(bytes)))
-pub fn tabular<E: Styled>(mut element: E) -> E {
-    element
-        .text_style()
-        .get_or_insert_with(Default::default)
-        .font_features = Some(FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
-    element
-}
-
 /// @name figure
-/// @description A size or count in a table or the sidebar: monospace and right aligned.
+/// @description A size or count in a table or the sidebar: tabular and right aligned.
 ///
 /// @example
 /// ui::figure(theme::bytes(bytes))
 pub fn figure(value: impl Into<SharedString>) -> Div {
-    theme::mono(div())
+    tabular(div())
         .flex_none()
         .text_right()
         .text_size(unit(font::CAPTION))
@@ -666,23 +627,15 @@ pub fn nav_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .flex()
         .flex_none()
         .items_center()
-        .gap(unit(space::M))
+        .gap(unit(space::L))
         .h(unit(size::NAV))
-        .px(unit(space::M))
+        .px(unit(space::L))
         .rounded(theme::radius_control())
-        .border_1()
-        .border_color(if active {
-            theme::selected_border()
-        } else {
-            theme::transparent()
-        })
         .cursor_pointer()
-        .text_color(if active {
-            theme::focus()
-        } else {
-            theme::muted()
+        .text_color(if active { theme::text() } else { theme::soft() })
+        .when(active, |this| {
+            this.bg(theme::active()).font_weight(FontWeight::MEDIUM)
         })
-        .when(active, |this| this.bg(theme::selected()))
         .when(!active, |this| {
             this.hover(|style| style.bg(theme::control()).text_color(theme::text()))
                 .active(|style| style.bg(theme::hover()))
@@ -704,10 +657,8 @@ pub fn toolbar() -> Div {
         .gap_x(unit(space::L))
         .gap_y(unit(space::XS))
         .min_h(unit(size::toolbar()))
-        .px(unit(space::GUTTER))
+        .px(unit(space::PAGE))
         .py(unit(space::bar_y()))
-        .border_b_1()
-        .border_color(theme::border())
         .text_color(theme::muted())
 }
 

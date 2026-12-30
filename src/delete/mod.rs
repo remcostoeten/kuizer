@@ -15,7 +15,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 pub use confirm::{Confirmation, Risk};
-pub use executor::{Batch, Executor, Job, Remover, Report};
+pub use executor::{Batch, Executor, Job, Remover, Report, Steps};
 pub use guard::{Guard, Refusal};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +87,19 @@ impl Target {
             path,
             identity,
             allow_symlink: false,
+        }
+    }
+
+    /// @name Target::link
+    /// @description Targets a symlink itself. Removing it unlinks the link and never follows it.
+    ///
+    /// @example
+    /// let target = Target::link(path, identity);
+    pub(crate) fn link(path: PathBuf, identity: Option<(u64, u64)>) -> Self {
+        Self {
+            path,
+            identity,
+            allow_symlink: true,
         }
     }
 

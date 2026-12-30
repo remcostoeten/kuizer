@@ -580,10 +580,10 @@ impl Kuizer {
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(head(col::M, "Tool", Term::Tool))
-            .when(apps, |this| this.child(column(col::S).child("GROUP")))
-            .child(column(col::XXL).child("CACHE"))
+            .when(apps, |this| this.child(column(col::S).child("Group")))
+            .child(column(col::XXL).child("Cache"))
             .child(head(col::XS, "Changed", Term::Changed).text_right())
-            .child(div().flex_1().child("PATH"));
+            .child(div().flex_1().child("Path"));
         let total = report
             .caches
             .iter()
@@ -692,8 +692,8 @@ impl Kuizer {
         let header = table_header()
             .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
-            .child(column(col::M).text_right().child("ITEMS"))
-            .child(div().flex_1().child("PATH"));
+            .child(column(col::M).text_right().child("Items"))
+            .child(div().flex_1().child("Path"));
         let empty = if report.options.trash {
             "The trash is empty"
         } else {
@@ -758,9 +758,9 @@ impl Kuizer {
             .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
-            .child(column(col::M).child("PASSWORD"))
-            .child(column(col::XXL).child("NAME"))
-            .child(div().flex_1().child("NOTE"));
+            .child(column(col::M).child("Password"))
+            .child(column(col::XXL).child("Name"))
+            .child(div().flex_1().child("Note"));
         let empty = if !report.options.system {
             "System caches were skipped for this scan".to_owned()
         } else if report.system_issues.is_empty() {
@@ -871,9 +871,9 @@ impl Kuizer {
         let header = table_header()
             .child(div().w(unit(size::CHECK)))
             .child(head(col::M, "Size", Term::Size).text_right())
-            .child(column(col::XS).text_right().child("MODIFIED"))
-            .child(column(col::XL).child("KIND"))
-            .child(div().flex_1().child("PATH"));
+            .child(column(col::XS).text_right().child("Modified"))
+            .child(column(col::XL).child("Kind"))
+            .child(div().flex_1().child("Path"));
         let empty = if report.options.big {
             "No large files or old downloads found. The window looks in the scanned folders and Downloads; kuizer big searches the whole home folder"
         } else {
@@ -940,8 +940,8 @@ impl Kuizer {
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(head(col::S, "Tool", Term::Tool))
-            .child(column(col::WIDE).child("VERSION"))
-            .child(div().flex_1().child("PATH"));
+            .child(column(col::WIDE).child("Version"))
+            .child(div().flex_1().child("Path"));
         let empty = if report.options.toolchains {
             "No installed toolchain versions found"
         } else {
@@ -1061,8 +1061,8 @@ impl Kuizer {
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::S, "Safety", Term::Safety))
             .child(head(col::S, "Engine", Term::Engine))
-            .child(column(col::L).child("OBJECT"))
-            .child(div().flex_1().child("NAME"));
+            .child(column(col::L).child("Object"))
+            .child(div().flex_1().child("Name"));
         let empty = if !report.options.docker {
             "Docker and Podman were skipped for this scan".to_owned()
         } else if report.docker_issues.is_empty() {

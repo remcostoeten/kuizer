@@ -66,10 +66,10 @@ verify = false
 # are skipped unless this is true; a scan root inside one still looks there.
 include_hidden = false
 
-# mode = "permanent" deletes for good. mode = "trash" moves project artifacts and caches to
-# the trash, where `kuizer restore` can bring them back; toolchains, Docker objects, git
-# branches and emptying the trash are always permanent, and large files and old downloads
-# always go to the trash, whatever the mode. With confirm = false the CLI and TUI delete safe
+# mode = "permanent" deletes everything for good. mode = "trash" moves project artifacts,
+# caches, large files and old downloads to the trash, where `kuizer restore` can bring them
+# back; toolchains, Docker objects, git branches and emptying the trash are always permanent.
+# With confirm = false the CLI and TUI delete safe
 # items straight away; review items and projects with uncommitted changes still ask.
 [delete]
 mode = "permanent"
@@ -102,8 +102,9 @@ mascot = true
 sidebar = "expanded"
 # "dark" or "light". The light theme uses an off-white background.
 theme = "dark"
-# "orange", "purple", "blue", "teal" or "pink": the color of the selection, the focus outline and the bars.
-accent = "orange"
+# "neutral", "orange", "purple", "blue", "teal" or "pink": the color of the selection, the focus and
+# the main action. "neutral" is white in the dark theme and near black in the light one.
+accent = "neutral"
 # "comfortable" or "compact": compact uses shorter list rows and less vertical padding.
 density = "compact"
 # Minimize, maximize and close buttons in the GUI title bar, on Linux. "auto" shows them unless the

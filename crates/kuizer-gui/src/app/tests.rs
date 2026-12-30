@@ -341,27 +341,14 @@ fn a_scan_shows_its_progress_then_charts_with_tooltips(cx: &mut TestAppContext) 
     view.read_with(cx, |app, _| assert!(!app.busy()));
     cx.update(|window, cx| window.draw(cx).clear());
     assert!(cx.debug_bounds("chart-ages").is_some());
-    let segment = cx
-        .debug_bounds("disk-0")
-        .expect("the safe artifacts segment");
-    cx.simulate_event(MouseMoveEvent {
-        position: segment.center(),
-        pressed_button: None,
-        modifiers: Modifiers::default(),
-    });
+    let part = cx
+        .debug_bounds("disk-part-0")
+        .expect("the safe to remove part of the disk card");
+    cx.simulate_mouse_move(part.center(), None, Modifiers::default());
     cx.executor().advance_clock(Duration::from_millis(700));
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear());
     assert!(cx.debug_bounds("tooltip").is_some());
-    let legend = cx
-        .debug_bounds("disk-legend-2")
-        .expect("the global caches legend item");
-    cx.simulate_mouse_move(legend.center(), None, Modifiers::default());
-    cx.executor().advance_clock(Duration::from_millis(700));
-    cx.run_until_parked();
-    cx.update(|window, cx| window.draw(cx).clear());
-    let tip = cx.debug_bounds("tooltip").expect("the legend tooltip");
-    assert!(tip.origin.y >= legend.bottom());
 }
 
 #[gpui::test]
@@ -1331,6 +1318,7 @@ fn large_files_ask_for_confirmation_inside(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, base.join("recent"));
     view.update(cx, |app, _| {
         app.session.options.big = true;
+        app.config.delete.mode = DeleteMode::Trash;
         app.config.big.min_size = kuizer::units::ByteSize(100_000);
         app.config.big.downloads = false;
     });
@@ -1419,6 +1407,7 @@ fn the_disk_explorer_opens_folders_and_trashes_one_entry_inside(cx: &mut TestApp
     std::fs::write(&video, vec![3u8; 3_000_000]).unwrap();
     std::fs::write(root.join("disk.iso"), vec![4u8; 1_500_000]).unwrap();
     let (view, cx) = open(cx, base.join("recent"));
+    view.update(cx, |app, _| app.config.delete.mode = DeleteMode::Trash);
     type_text(cx, &root.display().to_string());
     cx.simulate_keystrokes("enter");
     wait_for_refresh(&view, cx);

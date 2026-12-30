@@ -52,8 +52,8 @@ impl Kuizer {
             }));
         let header = table_header()
             .child(head(col::XS, "Run", Term::Run))
-            .child(column(col::XL).child("STARTED"))
-            .child(column(col::S).text_right().child("ITEMS"))
+            .child(column(col::XL).child("Started"))
+            .child(column(col::S).text_right().child("Items"))
             .child(head(col::M, "Size", Term::Size).text_right())
             .child(head(col::M, "Mode", Term::Mode))
             .child(head(col::L, "Trash", Term::Restore))
@@ -62,7 +62,7 @@ impl Kuizer {
                     .id("Command")
                     .flex_1()
                     .tip(tooltip::term(Term::Command))
-                    .child("COMMAND"),
+                    .child("Command"),
             );
         let toolbar = self
             .list_toolbar(cx)

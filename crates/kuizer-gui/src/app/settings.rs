@@ -138,7 +138,7 @@ impl Setting {
             Self::RoutesEnabled => "Use keyboard shortcuts to open sidebar sections.",
             Self::RouteHints => "Key badges in the sidebar and in the section tooltips.",
             Self::Trash => {
-                "Project artifacts and caches go to the trash and History can restore them. Off deletes them for good. Toolchains, Docker objects and git branches are always deleted for good."
+                "Project artifacts, caches, large files and disk entries go to the trash and History can restore them. Off deletes them for good. Toolchains, Docker objects and git branches are always deleted for good."
             }
             Self::CrossDevice => {
                 "Allow deletion from a different filesystem, including mounted folders."
@@ -2003,7 +2003,7 @@ impl Kuizer {
             .min_w_0()
             .gap(unit(space::XXS))
             .child(
-                theme::mono(div())
+                theme::tabular(div())
                     .font_weight(FontWeight::MEDIUM)
                     .child(key.name()),
             )

@@ -37,12 +37,10 @@ use kuizer::config::Config;
 
 use crate::app::Kuizer;
 
-const BUNDLED_FONTS: [&[u8]; 5] = [
-    include_bytes!("../assets/fonts/Figtree-Regular.ttf"),
-    include_bytes!("../assets/fonts/Figtree-Medium.ttf"),
-    include_bytes!("../assets/fonts/Figtree-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../assets/fonts/Newsreader-Light.ttf"),
+const BUNDLED_FONTS: [&[u8]; 3] = [
+    include_bytes!("../assets/fonts/Geist-Regular.ttf"),
+    include_bytes!("../assets/fonts/Geist-Medium.ttf"),
+    include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
 ];
 
 fn register_fonts(cx: &App) {

@@ -6,6 +6,21 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-30
+
+### Changed
+
+- The desktop app has a new look: near-black surfaces, one sans typeface (Geist) instead of the serif titles and monospace figures, the main view set in a panel beside the sidebar, an overview with a ring chart and a disk meter, and a failed cleanup reported in a bar under the list instead of a dialog.
+- A running cleanup shows a progress bar under the list with the items done, the space freed, the time taken and a Cancel button (Esc). Cancelling also stops the emptying of the trash partway.
+- `appearance.accent` has a new default, `neutral` (white in the dark theme). Set it to `orange` for the old color.
+- Large files, old downloads and disk explorer entries follow `delete.mode` like every other source: deleted for good by default, moved to the trash only with `delete.mode = "trash"` or "Move to the trash" in the desktop app settings. They used to go to the trash whatever the setting said.
+
+### Fixed
+
+- After a cleanup moves items to the trash, the desktop app measures the trash again, so the Trash section and its sidebar size grow right away instead of after the next scan.
+- Emptying the trash removes symlinks too, without touching what they point to. One link used to stay behind and mark the whole trash as not deleted.
+- The desktop app no longer says "Nothing was deleted" when part of a cleanup failed, and it measures the trash again after a failed emptying.
+
 ## [0.3.11] - 2026-12-18
 
 ### Added

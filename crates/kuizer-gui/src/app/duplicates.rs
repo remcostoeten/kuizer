@@ -301,7 +301,7 @@ impl Kuizer {
                 .tip(tooltip::term(Term::FilesCompared)),
             );
         let header = table_header()
-            .child(div().flex_1().child("FILE"))
+            .child(div().flex_1().child("File"))
             .child(head(col::L, "Changed", Term::Changed).text_right());
         let count = self.listed(Tab::Duplicates).lines.len();
         let list = self
@@ -396,7 +396,7 @@ impl Kuizer {
                                     ),
                             )
                             .child(
-                                theme::mono(column(col::XL))
+                                theme::tabular(column(col::XL))
                                     .text_right()
                                     .text_size(unit(font::CAPTION))
                                     .text_color(theme::muted())

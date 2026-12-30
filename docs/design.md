@@ -1,6 +1,6 @@
 # kuizer design
 
-Status: the CLI, the Ratatui TUI and the GPUI desktop app (`kuizer-gui`) are shipped on Linux and macOS: the disk usage explorer, tool, app, browser and system caches, the trash, system package cleanup, large files and old downloads, project artifacts, toolchains, Docker/Podman, git repositories, duplicates and `duplicates link`, `--idle`, policies, HTML reports and dashboard, guarded deletion (permanent by default, opt-in trash), deletion history with ids, `restore`, a shared `[keys]` table and a JSON schema file. `trash`, `system` and `big` have no TUI view; the TUI disk tab browses the `usage` tree and moves entries to the trash. Still open from this spec: `--idle` on non-project sources.
+Status: the CLI, the Ratatui TUI and the GPUI desktop app (`kuizer-gui`) are shipped on Linux and macOS: the disk usage explorer, tool, app, browser and system caches, the trash, system package cleanup, large files and old downloads, project artifacts, toolchains, Docker/Podman, git repositories, duplicates and `duplicates link`, `--idle`, policies, HTML reports and dashboard, guarded deletion (permanent by default, opt-in trash), deletion history with ids, `restore`, a shared `[keys]` table and a JSON schema file. `trash`, `system` and `big` have no TUI view; the TUI disk tab browses the `usage` tree and removes entries. Still open from this spec: `--idle` on non-project sources.
 
 ## 1. Product specification
 
@@ -12,7 +12,7 @@ Principles:
 - Measuring disk usage reaches further than cleaning: protected folders are measured so the sizes add up, and are marked view-only. The disk explorer and `kuizer usage` measure the whole disk that holds the scanned folders (`scan.whole_disk`) but remove only inside the scanned folders. Folders the user may not open are counted as `locked` and shown as needing root.
 - A candidate needs evidence, not just a name. `dist` is only a candidate next to a `package.json`; `target` only next to a `Cargo.toml` and with Cargo's own `CACHEDIR.TAG` or `.rustc_info.json` inside.
 - Every candidate carries a safety level. A regenerable item can be `safe`: the tool or app that owns it recreates it. `review` means a person should look first. Bulk actions select `safe` only unless the user widens them.
-- Personal files (`big`: large files and old downloads) cannot be regenerated. They are always `review`, so no default or safe selection includes them: `kuizer big --clean` removes nothing without `--select`. Removing them always asks for confirmation (unless `--yes` or `--count N` is passed), the core checks size and modification time again, and they always move to the trash.
+- Personal files (`big`: large files and old downloads) cannot be regenerated. They are always `review`, so no default or safe selection includes them: `kuizer big --clean` removes nothing without `--select`. Removing them always asks for confirmation (unless `--yes` or `--count N` is passed), and the core checks size and modification time again. Like other sources they follow `delete.mode`.
 - The trash is listed as `safe` although its contents cannot be regenerated. Emptying it is a separate command and is always permanent.
 - The UI stays responsive while the filesystem is slow. Results stream in as they are found and sized.
 - Defaults are conservative: no symlink following, no crossing filesystems, virtual and network filesystems skipped.
@@ -29,9 +29,9 @@ Every item comes from a source, and every source has the same verbs, filters, se
 | `duplicates` | groups of files with identical contents | no deletion; `duplicates link` replaces copies with reflinks or hard links |
 | `trash` | the user's home trash folder | yes, `trash --clean` empties it, always permanently |
 | `system` | package manager caches, disabled snap revisions, unused Flatpak runtimes, the systemd journal | yes, `system clean`, through each tool's own command, always permanently |
-| `big` | large files, and old files and folders in Downloads, all `review` | yes, `big --clean`, always to the trash |
+| `big` | large files, and old files and folders in Downloads, all `review` | yes, `big --clean`, trash mode applies |
 
-`usage` is not a removal source: it measures folders and files into a tree. An entry picked from that tree is removed as a large file through `explore`, which always moves it to the trash.
+`usage` is not a removal source: it measures folders and files into a tree. An entry picked from that tree is removed as a large file through `explore`, following `delete.mode`.
 
 Non-goals for 1.0: a daemon, cloud storage, Windows-specific caches before the platform layer exists. Scheduled cleanup is out of scope; run `kuizer clean --policy NAME --yes` from cron or a timer you manage.
 
@@ -184,7 +184,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `duplicates.threads` | `0` | Hashing threads (`0` = automatic) |
 | `duplicates.verify` | `false` | Compare matched files byte by byte after hashing |
 | `duplicates.include_hidden` | `false` | Look inside hidden home folders and tool-managed cache and toolchain folders |
-| `delete.mode` | `permanent` | `permanent` deletes for good, `trash` moves project artifacts and caches to the trash. Toolchains, Docker objects, git branches and emptying the trash are always permanent. Large files and old downloads always go to the trash |
+| `delete.mode` | `permanent` | `permanent` deletes for good, `trash` moves project artifacts, caches, large files and old downloads to the trash. Toolchains, Docker objects, git branches and emptying the trash are always permanent |
 | `delete.confirm` | `true` | Ask before deleting in the CLI and the TUI. `review` items and projects with uncommitted changes always ask |
 | `delete.protected` | `[]` | Extra directories the deletion guard refuses, with everything under them; `~` expands. An entry that is not an existing absolute directory is warned and skipped. Built-in protections cannot be removed |
 | `delete.cross_device` | `false` | Allow deleting a selected directory across a filesystem boundary, including a mount point |
@@ -197,7 +197,7 @@ File: `~/.config/kuizer/config.toml` (`kuizer config path`). Every key is option
 | `appearance.mascot` | `true` | Show the broom in the GUI: on the start screen, sweeping while the first results come in, and in lists with nothing to clean |
 | `appearance.sidebar` | `expanded` | `expanded` shows the GUI sidebar with labels, `collapsed` opens it as a strip of icons |
 | `appearance.theme` | `dark` | `dark` or `light` color theme in the GUI |
-| `appearance.accent` | `orange` | `orange`, `purple`, `blue`, `teal` or `pink`: the color of the selection, the focus outline and the bars in the GUI |
+| `appearance.accent` | `neutral` | `neutral`, `orange`, `purple`, `blue`, `teal` or `pink`: the color of the selection, the focus and the main action in the GUI. `neutral` is white in the dark theme and near black in the light one |
 | `appearance.density` | `compact` | `comfortable` or `compact`: `compact` uses shorter list rows and less vertical padding |
 | `appearance.window_controls` | `auto` | Minimize, maximize and close buttons in the GUI title bar on Linux: `auto` shows them unless the system reports that it draws the title bar, `always` shows them in that case too, `never` hides them |
 | `appearance.zoom` | `100` | GUI interface size in percent, 50 to 200, rounded to steps of ten. The zoom shortcuts change it and save it here |
@@ -314,7 +314,7 @@ kuizer system clean     [REMOVAL]                  run each selected tool's clea
 kuizer big              [PATHS...]                 list large files and old downloads
     --min-size SIZE                                smallest large file [big.min_size]
     --limit N                                      [big.limit]
-    --clean [REMOVAL]                              move selected files to the trash; selects nothing without --select
+    --clean [REMOVAL]                              remove selected files; selects nothing without --select
     --count N                                      confirm with the exact selected count instead of the prompt
 
 kuizer duplicates [PATHS...] --min-size SIZE --verify --limit N    report only; `deduplicate` is an alias
@@ -369,13 +369,13 @@ A source other than projects is a subcommand whose bare form lists. `cache`, `to
 
 The built-in catalog includes `android-avd-config` (`review`, Android Virtual Device images under the config folder), `electron-builder-cache`, `cypress-cache` (`review`), `debuginfod-cache`, `chrome-headless-cache`, `dotslash-cache`, `codex-runtimes` (`review`), and on macOS `telegram-cache-macos` (`review`) and `homebrew-logs`. Each Flatpak app cache is listed as `flatpak:<app-id>` and labelled with the app's name; `--select flatpak-app-caches` still matches all of them.
 
-`trash` inspects the home trash: `Trash` in the user data directory on Linux (`~/.local/share/Trash` by default) and `~/.Trash` on macOS. Trash folders on other mounts are not listed. `trash --clean` empties the folder permanently through the guard and keeps the folder structure. A symlink directly inside it stays and is reported. Emptied items can no longer be restored.
+`trash` inspects the home trash: `Trash` in the user data directory on Linux (`~/.local/share/Trash` by default) and `~/.Trash` on macOS. Trash folders on other mounts are not listed. `trash --clean` empties the folder permanently through the guard and keeps the folder structure. A symlink inside it is removed like any other item, and its target is never touched. Emptied items can no longer be restored.
 
 `system` reports the pacman, APT, DNF and Zypper package caches, disabled snap revisions, unused Flatpak runtimes (without a size), what `brew cleanup --dry-run` would free and the journal's disk usage. The listing changes nothing and never asks for root.
 
 `system clean` deletes no files itself. It lists the item's manager again, refuses an item that is gone, and runs that tool's command: `paccache -rk<pacman_keep>` or `pacman -Sc`, `apt-get clean`, `dnf clean packages`, `zypper clean --all`, `flatpak uninstall --unused`, `snap remove --revision`, `brew cleanup` or `journalctl --vacuum-size`. `--select` takes a manager name or an item id, and the default is the `safe` items; snap revisions and the journal are `review`. A command that needs root is wrapped in `sudo` or `pkexec` according to `system.escalate`, one command at a time, and its program comes only from `/usr/bin`, `/usr/sbin`, `/bin` or `/sbin`. When no way to escalate is available, the item fails with the command to run by hand. Homebrew and Flatpak run as the user, and Homebrew is refused as root.
 
-`big` searches the given paths, else `big.roots`, else the home folder, for files of at least `big.min_size` outside project artifacts, excluded paths and protected app data. With `big.downloads` it adds files and folders directly inside the Downloads folder that are older than `big.downloads_age` and at least `big.downloads_min_size`; a path found both ways is listed once as `old-download`. `big --clean` selects from the first `limit` results with `--select large-file`, `old-download` or `all`. It asks for confirmation, also with `delete.confirm = false`, unless `--yes` or a matching `--count N` is passed. Right before each removal the core refuses an item whose size or modification time changed since it was listed, then moves it to the trash whatever `delete.mode` says.
+`big` searches the given paths, else `big.roots`, else the home folder, for files of at least `big.min_size` outside project artifacts, excluded paths and protected app data. With `big.downloads` it adds files and folders directly inside the Downloads folder that are older than `big.downloads_age` and at least `big.downloads_min_size`; a path found both ways is listed once as `old-download`. `big --clean` selects from the first `limit` results with `--select large-file`, `old-download` or `all`. It asks for confirmation, also with `delete.confirm = false`, unless `--yes` or a matching `--count N` is passed. Right before each removal the core refuses an item whose size or modification time changed since it was listed, then removes it the way `delete.mode` says.
 
 The core classifies a large file by its extension as video, archive, disk image, installer, AI model, audio or other (`big::FileKind`). The desktop app filters its Large files section by these kinds.
 
@@ -385,7 +385,7 @@ The core classifies a large file by its extension as video, archive, disk image,
 
 `kuizer git` (`repos` alias) lists repositories with reclaimable loose objects (`--gc`) or merged local branches (`--branches`), and runs directly through `git` rather than the trash.
 
-`usage` measures the given directories, or the current one, with `usage::measure` and prints a tree, largest first. With `scan.whole_disk` (default on, `--whole-disk` and `--no-whole-disk` override it) it measures the top of each disk that holds them instead: the tree opens only the way down to each given directory, marked `[measured]`, and `--depth` levels below it. Each row shows size, share of the parent (for a root, of the total), name, `[protected]` on view-only folders below a root and an `other (N items)` line for what a folder holds beyond the listed entries. It walks on up to 32 threads, never follows symlinks, counts hard links once, applies `scan.exclude`, excluded mounts and filesystem types, and stays on one filesystem unless `--all-filesystems` is given. A scan root, a mount point, the home folder and protected data are view-only. `--apparent` shows and sorts by file lengths; which entries are listed is still decided by space on disk. Ctrl-C prints the partial tree and marks it cancelled. Without `--remove` it deletes nothing and records no history. `--remove PATH` skips the tree: `explore::candidate_at` measures each path and refuses a path that is not strictly inside a given directory, a mount point or a protected path; the rest goes through the shared preview, confirmation and executor as a `big` batch, so it always moves to the trash and is recorded in the history.
+`usage` measures the given directories, or the current one, with `usage::measure` and prints a tree, largest first. With `scan.whole_disk` (default on, `--whole-disk` and `--no-whole-disk` override it) it measures the top of each disk that holds them instead: the tree opens only the way down to each given directory, marked `[measured]`, and `--depth` levels below it. Each row shows size, share of the parent (for a root, of the total), name, `[protected]` on view-only folders below a root and an `other (N items)` line for what a folder holds beyond the listed entries. It walks on up to 32 threads, never follows symlinks, counts hard links once, applies `scan.exclude`, excluded mounts and filesystem types, and stays on one filesystem unless `--all-filesystems` is given. A scan root, a mount point, the home folder and protected data are view-only. `--apparent` shows and sorts by file lengths; which entries are listed is still decided by space on disk. Ctrl-C prints the partial tree and marks it cancelled. Without `--remove` it deletes nothing and records no history. `--remove PATH` skips the tree: `explore::candidate_at` measures each path and refuses a path that is not strictly inside a given directory, a mount point or a protected path; the rest goes through the shared preview, confirmation and executor as a `big` batch, so it follows `delete.mode` and is recorded in the history.
 
 ### 6.3 Idle time
 
@@ -499,8 +499,8 @@ Assets: user source code, personal files, application data. Attacker: anything t
 | A cleanup that needs root is redirected to another program or other arguments | Fixed commands per package tool, root programs only from `/usr/bin`, `/usr/sbin`, `/bin` and `/sbin`, never `$PATH`, escalation per command, the item listed again right before it runs |
 | The disk usage explorer offers protected data for deletion | Protected nodes are marked view-only, and the delete guard refuses them |
 | Cache removed while its app runs | A catalog entry whose program is running at listing time is `review`, so the default selection skips it. |
-| Personal file changed between listing and removal | `big` compares size and modification time again right before removal, refuses a changed item and only ever moves to the trash. |
-| Link inside the trash points elsewhere | Emptying never removes or follows a symlink directly in the trash; it stays and is reported. |
+| Personal file changed between listing and removal | `big` compares size and modification time again right before removal, and refuses a changed item. |
+| Link inside the trash points elsewhere | Emptying unlinks the link itself and never follows it. |
 | Virtual or network filesystems | Excluded mounts and filesystem types, no crossing by default. |
 | Hostile names (newlines, escape sequences) | Text output and TUI escape control characters (phase 2); JSON is always escaped. |
 | Huge trees or deep nesting | Iterative walks, bounded channels, cancellation. |

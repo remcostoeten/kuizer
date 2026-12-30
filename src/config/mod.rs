@@ -394,6 +394,7 @@ impl Theme {
 #[serde(rename_all = "kebab-case")]
 pub enum Accent {
     #[default]
+    Neutral,
     Orange,
     Purple,
     Blue,
@@ -402,7 +403,8 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::Neutral,
         Self::Orange,
         Self::Purple,
         Self::Blue,
@@ -417,6 +419,7 @@ impl Accent {
     /// assert_eq!(Accent::Teal.key(), "teal");
     pub const fn key(self) -> &'static str {
         match self {
+            Self::Neutral => "neutral",
             Self::Orange => "orange",
             Self::Purple => "purple",
             Self::Blue => "blue",
@@ -428,6 +431,7 @@ impl Accent {
     /// Human-readable label shown in the settings UI.
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Neutral => "White",
             Self::Orange => "Orange",
             Self::Purple => "Purple",
             Self::Blue => "Blue",

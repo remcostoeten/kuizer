@@ -1,6 +1,10 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use gpui::{FontWeight, Hsla, Pixels, Rems, Rgba, Styled, hsla, px, rems, rgb, rgba};
+use gpui::{
+    Background, FontFeatures, FontWeight, Hsla, Pixels, Rems, Rgba, Styled, hsla,
+    linear_color_stop, linear_gradient, px, rems, rgb, rgba,
+};
 use kuizer::config::{Accent, Density, Theme};
 use kuizer::detect::Category;
 use kuizer::units::ByteSize;
@@ -22,9 +26,9 @@ pub mod space {
     pub const XL: f32 = 16.;
     pub const XXL: f32 = 24.;
     /// The left and right edge shared by toolbars, lists and their footers.
-    pub const GUTTER: f32 = 22.;
+    pub const GUTTER: f32 = 20.;
     /// The left and right edge of the section title and of pages without a table.
-    pub const PAGE: f32 = 28.;
+    pub const PAGE: f32 = 22.;
     /// The inset of a sidebar item inside the sidebar.
     pub const INSET: f32 = 10.;
 
@@ -43,18 +47,15 @@ pub mod space {
 
 /// The type scale.
 pub mod font {
-    pub const TINY: f32 = 9.;
-    pub const CAPTION: f32 = 10.;
-    pub const SMALL: f32 = 11.;
-    pub const BODY: f32 = 12.;
-    pub const TITLE: f32 = 19.;
-    pub const HEADING: f32 = 24.;
-    pub const FIGURE: f32 = 24.;
-    pub const START: f32 = 32.;
-    pub const BRAND: f32 = 23.;
-    pub const DISPLAY: f32 = 56.;
-    /// The unit set after a figure at `DISPLAY`.
-    pub const DISPLAY_UNIT: f32 = 27.;
+    pub const TINY: f32 = 11.;
+    pub const CAPTION: f32 = 12.;
+    pub const SMALL: f32 = 13.;
+    pub const BODY: f32 = 14.;
+    pub const TITLE: f32 = 16.;
+    pub const HEADING: f32 = 16.;
+    pub const FIGURE: f32 = 19.;
+    pub const START: f32 = 24.;
+    pub const BRAND: f32 = 18.;
 }
 
 /// Fixed heights and widths of controls, bars and panels.
@@ -62,30 +63,28 @@ pub mod size {
     pub const HAIR: f32 = 1.;
     pub const MARKER: f32 = 2.;
     pub const DOT: f32 = 5.;
-    pub const ICON: f32 = 14.;
-    pub const CHECK: f32 = 12.;
+    pub const ICON: f32 = 16.;
+    pub const CHECK: f32 = 16.;
     pub const GLYPH: f32 = 10.;
-    pub const KEY: f32 = 16.;
-    pub const BADGE: f32 = 16.;
-    pub const CHIP: f32 = 20.;
-    pub const SEGMENT: f32 = 26.;
-    pub const CONTROL: f32 = 27.;
+    pub const KEY: f32 = 19.;
+    pub const BADGE: f32 = 19.;
+    pub const CHIP: f32 = 22.;
+    pub const SEGMENT: f32 = 30.;
+    pub const CONTROL: f32 = 34.;
     pub const INPUT: f32 = 34.;
-    pub const STATUS: f32 = 32.;
-    pub const BAR: f32 = 40.;
-    pub const SIDEBAR: f32 = 220.;
-    pub const SIDEBAR_COLLAPSED: f32 = 48.;
-    pub const METER: f32 = 27.;
-    pub const TRACK: f32 = 3.;
+    pub const STATUS: f32 = 43.;
+    pub const BAR: f32 = 54.;
+    pub const SIDEBAR: f32 = 256.;
+    pub const SIDEBAR_COLLAPSED: f32 = 64.;
+    pub const TRACK: f32 = 5.;
     /// The least a bar or a bar segment draws of a nonzero value, so it stays visible.
     pub const SLIVER: f32 = 2.;
     /// The height of the composition strip above a list.
     pub const STRIP: f32 = 6.;
     /// The width of the size bar next to a size in a table row.
-    pub const GAUGE: f32 = 44.;
+    pub const GAUGE: f32 = 96.;
     /// The narrowest the mode tag of the status bar gets, so its width holds between modes.
     pub const MODE: f32 = 56.;
-    pub const SWATCH: f32 = 6.;
     pub const LEGEND: f32 = 10.;
     pub const CARET: f32 = 14.;
     pub const COLUMNS: f32 = 97.;
@@ -99,7 +98,6 @@ pub mod size {
     pub const FILTER: f32 = 300.;
     pub const LIST: f32 = 340.;
     pub const MENU: f32 = 225.;
-    pub const DIALOG: f32 = 520.;
     /// The width of the confirmations that rise over the bottom of the list.
     pub const SUMMARY: f32 = 540.;
     /// The height of the selection bar docked under the list.
@@ -111,39 +109,33 @@ pub mod size {
     pub const CARD: f32 = 168.;
     pub const PREVIEW: f32 = 72.;
     pub const SETTINGS_NAV: f32 = 184.;
-    pub const SWITCH: f32 = 29.;
-    pub const SWITCH_HEIGHT: f32 = 16.;
+    pub const SWITCH: f32 = 36.;
+    pub const SWITCH_HEIGHT: f32 = 21.;
     /// How far below the titlebar the command palette opens.
     pub const DROP: f32 = 110.;
 
     /// The height of a sidebar item and of a row in a menu.
-    pub const NAV: f32 = 31.;
+    pub const NAV: f32 = 37.;
     /// The height of the bar with the title of a section.
-    pub const PAGE_BAR: f32 = 64.;
-    /// The height of the hatched band between two parts of the overview.
-    pub const HATCH: f32 = 24.;
-    /// The distance between two lines of a hatched band.
-    pub const HATCH_STEP: f32 = 7.;
+    pub const PAGE_BAR: f32 = 58.;
     /// The height of a named item in the overview.
     pub const WIN: f32 = 41.;
     /// The height of a bar row in the overview.
-    pub const SPACE_ROW: f32 = 28.;
+    pub const SPACE_ROW: f32 = 34.;
     /// The least room a size takes at the end of a bar row.
-    pub const FIGURE: f32 = 58.;
-    /// The height of a tick under the disk bar.
-    pub const TICK: f32 = 4.;
+    pub const FIGURE: f32 = 72.;
 
     use super::compact;
 
     /// The height of a one-line row. Every row of a virtualized list takes its height from here
     /// or from `row_tall`, so the list stays uniform.
     pub fn row() -> f32 {
-        if compact() { 28. } else { 36. }
+        if compact() { 32. } else { 48. }
     }
 
     /// The height of a row with a second line of detail.
     pub fn row_tall() -> f32 {
-        if compact() { 38. } else { 44. }
+        if compact() { 42. } else { 52. }
     }
 
     pub fn toolbar() -> f32 {
@@ -201,6 +193,7 @@ pub fn configure(theme: Theme, accent: Accent) {
 
 fn tint_of(accent: Accent) -> (u32, u32) {
     match accent {
+        Accent::Neutral => (0x00ed_eded, 0x0017_1717),
         Accent::Orange => (0x00ff_8e41, 0x00ac_4700),
         Accent::Purple => (0x0096_8dfa, 0x006c_35f5),
         Accent::Blue => (0x005a_96ff, 0x0014_63e6),
@@ -286,7 +279,7 @@ fn pick_alpha(dark: u32, light_value: u32) -> Rgba {
 }
 
 fn background_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x0011_1010, 0x00ff_ffff)
+    pick_in(theme, 0x000a_0a0a, 0x00ff_ffff)
 }
 
 pub fn background() -> Rgba {
@@ -307,11 +300,11 @@ pub fn shadow_contact() -> Hsla {
 }
 
 pub fn scrim() -> Rgba {
-    pick_alpha(0x1110_10b3, 0xffff_ffb3)
+    pick_alpha(0x0a0a_0aa3, 0xffff_ffb3)
 }
 
 fn panel_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x0016_1616, 0x00ff_ffff)
+    pick_in(theme, 0x000a_0a0a, 0x00fa_fafa)
 }
 
 /// The titlebar, the sidebar, the status bar and the inside of framed panels and fields.
@@ -319,53 +312,58 @@ pub fn panel() -> Rgba {
     panel_in(current())
 }
 
-/// Floating panels and the selection bar.
+/// The fill of a card.
+pub fn card() -> Rgba {
+    pick(0x000f_0f0f, 0x00ff_ffff)
+}
+
+/// Floating panels.
 pub fn elevated() -> Rgba {
-    pick(0x001e_1e1e, 0x00f5_f5f5)
+    pick(0x000f_0f0f, 0x00ff_ffff)
+}
+
+/// The selected row, the open section and the bar under the content.
+pub fn active() -> Rgba {
+    pick(0x0017_1717, 0x00f0_f0f0)
+}
+
+/// Text one step softer than `text`, for legends and secondary labels.
+pub fn soft() -> Rgba {
+    pick(0x00c4_c4c4, 0x003d_3d3d)
 }
 
 /// The fill of a button.
 pub fn control() -> Rgba {
-    pick(0x001e_1e1e, 0x00f0_f0f0)
+    pick(0x001c_1c1c, 0x00f0_f0f0)
 }
 
 pub fn hover() -> Rgba {
-    pick(0x0025_2525, 0x00e0_e0e0)
+    pick(0x0026_2626, 0x00e0_e0e0)
 }
 
 /// The fill under a pointer resting on a list row or a sidebar item, softer than the cursor.
 pub fn hover_row() -> Rgba {
-    pick(0x0016_1616, 0x00f5_f5f5)
+    pick(0x0014_1414, 0x00f5_f5f5)
 }
 
 /// The fill of a key badge and of a tag.
 pub fn kbd() -> Rgba {
-    pick(0x001a_1a1a, 0x00f0_f0f0)
+    pick(0x001c_1c1c, 0x00f0_f0f0)
 }
 
 /// The fill of a selected row, the open section and the main action.
 pub fn selected() -> Rgba {
-    mix(focus(), background(), 0.12)
+    mix(focus(), background(), 0.06)
 }
 
 /// `selected` under a pointer.
 pub fn selected_hover() -> Rgba {
-    mix(focus(), background(), 0.2)
-}
-
-/// `selected` while it is pressed.
-pub fn selected_pressed() -> Rgba {
-    mix(focus(), background(), 0.3)
+    mix(focus(), background(), 0.12)
 }
 
 /// The fill of a button while it is pressed.
 pub fn pressed() -> Rgba {
     pick(0x0033_3333, 0x00cf_cfcf)
-}
-
-/// The border of the open section.
-pub fn selected_border() -> Rgba {
-    mix(focus(), border(), 0.22)
 }
 
 /// The border of the main action.
@@ -380,24 +378,24 @@ pub fn focus() -> Rgba {
 
 /// The tint over the row that has the keyboard.
 pub fn cursor() -> Rgba {
-    pick_alpha(0xffff_ff0d, 0x0000_000d)
+    pick_alpha(0xffff_ff14, 0x0000_0012)
 }
 
 pub fn border() -> Rgba {
-    pick(0x002b_2b2b, 0x00d4_d4d4)
+    pick(0x001f_1f1f, 0x00e5_e5e5)
 }
 
 /// The rule between two rows of a table, softer than `border`.
 pub fn border_row() -> Rgba {
-    mix(border(), background(), 0.65)
+    border()
 }
 
 pub fn border_strong() -> Rgba {
-    pick(0x003d_3d3d, 0x00b8_b8b8)
+    pick(0x0049_4949, 0x00b8_b8b8)
 }
 
 fn text_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x00fa_fafa, 0x000a_0a0a)
+    pick_in(theme, 0x00ed_eded, 0x000a_0a0a)
 }
 
 pub fn text() -> Rgba {
@@ -405,7 +403,7 @@ pub fn text() -> Rgba {
 }
 
 fn muted_in(theme: Theme) -> Rgba {
-    pick_in(theme, 0x00a1_a1a1, 0x0069_6969)
+    pick_in(theme, 0x008a_8a8a, 0x0069_6969)
 }
 
 pub fn muted() -> Rgba {
@@ -413,7 +411,7 @@ pub fn muted() -> Rgba {
 }
 
 pub fn faint() -> Rgba {
-    pick(0x0089_8989, 0x0069_6969)
+    pick(0x008a_8a8a, 0x0069_6969)
 }
 
 pub fn bar() -> Rgba {
@@ -427,7 +425,7 @@ pub fn on_accent() -> Rgba {
 
 /// The status dot of an item that is safe to remove.
 pub fn ok() -> Rgba {
-    pick(0x003f_cf8e, 0x0015_9a5c)
+    pick(0x002f_d6b5, 0x000a_7567)
 }
 
 pub fn bar_strong() -> Rgba {
@@ -451,20 +449,15 @@ pub fn track() -> Rgba {
 }
 
 pub fn review() -> Rgba {
-    pick(0x00fa_d033, 0x0079_5700)
+    pick(0x00ff_d166, 0x0079_5700)
 }
 
 pub fn review_soft() -> Rgba {
-    pick_alpha(0xfad0_331f, 0x7957_001a)
+    pick_alpha(0xffd1_661f, 0x7957_001a)
 }
 
 pub fn danger() -> Rgba {
-    pick(0x00ff_6a86, 0x00b6_143f)
-}
-
-/// The border of the button that deletes for good.
-pub fn danger_border() -> Rgba {
-    mix(danger(), border(), 0.4)
+    pick(0x00ff_8a8a, 0x00c9_2a2f)
 }
 
 /// The fill of the button that deletes for good.
@@ -522,75 +515,111 @@ pub fn tile_selected() -> Rgba {
 }
 
 pub fn radius_button() -> Pixels {
-    px(4.)
+    px(8.)
 }
 
 pub fn radius_control() -> Pixels {
-    px(4.)
+    px(8.)
 }
 
 pub fn radius_panel() -> Pixels {
-    px(4.)
+    px(16.)
 }
 
 pub fn radius_dialog() -> Pixels {
-    px(6.)
+    px(14.)
 }
 
 /// Key badges, tags and chips.
 pub fn radius_tag() -> Pixels {
-    px(3.)
+    px(4.)
 }
 
 pub fn radius_checkbox() -> Pixels {
-    px(2.)
+    px(5.)
 }
 
 pub fn radius_dot() -> Pixels {
-    px(1.)
+    px(2.)
 }
 
 pub fn radius_pill() -> Pixels {
     px(999.)
 }
 
-pub const FONT: &str = "Figtree";
-
-/// The typeface of page titles, panel titles and the largest figures.
-pub const DISPLAY_FONT: &str = "Newsreader";
-
-/// The typeface of labels, sizes, paths and key badges.
-pub const MONO_FONT: &str = "JetBrains Mono";
+/// The one typeface of the app.
+pub const FONT: &str = "Geist";
 
 /// @name label
-/// @description Styles a small label the way table headings and card titles are set: in the
-/// monospace typeface at caption size. The caller passes the text in upper case.
+/// @description Styles a small label the way table headings and group names are set.
 ///
 /// @example
-/// theme::label(div()).child("SIZE")
+/// theme::label(div()).child("Size")
 pub fn label<E: Styled>(element: E) -> E {
-    mono(element.text_size(unit(font::CAPTION)))
+    tabular(element.text_size(unit(font::CAPTION)))
 }
 
 /// @name display
-/// @description Sets an element in the light serif used for titles and the largest figures.
+/// @description Sets an element the way titles and the largest figures are set.
 ///
 /// @example
 /// theme::display(div()).text_size(unit(font::HEADING)).child("Overview")
 pub fn display<E: Styled>(element: E) -> E {
-    element
-        .font_family(DISPLAY_FONT)
-        .font_weight(FontWeight::LIGHT)
+    tabular(element).font_weight(FontWeight::SEMIBOLD)
 }
 
-/// @name mono
-/// @description Sets an element in the monospace typeface at whatever size it already has, for
-/// paths, rule names and counts.
+/// @name tabular
+/// @description Gives digits a fixed width, so sizes and counts line up in columns and do not
+/// shift while they change.
 ///
 /// @example
-/// theme::mono(div()).child(path)
-pub fn mono<E: Styled>(element: E) -> E {
-    element.font_family(MONO_FONT)
+/// theme::tabular(div()).child(theme::bytes(bytes))
+pub fn tabular<E: Styled>(mut element: E) -> E {
+    element
+        .text_style()
+        .get_or_insert_with(Default::default)
+        .font_features = Some(FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+    element
+}
+
+/// @name chart
+/// @description The color of the chart series at `index`, repeating after the last one.
+///
+/// @example
+/// let fill = theme::chart(0);
+pub fn chart(index: usize) -> Rgba {
+    const SERIES: [u32; 7] = [
+        0x009b_5cf6,
+        0x00e6_2ee6,
+        0x00ff_8a3d,
+        0x002f_d6b5,
+        0x00ff_5c8a,
+        0x00f5_b8ff,
+        0x00ff_d166,
+    ];
+    rgb(SERIES[index % SERIES.len()])
+}
+
+/// @name mark
+/// @description The gradient of the small square in front of a card title, repeating after the
+/// last one.
+///
+/// @example
+/// let fill = theme::mark(1);
+pub fn mark(index: usize) -> Background {
+    const MARKS: [(f32, u32, u32); 5] = [
+        (135., 0x007d_f0c0, 0x00f0_a0d8),
+        (160., 0x00e6_2ee6, 0x00ff_b02e),
+        (135., 0x00ff_8a3d, 0x008b_2fc9),
+        (180., 0x00ff_2d55, 0x00ff_6ad5),
+        (135., 0x00f5_b8ff, 0x002f_d6b5),
+    ];
+    let (angle, from, to) = MARKS[index % MARKS.len()];
+    linear_gradient(
+        angle,
+        linear_color_stop(rgb(from), 0.),
+        linear_color_stop(rgb(to), 1.),
+    )
 }
 
 pub fn bytes(value: u64) -> String {

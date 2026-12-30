@@ -194,7 +194,7 @@ impl App {
             return;
         }
         let Some(node) = self.disk.current() else {
-            self.message = Some("nothing to move to the trash".to_owned());
+            self.message = Some("nothing to remove".to_owned());
             return;
         };
         let list = &self.disk;
@@ -238,7 +238,11 @@ impl App {
             ));
             return None;
         };
-        self.message = Some(format!("moving {} to the trash…", node.name));
+        self.message = Some(if Source::Big.mode(self.mode) == Mode::Trash {
+            format!("moving {} to the trash…", node.name)
+        } else {
+            format!("deleting {}…", node.name)
+        });
         self.disk.removing = Some(path);
         Some(Batch {
             source: Source::Big,

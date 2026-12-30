@@ -611,7 +611,7 @@ fn disk_refuses_protected_and_outside_entries_and_trashes_the_rest() {
     let bytes = batch.candidates[0].usage.allocated;
     app.remove_done(Removed {
         path: root.join("big"),
-        mode: Source::Big.mode(Mode::Permanent),
+        mode: Source::Big.mode(Mode::Trash),
         bytes,
         result: Ok(()),
         history_error: None,

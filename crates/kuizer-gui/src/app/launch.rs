@@ -23,7 +23,7 @@ impl Kuizer {
             .h(unit(size::INPUT))
             .px(unit(space::INSET))
             .rounded(theme::radius_control())
-            .font_family(theme::MONO_FONT)
+            .font_family(theme::FONT)
             .bg(theme::panel())
             .border_1()
             .border_color(if self.start.folder_error.is_some() {
@@ -214,7 +214,7 @@ impl Kuizer {
                                     .hover(|style| style.bg(theme::control()))
                                     .child(icon::view(Icon::Folder, theme::muted()))
                                     .child(
-                                        theme::mono(div())
+                                        theme::tabular(div())
                                             .id(("recent-path", index))
                                             .text_size(unit(font::CAPTION))
                                             .flex_1()

@@ -12,9 +12,9 @@ use futures::channel::{mpsc, oneshot};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, ClipboardItem, Context, CursorStyle, DispatchPhase, Div,
     ElementId, Entity, FocusHandle, FontWeight, KeyDownEvent, KeyUpEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, ScrollHandle,
-    ScrollWheelEvent, SharedString, Stateful, Task, UniformListScrollHandle, Window, anchored,
-    canvas, deferred, div, point, prelude::*, px, relative, uniform_list,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, PathPromptOptions, Pixels, Point,
+    ScrollHandle, ScrollWheelEvent, SharedString, Stateful, Task, UniformListScrollHandle, Window,
+    anchored, canvas, deferred, div, point, prelude::*, px, relative, uniform_list,
 };
 use kuizer::config::{Config, DeleteMode, Sidebar};
 use kuizer::detect::{Category, Safety};
@@ -138,11 +138,12 @@ struct Cleaning {
     paths: HashMap<Source, HashSet<PathBuf>>,
     started: Instant,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    tally: std::sync::Arc<model::Tally>,
     _task: Task<()>,
 }
 
 enum Notice {
-    Deleting(usize),
+    Deleting,
     Restoring { session: u64 },
     Restored(Restored),
     Failed(String),
@@ -156,7 +157,7 @@ impl Notice {
             Self::Restored(restored) => {
                 restored.problems.is_empty() && restored.history_error.is_none()
             }
-            Self::Deleting(_) | Self::Restoring { .. } | Self::Failed(_) => false,
+            Self::Deleting | Self::Restoring { .. } | Self::Failed(_) => false,
         }
     }
 }
@@ -737,7 +738,7 @@ impl Kuizer {
         let pinned = matches!(
             self.overlays.toast,
             Some(Toast {
-                notice: Notice::Deleting(_) | Notice::Restoring { .. },
+                notice: Notice::Deleting | Notice::Restoring { .. },
                 ..
             })
         );
@@ -1349,7 +1350,7 @@ impl Kuizer {
             .child(head(col::M, "Category", Term::Category))
             .child(head(col::L, "Rule", Term::Rule))
             .child(head(col::XS, "Changed", Term::Changed).text_right())
-            .child(div().relative().flex_1().child("PATH").child({
+            .child(div().relative().flex_1().child("Path").child({
                 let room = Rc::clone(&self.list.path_room);
                 canvas(
                     move |area, window, _| {
@@ -1419,7 +1420,7 @@ impl Kuizer {
                                         })
                                 })
                                 .child(
-                                    theme::mono(column(col::S))
+                                    theme::tabular(column(col::S))
                                         .id(("artifact-size", id))
                                         .text_size(unit(font::CAPTION))
                                         .flex()
@@ -1495,7 +1496,7 @@ impl Kuizer {
                                         .child(age),
                                 )
                                 .child(
-                                    theme::mono(div())
+                                    theme::tabular(div())
                                         .id(("artifact-path", id))
                                         .flex()
                                         .flex_1()
@@ -1744,7 +1745,7 @@ impl Kuizer {
         let header = table_header().child(
             div()
                 .flex_1()
-                .child("Folders that could not be read or were skipped".to_uppercase()),
+                .child("Folders that could not be read or were skipped"),
         );
         let list = self
             .table_list(
@@ -1807,7 +1808,7 @@ impl Kuizer {
                 Some(
                     self.menu_row(line, Target::Issue(issue.path.clone()), cursor.as_ref(), cx)
                         .child(
-                            theme::mono(lists::path_text(&issue.path))
+                            theme::tabular(lists::path_text(&issue.path))
                                 .id((path_id, index))
                                 .text_size(unit(font::CAPTION))
                                 .tip(tooltip::path(&issue.path)),
@@ -1855,7 +1856,6 @@ impl Render for Kuizer {
         let content = self.content_pane(cx);
         let chrome = self.chrome_view(cx);
         let dock = self.dock_view(cx);
-        let dialog = self.render_dialog(cx);
         let menu = self.render_menu(cx);
         let palette = self.render_palette(cx);
         let shortcuts = self.render_shortcuts(cx);
@@ -1864,14 +1864,13 @@ impl Render for Kuizer {
         self.region(Region::Titlebar);
         let titlebar = self.render_titlebar(window, cx);
         self.region(Region::Sidebar);
-        let sidebar = (!start).then(|| self.render_sidebar(cx));
+        let sidebar = (!start).then(|| self.render_sidebar(window, cx));
         let statusbar = (!start).then(|| self.render_statusbar());
         let root = div()
             .relative()
             .flex()
-            .flex_col()
             .size_full()
-            .bg(theme::background())
+            .bg(theme::panel())
             .text_color(theme::text())
             .font_family(self.chrome.font.clone())
             .text_size(unit(font::BODY))
@@ -1889,33 +1888,46 @@ impl Render for Kuizer {
             .on_action(cx.listener(Self::toggle_palette))
             .on_action(cx.listener(Self::quit))
             .child(wheel)
-            .child(titlebar)
+            .children(sidebar)
             .child(
-                div().flex().flex_1().min_h_0().children(sidebar).child(
-                    div()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .min_h_0()
-                        .child(content)
-                        .when(self.working(), |this| {
-                            this.child(
-                                div().absolute().top_0().left_0().right_0().child(
-                                    self.chrome
-                                        .loader
-                                        .get_or_insert_with(|| cx.new(|_| chart::Loader))
-                                        .clone(),
-                                ),
-                            )
-                        })
-                        .child(dock)
-                        .children(settings),
-                ),
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .m(unit(space::M))
+                    .when(!start, |this| this.ml_0())
+                    .overflow_hidden()
+                    .rounded(theme::radius_button())
+                    .border_1()
+                    .border_color(theme::border())
+                    .bg(theme::background())
+                    .child(titlebar)
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(content)
+                            .when(self.working(), |this| {
+                                this.child(
+                                    div().absolute().top_0().left_0().right_0().child(
+                                        self.chrome
+                                            .loader
+                                            .get_or_insert_with(|| cx.new(|_| chart::Loader))
+                                            .clone(),
+                                    ),
+                                )
+                            })
+                            .child(dock)
+                            .children(settings),
+                    )
+                    .children(statusbar),
             )
-            .children(statusbar)
-            .children(dialog)
             .children(menu)
             .children(palette)
             .children(shortcuts)
@@ -1999,7 +2011,13 @@ fn table(header: Div, body: AnyElement) -> Div {
         .flex_col()
         .flex_1()
         .min_h_0()
-        .child(header)
+        .mx(unit(space::PAGE))
+        .mb(unit(space::XL))
+        .overflow_hidden()
+        .rounded(theme::radius_control())
+        .border_1()
+        .border_color(theme::border())
+        .child(header.bg(theme::card()))
         .child(body)
 }
 
@@ -2023,7 +2041,7 @@ fn head(width: f32, label: &'static str, term: Term) -> gpui::Stateful<Div> {
     column(width)
         .id(label)
         .tip(tooltip::term(term))
-        .child(label.to_uppercase())
+        .child(label)
 }
 
 fn table_header() -> Div {
@@ -2032,16 +2050,16 @@ fn table_header() -> Div {
         .flex_none()
         .items_center()
         .gap(unit(space::XL))
-        .h(unit(size::INPUT))
+        .h(unit(size::CONTROL))
         .px(unit(space::GUTTER))
-        .text_size(unit(font::TINY))
+        .text_size(unit(font::CAPTION))
         .border_b_1()
         .border_color(theme::border())
-        .text_color(theme::faint())
+        .text_color(theme::muted())
 }
 
 fn table_row(id: (&'static str, u64), checked: bool) -> gpui::Stateful<Div> {
-    theme::mono(div())
+    theme::tabular(div())
         .id(gpui::ElementId::NamedInteger(id.0.into(), id.1))
         .flex()
         .items_center()
@@ -2061,7 +2079,7 @@ fn table_row(id: (&'static str, u64), checked: bool) -> gpui::Stateful<Div> {
 
 /// The width `text` takes in the monospace typeface at the caption size.
 fn mono_width(window: &Window, text: &str, rem: Pixels) -> Pixels {
-    let font = gpui::font(theme::MONO_FONT);
+    let font = gpui::font(theme::FONT);
     let run = gpui::TextRun {
         len: text.len(),
         font,

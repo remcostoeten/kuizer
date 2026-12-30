@@ -9,8 +9,9 @@ pub(super) const TRASH_WARNING: &str = "Emptying the trash cannot be undone. Ite
 pub(super) const SYSTEM_NOTE: &str = "Each cache is cleaned by its package tool with the command below. A system dialog asks for your password when the tool needs administrator rights. Nothing goes to the trash.";
 
 /// What the confirmation says about moving a disk explorer entry away, word for word.
-pub(super) const EXPLORER_NOTE: &str =
-    "It is moved to the trash, never deleted for good, so History can put it back.";
+pub(super) const EXPLORER_NOTE: &str = "It is moved to the trash, so History can put it back.";
+pub(super) const EXPLORER_NOTE_PERMANENT: &str =
+    "It is deleted for good. Turn on Move to the trash in the settings to keep it restorable.";
 
 /// One disk explorer entry waiting to move to the trash, with the folder that holds it as the
 /// guard root.
@@ -266,11 +267,16 @@ impl Kuizer {
                 |name| name.to_string_lossy().into_owned(),
             )
         });
+        let big_trashed = Source::Big.trashed(self.config.delete.mode);
         let title = match (&explored, trash, big, system) {
-            (Some(name), ..) => format!("Move {name} to the trash, {size}?"),
+            (Some(name), ..) if big_trashed => format!("Move {name} to the trash, {size}?"),
+            (Some(name), ..) => format!("Delete {name} for good, {size}?"),
             (None, true, false, false) if only => format!("Empty the trash, {size}?"),
-            (None, false, true, false) if only => {
+            (None, false, true, false) if only && big_trashed => {
                 format!("Move {} to the trash, {size}?", plural(count, "large file"))
+            }
+            (None, false, true, false) if only => {
+                format!("Delete {} for good, {size}?", plural(count, "large file"))
             }
             (None, false, false, true) if only => {
                 format!("Clean {}, {size}?", plural(count, "system cache"))
@@ -278,13 +284,25 @@ impl Kuizer {
             _ => format!("Remove {}, {size}?", plural(count, "item")),
         };
         let action = match (explored.is_some(), trash, big, system) {
-            (true, ..) => "Move to trash",
+            (true, ..) => {
+                if big_trashed {
+                    "Move to trash"
+                } else {
+                    "Delete"
+                }
+            }
             (false, true, false, false) if only => "Empty the trash",
-            (false, false, true, false) if only => "Move to trash",
+            (false, false, true, false) if only => {
+                if big_trashed {
+                    "Move to trash"
+                } else {
+                    "Delete"
+                }
+            }
             (false, false, false, true) if only => "Clean",
             _ => "Remove",
         };
-        let all_trashed = ask.explored.is_some()
+        let all_trashed = (ask.explored.is_some() && big_trashed)
             || ask
                 .keys
                 .iter()
@@ -318,7 +336,7 @@ impl Kuizer {
                         .child(SYSTEM_NOTE),
                 )
                 .child(
-                    theme::mono(div())
+                    theme::tabular(div())
                         .debug_selector(|| "system-commands".to_owned())
                         .flex()
                         .flex_col()
@@ -342,7 +360,11 @@ impl Kuizer {
                         .debug_selector(|| "explorer-note".to_owned())
                         .text_size(unit(font::SMALL))
                         .text_color(theme::muted())
-                        .child(EXPLORER_NOTE),
+                        .child(if big_trashed {
+                            EXPLORER_NOTE
+                        } else {
+                            EXPLORER_NOTE_PERMANENT
+                        }),
                 )
             })
             .when(big, |this| {
@@ -351,9 +373,11 @@ impl Kuizer {
                         .debug_selector(|| "large-files-note".to_owned())
                         .text_size(unit(font::SMALL))
                         .text_color(theme::muted())
-                        .child(
-                            "Large files are personal files. They are moved to the trash, never deleted for good, so History can put them back.",
-                        ),
+                        .child(if big_trashed {
+                            "Large files are personal files. They are moved to the trash, so History can put them back."
+                        } else {
+                            "Large files are personal files. They are deleted for good and cannot be put back."
+                        }),
                 )
             })
             .child(

@@ -163,12 +163,19 @@ fn describes_kept_item(trash: &Path, child: &Path) -> bool {
 
 /// @name remove
 /// @description Permanently empties the trash folder represented by `candidate` through `guard`,
-/// leaving the folder structure, `directorysizes`, and any symlinks untouched. The info record of
-/// an item that could not be removed stays too, so it can still be restored.
+/// leaving the folder structure and `directorysizes` untouched. A symlink is unlinked and never
+/// followed. The info record of an item that could not be removed stays, so it can still be
+/// restored. `step` gets the entries done and in total before each one, and returning false
+/// cancels, keeping the rest.
 ///
 /// @example
-/// trashcan::remove(&guard, &candidate, Mode::Permanent)?;
-pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), DeleteError> {
+/// trashcan::remove(&guard, &candidate, Mode::Permanent, &|_, _| true)?;
+pub fn remove(
+    guard: &Guard,
+    candidate: &Candidate,
+    mode: Mode,
+    step: &dyn Fn(usize, usize) -> bool,
+) -> Result<(), DeleteError> {
     if mode == Mode::DryRun {
         return Ok(());
     }
@@ -181,11 +188,18 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
         ));
     }
     let mut failed = 0usize;
-    let mut skipped = 0usize;
     let mut first: Option<String> = None;
     let mut needs_root = true;
 
-    for child in children(&candidate.path) {
+    let waiting = children(&candidate.path);
+    let total = waiting.len();
+    for (done, child) in waiting.into_iter().enumerate() {
+        if !step(done, total) {
+            return Err(DeleteError::Tool(format!(
+                "cancelled, {} of {total} entries were left in the trash",
+                total - done
+            )));
+        }
         let error = match child {
             Child::Remove(_, path, _) if describes_kept_item(&candidate.path, &path) => {
                 continue;
@@ -197,10 +211,6 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
                     error.to_string()
                 }
             },
-            Child::Link => {
-                skipped += 1;
-                continue;
-            }
             Child::Unreadable(error) => {
                 needs_root &= error.kind() == io::ErrorKind::PermissionDenied;
                 error.to_string()
@@ -212,26 +222,14 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
         }
     }
 
-    if failed > 0 || skipped > 0 {
-        let mut parts = Vec::new();
-        if failed > 0 {
-            let noun = if failed == 1 { "item" } else { "items" };
-            parts.push(format!("{failed} {noun} could not be removed"));
-        }
-        if skipped > 0 {
-            let phrase = if skipped == 1 {
-                "1 link was left in the trash".to_owned()
-            } else {
-                format!("{skipped} links were left in the trash")
-            };
-            parts.push(phrase);
-        }
-        let mut message = parts.join(", ");
+    if failed > 0 {
+        let noun = if failed == 1 { "item" } else { "items" };
+        let mut message = format!("{failed} {noun} could not be removed");
         if let Some(reason) = first {
             message.push_str(": ");
             message.push_str(&reason);
         }
-        return Err(if failed > 0 && needs_root {
+        return Err(if needs_root {
             DeleteError::Permission(message)
         } else {
             DeleteError::Tool(message)
@@ -243,7 +241,6 @@ pub fn remove(guard: &Guard, candidate: &Candidate, mode: Mode) -> Result<(), De
 
 enum Child {
     Remove(PathBuf, PathBuf, Target),
-    Link,
     Unreadable(io::Error),
 }
 
@@ -258,7 +255,7 @@ pub fn leftovers(candidate: &Candidate) -> Vec<(PathBuf, Target)> {
         .into_iter()
         .filter_map(|child| match child {
             Child::Remove(root, _, target) => Some((root, target)),
-            Child::Link | Child::Unreadable(_) => None,
+            Child::Unreadable(_) => None,
         })
         .collect()
 }
@@ -291,14 +288,14 @@ fn children(trash: &Path) -> Vec<Child> {
         paths.sort();
         for child in paths {
             match fs::symlink_metadata(&child) {
-                Ok(meta) if meta.file_type().is_symlink() => found.push(Child::Link),
                 Ok(meta) => {
                     let identity = platform::identity(&meta);
-                    found.push(Child::Remove(
-                        root.clone(),
-                        child.clone(),
-                        Target::new(child, identity),
-                    ));
+                    let target = if meta.file_type().is_symlink() {
+                        Target::link(child.clone(), identity)
+                    } else {
+                        Target::new(child.clone(), identity)
+                    };
+                    found.push(Child::Remove(root.clone(), child, target));
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => found.push(Child::Unreadable(error)),
@@ -352,7 +349,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn remove_empties_files_info_and_expunged_and_keeps_links() {
+    fn remove_empties_files_info_and_expunged_and_never_follows_links() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let base = fs::canonicalize(tmp.path()).expect("canonicalize");
         let outside = base.join("outside.txt");
@@ -373,26 +370,11 @@ mod tests {
         let candidate = &rows[0].1;
         let guard = Guard::new(&roots(&folder)).with_cwd(None);
 
-        let err = remove(&guard, candidate, Mode::Trash).expect_err("link should be skipped");
-        assert!(
-            err.to_string().contains("1 link"),
-            "unexpected error: {err}"
-        );
+        remove(&guard, candidate, Mode::Trash, &|_, _| true).expect("empties the trash");
 
-        let remaining_files: Vec<_> = fs::read_dir(trash.join("files"))
-            .expect("files")
-            .map(|e| e.expect("entry").file_name())
-            .collect();
-        assert_eq!(
-            remaining_files,
-            vec![std::ffi::OsString::from("outside-link")]
-        );
-        let remaining_info: Vec<_> = fs::read_dir(trash.join("info"))
-            .expect("info")
-            .map(|e| e.expect("entry").path())
-            .collect();
-        assert_eq!(remaining_info, vec![record]);
-        assert!(outside.exists());
+        assert_eq!(fs::read_dir(trash.join("files")).expect("files").count(), 0);
+        assert_eq!(fs::read_dir(trash.join("info")).expect("info").count(), 0);
+        assert_eq!(fs::read(&outside).expect("outside"), b"keep me");
         assert!(trash.join("directorysizes").exists());
         assert_eq!(
             fs::read_dir(trash.join("expunged"))
@@ -414,8 +396,30 @@ mod tests {
         rows[0].1.identity = Some((0, 0));
         let guard = Guard::new(&roots(&folder)).with_cwd(None);
 
-        let err = remove(&guard, &rows[0].1, Mode::Permanent).expect_err("swapped folder");
+        let err =
+            remove(&guard, &rows[0].1, Mode::Permanent, &|_, _| true).expect_err("swapped folder");
         assert!(err.to_string().contains("changed"), "unexpected: {err}");
         assert!(trash.join("files/a.txt").exists());
+    }
+
+    #[test]
+    fn a_cancelled_emptying_keeps_the_rest() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let base = fs::canonicalize(tmp.path()).expect("canonicalize");
+        let trash = make_freedesktop_trash(&base);
+        let folder = inspect(&trash, Layout::Freedesktop)
+            .expect("inspect")
+            .expect("folder");
+        let rows = entries(vec![folder.clone()], &Cancel::new());
+        let guard = Guard::new(&roots(&folder)).with_cwd(None);
+
+        let err = remove(&guard, &rows[0].1, Mode::Permanent, &|_, _| {
+            trash.join("files/a.txt").exists()
+        })
+        .expect_err("cancelled");
+
+        assert!(err.to_string().contains("cancelled"), "unexpected: {err}");
+        assert!(trash.join("files/dir/b").exists());
+        assert!(trash.join("info/dir.trashinfo").exists());
     }
 }

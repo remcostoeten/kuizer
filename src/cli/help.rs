@@ -544,24 +544,24 @@ pub(super) fn big_help() -> String {
         (
             "kuizer big",
             "--clean --select old-download",
-            "Move old downloads to the trash, after a confirmation",
+            "Remove old downloads, after a confirmation",
         ),
         (
             "kuizer big",
             "--clean --select all --dry-run",
-            "Show what would be moved to the trash",
+            "Show what would be removed",
         ),
         (
             "kuizer big",
             "--clean --select all --yes",
-            "In a script: move selected files to the trash without prompting",
+            "In a script: remove selected files without prompting",
         ),
     ])
 }
 
 pub(super) fn usage_help() -> String {
     format!(
-        "Measures folders and files, largest first. With scan.whole_disk on it measures the whole disk that holds each directory and opens the tree down to it. Symlinks are not followed, hard links count once, and scan.exclude and excluded mounts apply. Protected folders are measured and marked [protected]. Nothing is deleted unless you pass --remove, which moves entries inside the measured directories to the trash after a preview.\n\n{}",
+        "Measures folders and files, largest first. With scan.whole_disk on it measures the whole disk that holds each directory and opens the tree down to it. Symlinks are not followed, hard links count once, and scan.exclude and excluded mounts apply. Protected folders are measured and marked [protected]. Nothing is deleted unless you pass --remove, which removes entries inside the measured directories after a preview, permanently or to the trash per delete.mode.\n\n{}",
         examples(&[
             ("kuizer usage", "", "Measure the current directory"),
             (
@@ -588,7 +588,7 @@ pub(super) fn usage_help() -> String {
             (
                 "kuizer usage",
                 "~ --remove ~/Videos/old",
-                "Move one folder to the trash after a preview",
+                "Remove one folder after a preview",
             ),
         ])
     )

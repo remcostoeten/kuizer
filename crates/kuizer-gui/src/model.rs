@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1147,6 +1147,17 @@ fn measure_caches(
     })
 }
 
+/// @name trash_listing
+/// @description Measures the home trash again on its own, so the Trash section can follow a
+/// cleanup that moved items there without a full scan.
+///
+/// @example
+/// let loaded = model::trash_listing(&config, &options);
+pub fn trash_listing(config: &Config, options: &ScanOptions) -> Loaded {
+    let (entries, issues) = measure_trash(&options.apply(config), &Cancel::new());
+    Loaded::Trash { entries, issues }
+}
+
 fn measure_trash(
     config: &Config,
     cancel: &Cancel,
@@ -1260,9 +1271,72 @@ impl Outcome {
     }
 }
 
+/// How far a running cleanup is. The worker writes it and the progress bar reads it.
+#[derive(Debug, Default)]
+pub struct Tally {
+    done: AtomicUsize,
+    freed: AtomicU64,
+    entries_done: AtomicUsize,
+    entries: AtomicUsize,
+}
+
+impl Tally {
+    fn record(&self, source: Source, removal: &Removal) {
+        if removal.status == Status::Removed {
+            self.freed
+                .fetch_add(removal.candidate.usage.allocated, Ordering::Relaxed);
+        }
+        if source == Source::Trash {
+            self.entries.store(0, Ordering::Relaxed);
+        }
+        self.done.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn step(&self, done: usize, total: usize) {
+        self.entries_done.store(done, Ordering::Relaxed);
+        self.entries.store(total, Ordering::Relaxed);
+    }
+
+    /// @name Tally::done
+    /// @description How many items are finished, removed or not.
+    ///
+    /// @example
+    /// let label = format!("{} of {total}", tally.done());
+    pub fn done(&self) -> usize {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    /// @name Tally::freed
+    /// @description The bytes of the items removed so far.
+    ///
+    /// @example
+    /// let freed = theme::bytes(tally.freed());
+    pub fn freed(&self) -> u64 {
+        self.freed.load(Ordering::Relaxed)
+    }
+
+    /// @name Tally::share
+    /// @description The share of `total` items that is finished, counting the entries of the
+    /// one being emptied, or `None` while there is nothing to measure yet.
+    ///
+    /// @example
+    /// let share = tally.share(cleaning_items);
+    #[allow(clippy::cast_precision_loss, reason = "a bar needs no more precision")]
+    pub fn share(&self, total: usize) -> Option<f32> {
+        let entries = self.entries.load(Ordering::Relaxed);
+        let within = if entries == 0 {
+            0.0
+        } else {
+            self.entries_done.load(Ordering::Relaxed) as f32 / entries as f32
+        };
+        let done = self.done() as f32 + within;
+        (done > 0.0 && total > 0).then(|| (done / total as f32).min(1.0))
+    }
+}
+
 /// @name clean
 /// @description Removes every selected item through the shared executor the way `delete.mode`
-/// asks: for good, or with artifacts and caches moved to the trash. Toolchains and Docker objects
+/// asks: for good, or with artifacts, caches and large files moved to the trash. Toolchains and Docker objects
 /// are always deleted for good. System package caches run their package tool's own cleanup
 /// through a second executor, which asks for administrator rights with `pkexec` only, never
 /// `sudo`, because the window has no terminal. Each batch is checked against its own guard right
@@ -1282,6 +1356,7 @@ pub fn clean(
     system_config: &system::SystemConfig,
     history: Option<(std::sync::Arc<History>, TrashSnapshot)>,
     stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    tally: &std::sync::Arc<Tally>,
 ) -> (Outcome, Result<HistoryView, String>) {
     let (system_batches, batches): (Vec<Batch>, Vec<Batch>) = batches
         .into_iter()
@@ -1299,8 +1374,18 @@ pub fn clean(
         let executor = Executor::new(&roots, delete)
             .with_engines(engines)
             .with_session(system::Session::graphical_only())
-            .with_stop(std::sync::Arc::clone(stop));
-        removals.extend(executor.run(batches, mode, |_, _| {}).removals);
+            .with_stop(std::sync::Arc::clone(stop))
+            .with_steps({
+                let tally = std::sync::Arc::clone(tally);
+                std::sync::Arc::new(move |done, total| tally.step(done, total))
+            });
+        removals.extend(
+            executor
+                .run(batches, mode, |source, removal| {
+                    tally.record(source, removal)
+                })
+                .removals,
+        );
         finished.push(executor.finish());
     }
     if !system_batches.is_empty() {
@@ -1313,7 +1398,13 @@ pub fn clean(
         let executor = Executor::new(&[], delete)
             .with_remover(remover)
             .with_stop(std::sync::Arc::clone(stop));
-        removals.extend(executor.run(system_batches, mode, |_, _| {}).removals);
+        removals.extend(
+            executor
+                .run(system_batches, mode, |source, removal| {
+                    tally.record(source, removal)
+                })
+                .removals,
+        );
         finished.push(executor.finish());
     }
     let finished: Result<Vec<history::Run>, history::HistoryError> =

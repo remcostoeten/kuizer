@@ -86,10 +86,15 @@ impl Kuizer {
             Target::Row(Tab::DiskUsage, path) => vec![
                 reveal,
                 copy,
-                MenuItem::new(Choice::Trash, "Move to trash")
-                    .tip("Move only this entry to the trash, after a confirmation")
-                    .divided()
-                    .unless(self.explorer_refusal(path)),
+                if Source::Big.trashed(self.config.delete.mode) {
+                    MenuItem::new(Choice::Trash, "Move to trash")
+                        .tip("Move only this entry to the trash, after a confirmation")
+                } else {
+                    MenuItem::new(Choice::Trash, "Delete")
+                        .tip("Delete only this entry for good, after a confirmation")
+                }
+                .divided()
+                .unless(self.explorer_refusal(path)),
                 exclude,
             ],
             Target::Row(..) => vec![reveal, copy, exclude],
@@ -615,7 +620,6 @@ impl Kuizer {
                     .size_full(),
             )
             .child(ui::marker().debug_selector(|| "cursor".to_owned()))
-            .border_color(theme::focus())
         })
         .when_some(look, |this, look| self.flow_row(this, look))
         .when(open, |this| this.bg(theme::hover()))

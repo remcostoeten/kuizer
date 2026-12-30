@@ -100,7 +100,7 @@ fn clean_refuses_without_confirmation_and_allows_yes() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn clean_moves_selected_files_to_the_trash_even_when_permanent() {
+fn clean_follows_permanent_delete_mode() {
     let tmp = TempDir::new().expect("tempdir");
     let home = fs::canonicalize(tmp.path())
         .expect("canonicalize")
@@ -127,15 +127,7 @@ fn clean_moves_selected_files_to_the_trash_even_when_permanent() {
     assert!(!first.exists());
     assert!(!second.exists());
 
-    let trash_files = home.join(".local/share/Trash/files");
-    assert!(trash_files.starts_with(tmp.path().canonicalize().expect("canonical")));
-    let mut trashed: Vec<String> = fs::read_dir(&trash_files)
-        .expect("trash files dir")
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    trashed.sort();
-    assert_eq!(trashed, ["one.mkv", "two.mkv"]);
+    assert!(!home.join(".local/share/Trash/files").exists());
 
     let history_out = kuizer(&home, &["history", "--json"]);
     assert!(history_out.status.success(), "{history_out:?}");
@@ -146,7 +138,7 @@ fn clean_moves_selected_files_to_the_trash_even_when_permanent() {
     let deleted = runs[0]["deleted"].as_array().expect("deleted entries");
     assert_eq!(deleted.len(), 2);
     assert!(
-        deleted.iter().all(|entry| entry["mode"] == "trash"),
+        deleted.iter().all(|entry| entry["mode"] == "permanent"),
         "{deleted:?}"
     );
 }
