@@ -21,6 +21,10 @@ For each release, record the uncompressed sizes of `kuizer` and `kuizer-gui` for
 - Emptying the trash removes symlinks too, without touching what they point to. One link used to stay behind and mark the whole trash as not deleted.
 - The desktop app no longer says "Nothing was deleted" when part of a cleanup failed, and it measures the trash again after a failed emptying.
 
+### Sizes
+
+- The packaged `kuizer` binary is 7.23 MB and `kuizer-gui` is 21.31 MB. In 0.3.11 they were 7.23 MB and 21.43 MB.
+
 ## [0.3.11] - 2026-12-18
 
 ### Added
